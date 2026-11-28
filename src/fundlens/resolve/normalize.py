@@ -247,10 +247,13 @@ def is_organization_name(raw: str | None) -> bool:
 # and LLC ('MERKLE RESPONSE SERVICES ,LNC', 'IMAGE DIRECT,LLN'). A payee is paid by a committee, so
 # a PC, CO or LP at its end is a firm's far more often than in `indiv`, where it ends people's
 # names. NEU-2566 added LP and five more typos ('CIVIS ANALYTICS, ICN', 'TRILOGY INTERACTIVE,
-# LLCQ', '…, LLX', '…, LL', '…,LIC'). CPA and BANK are out: on 2018's filed rows CPA ends people's
-# names a third of the time ('BLACKMAN, PERRY CPA'), and BANK ends no name filed as an
-# organization's that V8 misses. Change them only by measuring again
-# (docs/measurements/payee-names-2018.md).
+# LLCQ', '…, LLX', '…, LL', '…,LIC'). NEU-2567 added PLLP ('LOCKRIDGE, GRINDAL, NAUEN, P.L.L.P.'),
+# left out of the strict list since the contributor classifier reads that list too. CPA and BANK
+# are out: on 2018's filed rows CPA ends people's names a third of the time ('BLACKMAN, PERRY
+# CPA'), and BANK ends no name filed as an organization's that V8 misses. So is reading the word
+# before a trailing THE ('SAHL COMPANY, THE'): organization dollars are 85.84% of the filed
+# dollars it moves.
+# Change them only by measuring again (docs/measurements/payee-names-2018.md).
 PAYEE_SUFFIXES = frozenset(
     {
         "PC",
@@ -263,6 +266,7 @@ PAYEE_SUFFIXES = frozenset(
         "ASSOCIATES",
         "GROUP",
         "LP",
+        "PLLP",
         "LNC",
         "LLN",
         "ICN",
