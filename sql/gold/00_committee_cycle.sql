@@ -44,7 +44,7 @@
 -- every-FEC-dollar spec §5.2, §5.5), net as filed, in-kind outlays included: spending, in no
 -- receipt figure. NULL, never 0, where it has no counted row: a cycle before 2004, or one whose
 -- live build predates the table (§2, older builds), reads as not available, not as nothing spent;
--- counted rows netting to $0 are 0.
+-- counted rows netting to $0 are 0, and so are counted rows FEC filed with no amount (NEU-2569).
 --
 -- Who runs it and what lobbyists bundled to it, each the cycle's (every-FEC-dollar spec §7.7,
 -- NEU-2176): is_leadership_pac where `cm` designates it D or the cycle's leadership file lists
@@ -157,7 +157,7 @@ electioneering AS (
     GROUP BY cycle, committee_id
 ),
 spent AS (
-    SELECT cycle, committee_id, sum(amount) AS total_operating_expenditures
+    SELECT cycle, committee_id, coalesce(sum(amount), 0) AS total_operating_expenditures
     FROM silver.operating_expenditure
     WHERE counted
     GROUP BY cycle, committee_id

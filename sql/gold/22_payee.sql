@@ -6,7 +6,8 @@
 --
 -- payee_row holds the payee rows: counted, with a key (a row filed with no name has none), and not
 -- an in-kind outlay, which paid no one: the payee it names gave the committee the goods. A view,
--- not a table: every cycle's rows are read once per file that reads them, never held.
+-- not a table: every cycle's rows are read once per file that reads them, never held. A row FEC
+-- filed with no amount is $0, so a key of such rows alone totals $0, never NULL (NEU-2569).
 CREATE TEMP VIEW payee_row AS
 SELECT
     cycle,
@@ -17,7 +18,7 @@ SELECT
     payee_city,
     payee_state,
     payee_is_person,
-    amount
+    coalesce(amount, 0) AS amount
 FROM silver.operating_expenditure
 WHERE counted AND payee_key IS NOT NULL AND NOT is_in_kind;
 
