@@ -599,3 +599,315 @@ JULIA JAYE`, `PEREZ-CUBAS, OLIVIA`, `THOMAS, STEVEN`, `BEHNKE, KATIE`), placehol
 with no suffix (`LNEMARK, PRINTING` $46,078, `DEPT OF TREASURY, IRS,` $39,171, `PRINTINT, J&R,,,`), and one typo
 not among the candidates (`MERKLE RESPONSE SERVICE, NIC.`, $8,222). None ends in a kept candidate.
 
+
+## NEU-2567: P.L.L.P. and a trailing THE
+
+Measured for [NEU-2567](https://linear.app/neuroticsasquatch/issue/NEU-2567). NEU-2180's backfill gate on 2016 found
+two firms still losing their page under NEU-2566's rule: `LOCKRIDGE, GRINDAL, NAUEN, P.L.L.P.`, whose legal form is
+in neither suffix list, and `SAHL COMPANY, THE`, whose last word hides the suffix before it. This measures both as
+NEU-2566's section did, with NEU-2566's rule as the baseline and the same bar: filed organization dollars at least 98%
+of the filed dollars a candidate moves, or no filed person's dollar at all.
+
+| What | Value |
+| --- | --- |
+| Run | 2026-11-28, by hand over SSH on `music-box-dancer`; output in `~/fundlens-efd-backfill/payees2567.txt` |
+| Silver | 2018's build `20261128T045110Z` (`c3536df`) and 2016's `20261128T183350Z` (`2e0ef13`), NEU-2180's backfill |
+| Code | `main` at `2e0ef13`. The script carries its own copy of NEU-2566's rule as the baseline, and reports how many names it reads differently from the deployed `is_payee_organization_name` (0 on this run) |
+
+The candidates:
+
+- **`PLLP`**, at the last word or a word before `PAC` or `DBA`, as a payee suffix only. The strict list leaves it out,
+  and the contributor classifier reads that list too.
+- **A trailing `THE`**: the word before it is read as the suffix when it is a strict legal suffix, a payee suffix or
+  `PLLP`. Only a last word: `THE` inside a name begins its next part (`… COMPANY, THE ROCK GROUP`), so reading it as
+  a follower, as `PAC` and `DBA` are, was not measured. It would move every name this moves, the filed `IND` rows
+  below among them.
+
+### How to re-run
+
+Run it only when no pipeline step is running, as above.
+
+```bash
+# laptop: the script below, saved as payees2567.py
+scp payees2567.py hetzner-01:~/fundlens-efd-backfill/payees2567.py
+```
+
+```bash
+# VM, in tmux, in ~/fundlens-efd-backfill
+py payees2567.py 2018=20261128T045110Z 2016=20261128T183350Z > payees2567.txt; wc -l payees2567.txt
+```
+
+Its sections are NEU-2566's, A to I, and **J** is this ticket's named firms.
+
+```python
+"""NEU-2567's candidates for the payee classifier, each measured on the names only it moves (as
+payee-names-2018.md section D measured NEU-2541's suffixes), on one or more builds' silver.
+Reads silver only; writes nothing. `payees2567.py <cycle>=<build> [<cycle>=<build> ...]`.
+
+The baseline is NEU-2566's payee rule, copied here so the script measures the same thing on any
+deployed code. A candidate is kept when, over every cycle given, filed organization dollars are at
+least 98% of the filed dollars it moves (or it moves no filed person dollar at all)."""
+
+import re
+import sys
+
+from duckdb.func import FunctionNullHandling
+
+from fundlens import paths
+from fundlens.load import gold
+from fundlens.r2 import R2
+from fundlens.resolve import normalize
+from fundlens.settings import get_settings
+from fundlens.transform import runner
+
+STRICT = normalize.STRICT_LEGAL_SUFFIXES
+# NEU-2566's payee suffixes and followers, as merged in 2e0ef13.
+BASE_SUFFIXES = frozenset(
+    {"PC", "PA", "NA", "PAC", "PLC", "CO", "COMPANY", "ASSOCIATES", "GROUP", "LP", "LNC", "LLN",
+     "ICN", "LLCQ", "LLX", "LL", "LIC"}
+)
+FOLLOWERS = frozenset({"PAC", "DBA"})
+
+
+def tokens_of(raw):
+    """NEU-2566's payee tokenizer: a comma-split N,A at the end is NA, and CO fused to a strict
+    legal suffix at the end is CO and that suffix."""
+    tokens = normalize._name_tokens(raw)  # pyright: ignore
+    if len(tokens) >= 3 and tokens[-2:] == ["N", "A"] and re.search(r"[^A-Z0-9]N\s*,\s*A\W*$", raw.upper()):
+        tokens[-2:] = ["NA"]
+    if tokens and tokens[-1].startswith("CO") and tokens[-1][2:] in STRICT:
+        tokens[-1:] = ["CO", tokens[-1][2:]]
+    return tokens
+
+
+def ends(tokens):
+    """The words a payee suffix is read at: the last, and each before a PAC or DBA."""
+    out = [tokens[-1]] if tokens else []
+    out += [tokens[i - 1] for i in range(1, len(tokens)) if tokens[i] in FOLLOWERS]
+    return out
+
+
+def base_suffix(raw):
+    if raw is None:
+        return None
+    for end in ends(tokens_of(raw)):
+        if end in STRICT or end in BASE_SUFFIXES:
+            return end
+    return None
+
+
+def candidate(raw):
+    """The one candidate that makes `raw` a firm's where the baseline does not, or None: PLLP at an
+    end ('LOCKRIDGE, GRINDAL, NAUEN, P.L.L.P.'); then a trailing THE whose word before is a strict
+    legal suffix, a payee suffix or PLLP ('SAHL COMPANY, THE')."""
+    if raw is None:
+        return None
+    tokens = tokens_of(raw)
+    if "PLLP" in ends(tokens):
+        return "PLLP"
+    if len(tokens) >= 3 and tokens[-1] == "THE":
+        before = tokens[-2]
+        if before in STRICT or before in BASE_SUFFIXES or before == "PLLP":
+            return "THE"
+    return None
+
+
+pairs = [arg.split("=") for arg in sys.argv[1:]]
+if not pairs:
+    sys.exit("usage: payees2567.py <cycle>=<build> [...]")
+settings = get_settings()
+store = R2.from_settings(settings)
+
+
+def parquet(cycle, build):
+    prefix = paths.silver_partition("operating_expenditure", cycle, build)
+    keys = [key for key in store.list_keys(prefix + "/") if key.endswith(".parquet")]
+    if not keys:
+        return None
+    for key in keys:
+        local = paths.local_path(settings.data_dir, key)
+        if not local.exists():
+            store.download_to(key, local)
+    files = paths.local_path(settings.data_dir, prefix) / "**" / "*.parquet"
+    return f"read_parquet({runner.literal(files)}, hive_partitioning = false)"
+
+
+con = runner.connect(runner.Limits.from_settings(settings), paths.scratch_dir(settings.data_dir))
+normalize.register(con)
+for name, fn in (("base_suffix", base_suffix), ("candidate", candidate)):
+    con.create_function(  # pyright: ignore
+        name, fn, ["VARCHAR"], "VARCHAR", null_handling=FunctionNullHandling.SPECIAL
+    )
+
+selects = []
+for cycle_s, build in pairs:
+    source = parquet(int(cycle_s), build)
+    if source is None:
+        print(f"{cycle_s} build {build}: no operating_expenditure silver; not measured")
+        continue
+    print(f"{cycle_s} build {build}: measured")
+    selects.append(
+        f"SELECT {int(cycle_s)} AS cycle, payee_key, payee_name, entity_type, amount FROM {source}"
+        " WHERE counted AND payee_key IS NOT NULL AND NOT is_in_kind"
+    )
+if not selects:
+    sys.exit("nothing to measure")
+con.execute("CREATE TEMP TABLE oe AS " + " UNION ALL ".join(selects))
+con.execute(
+    "CREATE TEMP TABLE cls AS SELECT payee_name,"
+    " is_organization_name(payee_name) OR base_suffix(payee_name) IS NOT NULL AS base_org,"
+    " candidate(payee_name) AS cand FROM (SELECT DISTINCT payee_name FROM oe)"
+)
+# The copied baseline is the deployed rule: a name they read differently is reported.
+mismatch = con.execute(
+    "SELECT count(*) FROM cls WHERE base_org <> is_payee_organization_name(payee_name)"
+).fetchone()[0]  # pyright: ignore
+print(f"baseline against the deployed is_payee_organization_name: {mismatch} names differ")
+# A candidate counts only on names the baseline reads as a person's.
+con.execute("UPDATE cls SET cand = NULL WHERE base_org")
+con.execute(
+    "CREATE TEMP TABLE r AS SELECT oe.*, cls.base_org, cls.cand,"
+    " entity_type IN ('IND', 'CAN') AS person_tp FROM oe JOIN cls USING (payee_name)"
+)
+
+print("\nA. Payee dollars by cycle, ENTITY_TP filed or blank")
+con.sql(
+    "SELECT cycle, entity_type IS NOT NULL AS filed, count(*) AS rows, sum(amount) AS amount,"
+    " round(100 * sum(amount) / sum(sum(amount)) OVER (PARTITION BY cycle), 2) AS pct"
+    " FROM r GROUP BY cycle, filed ORDER BY cycle, filed"
+).show(max_rows=100)
+
+D = (
+    "count(*) FILTER (WHERE person_tp) AS filed_person_rows,"
+    " coalesce(sum(amount) FILTER (WHERE person_tp), 0) AS filed_person_dollars,"
+    " count(*) FILTER (WHERE NOT person_tp) AS filed_org_rows,"
+    " coalesce(sum(amount) FILTER (WHERE NOT person_tp), 0) AS filed_org_dollars,"
+    " round(100 * filed_org_dollars / nullif(filed_org_dollars + filed_person_dollars, 0), 2) AS org_pct,"
+    " count(*) FILTER (WHERE entity_type IS NULL) AS blank_rows,"
+    " coalesce(sum(amount) FILTER (WHERE entity_type IS NULL), 0) AS blank_dollars"
+)
+print("\nD. Each candidate, on the names only it moves, by cycle")
+con.sql(
+    f"SELECT cand, cycle, {D} FROM r WHERE cand IS NOT NULL GROUP BY ALL ORDER BY cand, cycle"
+).show(max_rows=100, max_width=300)
+print("\nD'. Each candidate over every cycle given, and whether it is kept (org_pct >= 98, or no filed person $)")
+con.execute(
+    f"CREATE TEMP TABLE d AS SELECT cand, {D} FROM r WHERE cand IS NOT NULL GROUP BY cand"
+)
+con.execute(
+    "CREATE TEMP TABLE kept AS SELECT cand FROM d WHERE filed_person_dollars = 0 OR org_pct >= 98"
+)
+con.sql(
+    "SELECT d.*, cand IN (SELECT cand FROM kept) AS kept FROM d ORDER BY blank_dollars DESC, cand"
+).show(max_rows=100, max_width=300)
+for cand in ("PLLP", "THE"):
+    if not con.execute("SELECT count(*) FROM d WHERE cand = ?", [cand]).fetchone()[0]:  # pyright: ignore
+        print(f"   {cand}: moves no name in these builds")
+
+con.execute(
+    "CREATE TEMP TABLE r2 AS SELECT *, base_org OR cand IS NOT NULL AS all_org,"
+    " base_org OR coalesce(cand IN (SELECT cand FROM kept), false) AS kept_org FROM r"
+)
+
+print("\nC. Filed rows, by cycle: each rule against ENTITY_TP (gate on 2018: persons <= 1.00, organizations <= 0.37)")
+con.sql(
+    "SELECT cycle, rule, round(100 * coalesce(sum(amount) FILTER (WHERE org AND person_tp), 0) / sum(amount) FILTER (WHERE person_tp), 2)"
+    " AS persons_read_as_organizations, round(100 * coalesce(sum(amount) FILTER (WHERE NOT org AND NOT person_tp), 0)"
+    " / sum(amount) FILTER (WHERE NOT person_tp), 2) AS organizations_read_as_persons"
+    " FROM (SELECT cycle, amount, person_tp, unnest(['1 NEU-2566', '2 + every candidate', '3 + kept']) AS rule,"
+    " unnest([base_org, all_org, kept_org]) AS org FROM r2 WHERE entity_type IS NOT NULL) GROUP BY ALL ORDER BY ALL"
+).show(max_rows=100)
+
+print("\nE. Every filed IND/CAN name a candidate moves, the 40 largest (by eye: what it misreads)")
+con.sql(
+    "SELECT cand, cycle, payee_name, entity_type, count(*) AS rows, sum(amount) AS amount FROM r2"
+    " WHERE cand IS NOT NULL AND person_tp GROUP BY ALL ORDER BY amount DESC, payee_name LIMIT 40"
+).show(max_rows=100, max_width=300)
+
+print("\nE'. The 40 largest blank-type names a candidate moves (by eye: no person)")
+con.sql(
+    "SELECT cand, cycle, payee_name, count(*) AS rows, sum(amount) AS amount FROM r2"
+    " WHERE cand IS NOT NULL AND entity_type IS NULL GROUP BY ALL ORDER BY amount DESC, payee_name LIMIT 40"
+).show(max_rows=100, max_width=300)
+
+# The page rule (spec §5.4) per cycle, on that cycle's dollars alone, as payshare.py weighs it.
+con.execute("CREATE TEMP TABLE no_page AS SELECT unnest($1::VARCHAR[]) AS payee_key", [gold.payee_no_page()])
+con.execute(
+    "CREATE TEMP TABLE k AS SELECT cycle, payee_key, arg_max(payee_name, amount) AS name, sum(amount) AS total,"
+    " coalesce(sum(amount) FILTER (WHERE person_tp OR (entity_type IS NULL AND NOT base_org)), 0) AS base_p,"
+    " coalesce(sum(amount) FILTER (WHERE person_tp OR (entity_type IS NULL AND NOT kept_org)), 0) AS kept_p,"
+    " coalesce(sum(amount) FILTER (WHERE entity_type IS NULL AND NOT base_org), 0) AS base_blank_p,"
+    " coalesce(sum(amount) FILTER (WHERE entity_type IS NULL AND NOT kept_org), 0) AS kept_blank_p,"
+    " any_value(cand) FILTER (WHERE entity_type IS NULL AND kept_org AND NOT base_org) AS cand,"
+    " base_p > 0.5 * total AND base_p > 0 AS base_loses, kept_p > 0.5 * total AND kept_p > 0 AS kept_loses"
+    " FROM r2 ANTI JOIN no_page USING (payee_key) GROUP BY cycle, payee_key"
+)
+
+print("\nF. Keys with blank-type rows read as a person's, and how many lose their page, by cycle")
+con.sql(
+    "SELECT cycle, 'NEU-2566' AS rule, count(*) FILTER (WHERE base_blank_p > 0) AS keys, sum(base_blank_p) AS blank_person_dollars,"
+    " count(*) FILTER (WHERE base_blank_p > 0 AND base_loses) AS lose_page FROM k GROUP BY cycle"
+    " UNION ALL SELECT cycle, '+ kept', count(*) FILTER (WHERE kept_blank_p > 0), sum(kept_blank_p),"
+    " count(*) FILTER (WHERE kept_blank_p > 0 AND kept_loses) FROM k GROUP BY cycle ORDER BY ALL"
+).show(max_rows=100)
+
+print("\nG. With the kept candidates: the 25 largest keys per cycle with blank-type rows read as a person's")
+con.sql(
+    "SELECT cycle, payee_key, name, kept_blank_p AS blank_person, total, kept_loses AS loses_page, base_loses AS lost_before"
+    " FROM (SELECT *, row_number() OVER (PARTITION BY cycle ORDER BY kept_blank_p DESC, payee_key) AS n FROM k WHERE kept_blank_p > 0)"
+    " WHERE n <= 25 ORDER BY cycle, n"
+).show(max_rows=100, max_width=300)
+
+print("\nH. The 25 largest keys per cycle the kept candidates give a page back")
+con.sql(
+    "SELECT cycle, payee_key, name, cand, total FROM k WHERE base_loses AND NOT kept_loses"
+    " ORDER BY cycle, total DESC, payee_key"
+).show(max_rows=60, max_width=300)
+
+print("\nI. Pages the kept candidates give back and take away, by cycle")
+con.sql(
+    "SELECT cycle, count(*) FILTER (WHERE base_loses AND NOT kept_loses) AS pages_given_back,"
+    " sum(total) FILTER (WHERE base_loses AND NOT kept_loses) AS their_dollars,"
+    " count(*) FILTER (WHERE kept_loses AND NOT base_loses) AS pages_taken FROM k GROUP BY cycle ORDER BY cycle"
+).show(max_rows=100)
+
+print("\nJ. NEU-2567's named firms: loses_page before and with the kept candidates")
+con.sql(
+    "SELECT cycle, payee_key, name, total, base_loses, kept_loses, cand FROM k WHERE"
+    " name LIKE 'LOCKRIDGE%GRINDAL%' OR name LIKE 'SAHL COMPANY%' OR name LIKE 'WELL & LIGHTHOUSE%'"
+    " ORDER BY cycle, total DESC"
+).show(max_rows=100, max_width=300)
+```
+
+### Results
+
+Each candidate over the names only it moves, 2018 and 2016 (section D'):
+
+| Candidate | Filed person $ | Filed organization $ | Organization share | Blank $ | Kept |
+| --- | --- | --- | --- | --- | --- |
+| `PLLP` | 0 | 0 | — | 31,314 | yes |
+| trailing `THE` | 4,728 | 28,658 | 85.84% | 22,500 | no |
+
+`PLLP` moves one name, `LOCKRIDGE, GRINDAL, NAUEN, P.L.L.P.` (2016, three blank-type rows), and no filed row in either
+cycle. A trailing `THE` moves, in 2016, `SAHL COMPANY, THE`'s two blank-type rows and $13,350 of filed organization
+rows; in 2018, $15,308 of filed organization rows and filed `IND` rows holding $4,728: `KEENAN GROUP INC, THE`
+($4,171), `KEENAN GROUP, THE` and `BUCKEYE STAR, LLC, THE` (section E). Organization dollars are 85.84% of the filed
+dollars it moves, under the 98% bar. By eye those `IND` rows are firms whose filers typed `IND`, but the bar takes
+`ENTITY_TP` as filed, so `THE` is out, as `CPA` was.
+
+On filed rows (section C), the gate holds unchanged: 2018 0.70% of person dollars read as an organization's and 0.29%
+of organization dollars as a person's, with or without either candidate; 2016 1.59% and 0.35%.
+
+**Pages, on each cycle's dollars alone** (sections F, I): `PLLP` gives 2016's `LOCKRIDGE GRINDAL NAUEN PLLP` its page
+back ($33,189) and takes none, in either cycle. 2018 is unchanged: its Lockridge keys have no blank-type person rows.
+`SAHL COMPANY THE` ($22,500) still loses its page; the firm's other 2016 key, `SAHL` ($27,877), keeps one. Section J,
+with the kept candidate: `LOCKRIDGE GRINDAL NAUEN PLLP`, 2016, $33,188.98, `base_loses` true, `kept_loses` false,
+`PLLP`. That reads the silver built before the change; a 2016 transform built with it is checked with `payshare.py`
+once it is built.
+
+**What it leaves** (section G): 2016's 25 largest keys with blank-type person rows that lose their page are people
+(`GUASTELLA, COURTNEY`, `BLACKWELL, PAMELA,`, `PHILLIPS, TIM,, MR.,`, `SEMINARY, DEBORAH,`), names with no suffix
+(`BB&T FINANCIAL, FSB`, `GELMAN, ROSENBERG & FREEDMAN`, `FAIRBANK, MASLIN AND MAULLIN`, `DEMOCRATIC PARTY, IDAHO,`,
+`THE RITZ-CARLTON, AMELIA ISLAND`), `SAHL COMPANY, THE`, and `WELL & LIGHTHOUSE,;;C` ($60,000), a mangled `LLC` read
+as a lone `C`, which is a middle initial in people's names (`JONES, JUSTIN C`). That key splits from the firm's own,
+`WELL LIGHTHOUSE` ($8.27M), which keeps its page.
