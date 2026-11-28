@@ -39,7 +39,8 @@
 -- the candidate (its `candidate_id`, contribution's credit rule: a handed-off committee's by the
 -- row's date, so C00703975's 2024 spending before 2024-07-21 is BIDEN's and the rest HARRIS's;
 -- every-FEC-dollar spec §5.5), net as filed: spending, in no receipt figure. NULL, never 0, where
--- none is credited. reported_operating_expenditures (below) is the handed-off committee's whole for
+-- none is credited; 0 where the credited rows were all filed with no amount (NEU-2569).
+-- reported_operating_expenditures (below) is the handed-off committee's whole for
 -- the second candidate, so the two are not comparable at a handoff.
 --
 -- The reported_* fields are FEC's figures (every-FEC-dollar spec §4.3, §4.4). From 2008 they are
@@ -123,7 +124,7 @@ electioneering AS (
     GROUP BY cycle, candidate_id
 ),
 spent AS (
-    SELECT cycle, candidate_id, sum(amount) AS total_operating_expenditures
+    SELECT cycle, candidate_id, coalesce(sum(amount), 0) AS total_operating_expenditures
     FROM silver.operating_expenditure
     WHERE counted AND candidate_id IS NOT NULL
     GROUP BY cycle, candidate_id

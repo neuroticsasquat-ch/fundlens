@@ -249,7 +249,7 @@ Columns, in order:
 | `payee_key` | — | `organization_key(NAME)`, evaluated once per distinct name. NULL only for a row with no name (91 counted rows, $34,042, Q9c) |
 | `payee_city`, `payee_state`, `payee_zip` | `CITY`, `STATE`, `ZIP_CODE` | As reported |
 | `payee_is_person` | — | §5.4 |
-| `amount` | `TRANSACTION_AMT` | `DECIMAL(14,2)`, as filed, negative amounts included (§5.2) |
+| `amount` | `TRANSACTION_AMT` | `DECIMAL(14,2)`, as filed, negative amounts included (§5.2). A blank is NULL: 2012's file has 123 such rows, 91 counted (NEU-2569) |
 | `date` | `TRANSACTION_DT` | `DATE` from `MM/DD/YYYY`. A spender's impossible year is kept as filed (years 1201 to 9201 appear in every cycle, Q2) |
 | `purpose` | `PURPOSE` | As reported |
 | `fec_category` | `CATEGORY` | FEC's code as a three-character string: one written without its leading zeros (`1`, `01`) is the code it pads to. Any other value is kept as filed |
@@ -350,7 +350,7 @@ The milestone's 11 became 15 by the 2% bar NEU-2149's spec set: `mail` (7.39% of
 
 ### 5.5 Gold
 
-Adds to v1 §7.1. Every amount is net: counted rows' amounts added as filed.
+Adds to v1 §7.1. Every amount is net: counted rows' amounts added as filed. A counted row filed with no amount (silver's NULL) is $0 in every gold figure: a committee, category, candidate or payee key whose counted rows all have no amount totals $0, never NULL, so it lists like one netting to $0 (NEU-2569). Silver keeps the blank.
 
 | Table | Added or new | Built by |
 |---|---|---|

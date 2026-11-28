@@ -926,6 +926,30 @@ def test_the_spending_category_check_fails_on_categories_not_adding_up_to_the_to
         ]
 
 
+def test_a_spending_category_of_rows_filed_with_no_amount_is_0() -> None:
+    with duckdb.connect() as con:
+        con.execute("CREATE SCHEMA silver")
+        con.execute(
+            "CREATE TABLE silver.operating_expenditure AS SELECT * FROM (VALUES"
+            " (2012, 'C1', 'mail', true, NULL), (2012, 'C1', 'mail', true, NULL),"
+            " (2012, 'C1', 'media', true, 100.00), (2012, 'C1', 'media', true, NULL),"
+            " (2012, 'C1', 'travel', false, NULL)"
+            ") AS t(cycle, committee_id, spending_category, counted, amount)"
+        )
+        con.execute(render(REPO_ROOT / "sql" / "gold" / "21_committee_spending_category.sql", {}))
+        categories = con.execute(
+            "SELECT * FROM committee_spending_category ORDER BY category"
+        ).fetchall()
+
+    # FEC filed C1's mail rows with no amount (2012's C00532713, NEU-2569): a $0 category, never
+    # NULL, which gold_build's NOT NULL refused. A blank row beside a filed one adds nothing to
+    # media. The uncounted travel row is in no category.
+    assert categories == [
+        ("C1", 2012, "mail", Decimal("0.00")),
+        ("C1", 2012, "media", Decimal("100.00")),
+    ]
+
+
 OPERATING_EXPENDITURES = (
     "CREATE TABLE silver.operating_expenditure AS SELECT * FROM (VALUES {rows})"
     " AS t(cycle, committee_id, payee_key, payee_name, payee_is_person, is_in_kind, counted,"
@@ -1036,6 +1060,37 @@ def test_a_top_payee_list_holds_payee_rows_netting_above_0_and_a_persons_key_has
         ("C1", 2024, 6, "REFUNDS", page("REFUNDS"), "REFUNDS INC", Decimal("50.00")),
         ("C2", 2024, 1, "ACME", page("ACME"), "ACME, INC.", Decimal("900.00")),
     ]
+
+
+def test_a_payee_key_of_rows_filed_with_no_amount_totals_0() -> None:
+    with duckdb.connect() as con:
+        con.execute("CREATE SCHEMA silver")
+        con.execute(
+            OPERATING_EXPENDITURES.format(
+                rows="(2012, 'C1', 'BLANK', 'BLANK LLC', false, false, true, NULL),"
+                " (2012, 'C1', 'ACME', 'ACME INC', false, false, true, 500),"
+                " (2012, 'C2', 'ACME', 'ACME INC', false, false, true, NULL)"
+            )
+        )
+        build_payees(con)
+        payees = con.execute(
+            "SELECT payee_key, total_all_cycles FROM payee ORDER BY payee_key"
+        ).fetchall()
+        cycles = con.execute(
+            "SELECT payee_id, cycle, total FROM payee_cycle ORDER BY payee_id"
+        ).fetchall()
+        listed = con.execute(
+            "SELECT committee_id, payee_key, amount FROM committee_top_payee"
+        ).fetchall()
+
+    # BLANK's only row was filed with no amount (NEU-2569): a $0 total, never NULL, which
+    # gold_build's NOT NULL refused; with no person row it keeps its page. C2's blank ACME row adds
+    # nothing to ACME, and neither nets above $0, so neither is a top payee.
+    assert payees == [("ACME", Decimal("500.00")), ("BLANK", Decimal("0.00"))]
+    assert sorted(cycles) == sorted(
+        [(page("ACME"), 2012, Decimal("500.00")), (page("BLANK"), 2012, Decimal("0.00"))]
+    )
+    assert listed == [("C1", "ACME", Decimal("500.00"))]
 
 
 # ACME over two cycles and three spellings, BOLT credited by a handoff to two candidates, a

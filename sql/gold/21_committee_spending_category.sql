@@ -7,12 +7,16 @@
 --
 -- A row from a build transformed before the classifier (NEU-2153) has no spending_category
 -- (§5.8): `other`, which holds anything no rule names, so the rows still add up.
+--
+-- A row FEC filed with no amount (TRANSACTION_AMT blank: silver keeps it as filed, NULL) is $0
+-- here, as in committee_cycle's total: a category of such rows alone is a $0 row, never NULL
+-- (NEU-2569; 2012's oppexp has 91 counted).
 CREATE TABLE committee_spending_category AS
 SELECT
     committee_id,
     CAST(cycle AS INTEGER) AS cycle,
     coalesce(spending_category, 'other') AS category,
-    CAST(sum(amount) AS DECIMAL(16, 2)) AS amount
+    CAST(coalesce(sum(amount), 0) AS DECIMAL(16, 2)) AS amount
 FROM silver.operating_expenditure
 WHERE counted
 GROUP BY ALL;
