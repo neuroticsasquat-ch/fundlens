@@ -250,9 +250,9 @@ def is_organization_name(raw: str | None) -> bool:
 # LLCQ', '…, LLX', '…, LL', '…,LIC'). NEU-2567 added PLLP ('LOCKRIDGE, GRINDAL, NAUEN, P.L.L.P.'),
 # left out of the strict list since the contributor classifier reads that list too. CPA and BANK
 # are out: on 2018's filed rows CPA ends people's names a third of the time ('BLACKMAN, PERRY
-# CPA'), and BANK ends no name filed as an organization's that V8 misses. So is reading the word
-# before a trailing THE ('SAHL COMPANY, THE'): organization dollars are 85.84% of the filed
-# dollars it moves.
+# CPA'), and BANK ends no name filed as an organization's that V8 misses. A strict legal suffix
+# inside a name ('SCRP MEDIA, INC. MEDIA') is not read either (NEU-2570): filers type IND on
+# firms ('INC, ON MESSAGE'), and organization dollars are 87.63% of the filed dollars it moves.
 # Change them only by measuring again (docs/measurements/payee-names-2018.md).
 PAYEE_SUFFIXES = frozenset(
     {
@@ -279,6 +279,9 @@ PAYEE_SUFFIXES = frozenset(
 # Words a firm's name goes on after: its suffix is the word before ('DEMOCRACY ENGINE, INC. PAC',
 # 'IMPREMEDIA OPERATING COMPANY, LLC DBA LA OPINION').
 _PAYEE_SUFFIX_FOLLOWERS = frozenset({"PAC", "DBA"})
+# An article a firm's name is inverted to end on: its suffix is the word before ('SAHL COMPANY,
+# THE'; NEU-2570, 98.39% organization dollars over 2012-2018's filed rows). Only at the end.
+_PAYEE_TRAILING_ARTICLE = "THE"
 # N and A at a name's end split by a comma alone ('CHAIN BRIDGE BANK, N,A'). Split by a slash they
 # are the N/A placeholder ('OTHER, N/A'), which filers type as a person's name.
 _COMMA_SPLIT_NA = re.compile(r"[^A-Z0-9]N\s*,\s*A\W*$")
@@ -286,25 +289,32 @@ _COMMA_SPLIT_NA = re.compile(r"[^A-Z0-9]N\s*,\s*A\W*$")
 
 def _payee_name_tokens(raw: str) -> list[str]:
     """`raw` tokenized as `_name_tokens` does, then read as a payee's (NEU-2566): a comma-split N,A
-    at its end is NA, and a last word that is CO fused to a strict legal suffix is CO and that
-    suffix ('FLANAGAN,FULKERSON&CO.LLC' is … CO LLC, its period having been deleted)."""
+    at its end is NA, P and C split by a space at its end are PC (NEU-2570), and a last word that
+    is CO fused to a strict legal suffix is CO and that suffix ('FLANAGAN,FULKERSON&CO.LLC' is …
+    CO LLC, its period having been deleted)."""
     tokens = _name_tokens(raw)
     if len(tokens) >= 3 and tokens[-2:] == ["N", "A"] and _COMMA_SPLIT_NA.search(raw.upper()):
         tokens[-2:] = ["NA"]
+    # P and C split by a space at the end are PC ('LATTIMORE BLACK MORGAN & CAIN, P. C.';
+    # NEU-2570, no filed person's dollar over 2012-2018).
+    if len(tokens) >= 3 and tokens[-2:] == ["P", "C"]:
+        tokens[-2:] = ["PC"]
     if tokens and tokens[-1].startswith("CO") and tokens[-1][2:] in STRICT_LEGAL_SUFFIXES:
         tokens[-1:] = ["CO", tokens[-1][2:]]
     return tokens
 
 
 def payee_suffix(raw: str | None) -> str | None:
-    """The suffix that makes `raw`, a payee's name, a firm's: its last word, or a word before a PAC
-    or DBA, when that is a strict legal suffix or a payee suffix ('CHAIN BRIDGE BANK, N.A.' and
-    'CHAIN BRIDGE BANK, N,A' are 'NA'); None when there is none. It reads the words
-    `_payee_name_tokens` gives."""
+    """The suffix that makes `raw`, a payee's name, a firm's: its last word, the word before a
+    trailing THE ('SAHL COMPANY, THE' is 'COMPANY'), or a word before a PAC or DBA, when that is a
+    strict legal suffix or a payee suffix ('CHAIN BRIDGE BANK, N.A.' and 'CHAIN BRIDGE BANK, N,A'
+    are 'NA'); None when there is none. It reads the words `_payee_name_tokens` gives."""
     if raw is None:
         return None
     tokens = _payee_name_tokens(raw)
     ends = [tokens[-1]] if tokens else []
+    if len(tokens) >= 3 and tokens[-1] == _PAYEE_TRAILING_ARTICLE:
+        ends.append(tokens[-2])
     ends += [tokens[i - 1] for i in range(1, len(tokens)) if tokens[i] in _PAYEE_SUFFIX_FOLLOWERS]
     for end in ends:
         if end in STRICT_LEGAL_SUFFIXES or end in PAYEE_SUFFIXES:
