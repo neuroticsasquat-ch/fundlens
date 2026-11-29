@@ -343,6 +343,10 @@ def test_is_organization_name(raw: str | None, expected: bool) -> None:
         "LATTIMORE BLACK MORGAN & CAIN, P. C.",
         "SAHL COMPANY, THE",
         "WINDING CREEK GROUP INC., THE",
+        # ASSOCIATES abbreviated (NEU-2571, 2010-2018).
+        "GREER, MARGOLIS, MITCHELL, BURNS & ASSOC",
+        "FABRIZIO, MCLAUGHLIN & ASSOC.",
+        "SMITH, JONES & ASSOCS",
         # A P.C. ends a firm's name among payees, where the contributor classifier reads a person's.
         "WEITZ & LUXENBERG, P.C.",
         # Whatever the contributor classifier calls an organization, this one does too.
@@ -371,6 +375,8 @@ def test_a_payee_name_with_a_payee_suffix_is_an_organization(raw: str) -> None:
         "ROCK, THE",
         # P and C with no name before them are initials, not a split PC.
         "P, C",
+        # ASSOCIATE, singular, is not a payee suffix: it moved no name in 2010-2018 (NEU-2571).
+        "LEE, ANN ASSOCIATE",
         # N and A split by anything but a comma is the N/A placeholder, which filers type as a
         # person's name ('OTHER, N/A': 2018's filed rows, 15% organization dollars).
         "OTHER, N/A",
@@ -398,6 +404,8 @@ def test_payee_suffix_names_the_suffix_that_decides() -> None:
     assert normalize.payee_suffix("SAHL COMPANY, THE") == "COMPANY"
     assert normalize.payee_suffix("LATTIMORE BLACK MORGAN & CAIN, P. C.") == "PC"
     assert normalize.payee_suffix("SCRP MEDIA, INC. MEDIA") is None
+    # ASSOCIATES abbreviated, its period dropped (NEU-2571).
+    assert normalize.payee_suffix("FABRIZIO, MCLAUGHLIN & ASSOC.") == "ASSOC"
     assert normalize.payee_suffix("SMITH, JOHN") is None
     assert normalize.payee_suffix(None) is None
 

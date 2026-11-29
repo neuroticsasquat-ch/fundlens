@@ -253,6 +253,8 @@ def is_organization_name(raw: str | None) -> bool:
 # CPA'), and BANK ends no name filed as an organization's that V8 misses. A strict legal suffix
 # inside a name ('SCRP MEDIA, INC. MEDIA') is not read either (NEU-2570): filers type IND on
 # firms ('INC, ON MESSAGE'), and organization dollars are 87.63% of the filed dollars it moves.
+# NEU-2571 added ASSOC and ASSOCS, ASSOCIATES abbreviated ('GREER, MARGOLIS, MITCHELL, BURNS &
+# ASSOC'): 99.96% and 100% organization dollars over 2010-2018's filed rows.
 # Change them only by measuring again (docs/measurements/payee-names-2018.md).
 PAYEE_SUFFIXES = frozenset(
     {
@@ -264,6 +266,8 @@ PAYEE_SUFFIXES = frozenset(
         "CO",
         "COMPANY",
         "ASSOCIATES",
+        "ASSOC",
+        "ASSOCS",
         "GROUP",
         "LP",
         "PLLP",
