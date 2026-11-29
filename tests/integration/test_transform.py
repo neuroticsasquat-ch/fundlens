@@ -2492,6 +2492,7 @@ NAMES_ITSELF, YEAR_9201, UNDATED_SPENDING = (
 )
 # Its firm filed with no ENTITY_TP and written with a comma and a P.C. (NEU-2541).
 HARBORVIEW_PC = 4240400000000000040
+ANNAPOLIS_LLC_IND = 4240400000000000043
 # Its purposes naming no IN-KIND or a gift the committee made (NEU-2464): crypto received, an
 # in-kind contribution made, and an advance for in-kind contributions to come.
 CRYPTO_RECEIVED, IN_KIND_MADE, IN_KIND_ADVANCE = (
@@ -2551,6 +2552,10 @@ def test_operating_expenditures_count_a_sub_itemized_payment_once_and_net_as_fil
         None,
     )
     assert not harborview["payee_is_person"]
+    # A strict legal suffix outranks a filed IND: filers type firms IND (NEU-2580).
+    landlord = by_id[ANNAPOLIS_LLC_IND]
+    assert (landlord["payee_name"], landlord["entity_type"]) == ("ANNAPOLIS OFFICE PARK LLC", "IND")
+    assert not landlord["payee_is_person"]
     assert {
         sub_id: row["fec_category"]
         for sub_id, row in by_id.items()

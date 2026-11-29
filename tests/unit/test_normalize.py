@@ -7,6 +7,7 @@ from fundlens.resolve import normalize
 from fundlens.resolve.normalize import (
     Name,
     contributor_key,
+    has_strict_legal_suffix,
     is_organization_name,
     is_payee_organization_name,
     normalize_employer,
@@ -410,6 +411,44 @@ def test_payee_suffix_names_the_suffix_that_decides() -> None:
     assert normalize.payee_suffix(None) is None
 
 
+@pytest.mark.parametrize(
+    "raw",
+    [
+        # The RNC's 2004 vendors, filed IND (NEU-2580).
+        "CENTRUM GBF LLC",
+        "MARKET STRATEGIES, INC.",
+        "PATTON, BOGGS LLP",
+        "SMARTECH CORPORATION",
+        # Fused to the name by a comma, and spelled with periods.
+        "BRACEWELL AND PATTERSON,LLP",
+        "ACME HOLDINGS, L.L.C.",
+    ],
+)
+def test_a_payee_name_ending_in_a_strict_legal_suffix_outranks_a_filed_type(raw: str) -> None:
+    assert has_strict_legal_suffix(raw)
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        # A bare surname the RNC typed IND stays a person's, as do the payee suffixes, which end
+        # people's names in `indiv` ('COX, JOHN T. MR. III PC').
+        "SHEA",
+        "MORRISON, AVERY",
+        "COX, JOHN T. MR. III PC",
+        "SCOTT HOWELL COMPANY",
+        # A strict legal suffix inside the name, not at its end (NEU-2570).
+        "SCRP MEDIA, INC. MEDIA",
+        None,
+        "",
+    ],
+)
+def test_a_payee_name_ending_in_no_strict_legal_suffix_keeps_its_filed_type(
+    raw: str | None,
+) -> None:
+    assert not has_strict_legal_suffix(raw)
+
+
 def test_contributor_key_joins_the_four_values_with_an_absent_one_empty() -> None:
     assert (
         contributor_key("MARLOWE, AUGUSTINE", "90250", "ASTRAX", "CEO")
@@ -450,7 +489,8 @@ def test_the_normalizers_are_duckdb_functions_once_registered() -> None:
             " organization_key('Koch Industries, Inc.'), organization_key(NULL),"
             " is_organization_name('ACME WIDGETS INC'), is_organization_name(NULL),"
             " is_payee_organization_name('VERDOLINO & LOWEY, P.C.'),"
-            " is_payee_organization_name(NULL)"
+            " is_payee_organization_name(NULL),"
+            " has_strict_legal_suffix('CENTRUM GBF LLC'), has_strict_legal_suffix(NULL)"
         ).fetchone()
     assert row == (
         {
@@ -466,6 +506,8 @@ def test_the_normalizers_are_duckdb_functions_once_registered() -> None:
         {"first": None, "middle": None, "last": None, "suffix": None, "norm": ""},
         "KOCH INDUSTRIES",
         None,
+        True,
+        False,
         True,
         False,
         True,

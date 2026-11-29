@@ -13,7 +13,8 @@ distinct value once rather than to every contribution row.
 `organization_key` (spec §4, ADR-0011) groups an organization's receipts by the same employer
 rule: no linkage, so two spellings share a key or they are two organizations. `is_organization_name`
 (spec §4, NEU-2132) decides whether a row FEC filed with no entity type is an organization's;
-`is_payee_organization_name` (every-FEC-dollar spec §5.4, NEU-2541) decides it for a payee.
+`is_payee_organization_name` (every-FEC-dollar spec §5.4, NEU-2541) decides it for a payee, and
+`has_strict_legal_suffix` (NEU-2580) whether a payee's name outranks a filed IND or CAN.
 """
 
 import re
@@ -336,6 +337,19 @@ def is_payee_organization_name(raw: str | None) -> bool:
     return is_organization_name(raw) or payee_suffix(raw) is not None
 
 
+def has_strict_legal_suffix(raw: str | None) -> bool:
+    """Whether `raw`'s last word is a strict legal suffix ('CENTRUM GBF LLC', 'MARKET STRATEGIES,
+    INC.'): the one reading of a payee's name that outranks a filed IND or CAN (every-FEC-dollar
+    spec §5.4, NEU-2580). Filers type IND on firms (the RNC's 2004 vendors), and no person's name
+    ends in one, as V8 measured the list on 2024's `indiv`. Measured on every cycle's payees on
+    2026-11-29 (docs/measurements/payee-names-2018.md): none of the largest names it moves is a
+    person's. A bare surname a filer typed IND ('SHEA') stays a person's."""
+    if raw is None:
+        return False
+    tokens = _name_tokens(raw)
+    return bool(tokens) and tokens[-1] in STRICT_LEGAL_SUFFIXES
+
+
 def normalize_occupation(raw: str | None) -> str | None:
     """`raw` cleaned; None when it names no occupation ('RETIRED', 'N/A')."""
     if raw is None:
@@ -372,7 +386,8 @@ def _name_struct(raw: str | None) -> dict[str, str | None]:
 def register(con: duckdb.DuckDBPyConnection) -> None:
     """Make the normalizers DuckDB functions on `con`: `normalize_name` (a struct of the `Name`
     parts and its `norm`), `zip5`, `normalize_employer`, `normalize_occupation`,
-    `organization_key`, `is_organization_name` and `is_payee_organization_name`. They see a NULL
+    `organization_key`, `is_organization_name`, `is_payee_organization_name` and
+    `has_strict_legal_suffix`. They see a NULL
     as None, so a NULL name is a struct of NULL parts with an empty `norm`, and no
     organization's."""
     udfs = (
@@ -383,6 +398,7 @@ def register(con: duckdb.DuckDBPyConnection) -> None:
         ("organization_key", organization_key, "VARCHAR"),
         ("is_organization_name", is_organization_name, "BOOLEAN"),
         ("is_payee_organization_name", is_payee_organization_name, "BOOLEAN"),
+        ("has_strict_legal_suffix", has_strict_legal_suffix, "BOOLEAN"),
     )
     for name, function, returns in udfs:
         # DuckDB's stub leaves one overload's return type unknown.

@@ -1469,3 +1469,485 @@ On filed rows (section C), with the kept candidates: 2018 0.70% and 0.28% (0.29%
 ($15,056,885) and take none: 2010 2 (`GREER MARGOLIS MITCHELL BURNS ASSOC` $14,952,180, `FABRIZIO MCLAUGHLIN ASSOC`
 $75,000), 2014 1 (`FABRIZIO MCLAUGHLIN ASSOC` $28,850), 2016 2 ($855), 2012 and 2018 none. Section J: the firm's
 other 2010 key, `GREER MARGOLIS MITCHELL BURNS` ($15,593, written with no suffix), still loses its page.
+
+## NEU-2580: a strict legal suffix outranks a filed IND, and 2004's untyped people
+
+Measured for [NEU-2580](https://linear.app/neuroticsasquatch/issue/NEU-2580). NEU-2180's gate on 2004 gave
+`persons_read_as_organizations` 21.33, against the bar of 5.00. Without one filer the figure is 4.83: the RNC
+(`C00003418`) typed 37,720 of its 2004 spending rows `IND` ($70.0M). The classifier reads 14,519 of them ($46.7M) as a
+firm's: firms (`CCA`, `CAPTEL`, `CENTRUM GBF LLC`) and staff paid under a bare surname (`SHEA`). The rule takes a
+filed type as written, so 841 of those keys ($8.8M of the rows) had no page.
+
+Two parts are measured here:
+
+1. **A strict legal suffix outranks a filed `IND` or `CAN`.** A row whose name's last word is in
+   `STRICT_LEGAL_SUFFIXES` is an organization's, whatever its type. `ENTITY_TP` is what it overrides, so it cannot be
+   the truth. The bar is read by eye: no person among the largest names it moves. It is also checked against other
+   filers: the share of moved dollars on keys another filer typed as an organization.
+2. **People written `FIRST LAST` on 2004's untyped rows.** The classifier reads a name with no comma as a firm's, so
+   such a person gets a page. A rule for them is measured first, then the list that replaces it.
+
+| What | Value |
+| --- | --- |
+| Run | 2026-11-29, by hand over SSH on `music-box-dancer`; output in `~/fundlens-efd-backfill/p2580.txt` and `p2580c.txt` |
+| Silver | every cycle's live build (`markers/live.json`) on 2026-11-29, 2004 `20261129T161346Z` |
+| Code | `main` at `ba7f450` |
+
+### How to re-run
+
+Run it only when no pipeline step is running, as above. The scripts read the `pipeline` container's local silver,
+downloading what is missing, so allow a few GB of `/data/fundlens`.
+
+```bash
+# laptop: the scripts below, saved under these names
+scp p2580.py p2580c.py p2004d.py p2580d.py p2580e.py split2580.py cand2004p.sql hetzner-01:~/fundlens-efd-backfill/
+```
+
+```bash
+# VM, in tmux, in ~/fundlens-efd-backfill
+py p2580.py > p2580.txt      # part 1
+py p2580c.py > p2580c.txt    # part 2's rule, rejected
+```
+
+```bash
+# VM, in tmux, in ~/fundlens-efd-backfill: part 2's list
+P=$(fl pipeline)
+docker exec -i "$P" python - < p2004d.py > blank2004.tsv
+docker cp blank2004.tsv "$P":/tmp/blank2004.tsv
+docker exec -i -w /tmp "$P" python - < p2580d.py > cand2004.tsv
+docker cp cand2004.tsv "$P":/tmp/cand2004.tsv
+docker exec -i -w /tmp "$P" python - < p2580e.py > flag2004.tsv
+docker cp cand2004.tsv "$(fl fundlens-postgres)":/tmp/cand2004.tsv
+pg -At -F"$(printf '\t')" < cand2004p.sql > cand2004p.tsv
+python3 split2580.py         # read_rest.txt and read_biz.txt, numbered, to read by eye
+```
+
+```python
+# p2580.py
+"""NEU-2580 part 1: a strict legal suffix at the end of a payee's name outranks a filed IND or CAN.
+Measured on every cycle's live operating_expenditure silver (markers/live.json). Reads silver
+only; writes nothing. `p2580.py`."""
+
+from duckdb.func import FunctionNullHandling
+
+from fundlens import markers, paths
+from fundlens.load import gold
+from fundlens.r2 import R2
+from fundlens.resolve import normalize
+from fundlens.settings import get_settings
+from fundlens.transform import runner
+
+settings = get_settings()
+store = R2.from_settings(settings)
+
+
+def strict_end(raw):
+    if raw is None:
+        return False
+    tokens = normalize._name_tokens(raw)  # pyright: ignore
+    return bool(tokens) and tokens[-1] in normalize.STRICT_LEGAL_SUFFIXES
+
+
+con = runner.connect(runner.Limits.from_settings(settings), paths.scratch_dir(settings.data_dir))
+con.create_function("strict_end", strict_end, ["VARCHAR"], "BOOLEAN", null_handling=FunctionNullHandling.SPECIAL)  # pyright: ignore
+
+selects = []
+for cycle, build in markers.read_live(store).items():
+    prefix = paths.silver_partition("operating_expenditure", cycle, build)
+    keys = [k for k in store.list_keys(prefix + "/") if k.endswith(".parquet")]
+    if not keys:
+        continue
+    for key in keys:
+        local = paths.local_path(settings.data_dir, key)
+        if not local.exists():
+            store.download_to(key, local)
+    files = paths.local_path(settings.data_dir, prefix) / "**" / "*.parquet"
+    print(f"{cycle} build {build}: measured")
+    selects.append(
+        f"SELECT {cycle} AS cycle, committee_id, payee_key, payee_name, entity_type, payee_is_person, amount"
+        f" FROM read_parquet({runner.literal(files)}, hive_partitioning = false)"
+        " WHERE counted AND payee_key IS NOT NULL AND NOT is_in_kind"
+    )
+con.execute("CREATE TEMP TABLE oe AS " + " UNION ALL ".join(selects))
+con.execute("CREATE TEMP TABLE nm AS SELECT payee_name, strict_end(payee_name) AS strict FROM (SELECT DISTINCT payee_name FROM oe)")
+con.execute(
+    "CREATE TEMP TABLE r AS SELECT oe.*, nm.strict, entity_type IN ('IND','CAN') AND nm.strict AS moved,"
+    " payee_is_person AND NOT (entity_type IN ('IND','CAN') AND nm.strict) AS new_person FROM oe JOIN nm USING (payee_name)"
+)
+# A key's rows some other filer typed as an organization (any filled type but IND and CAN).
+con.execute(
+    "CREATE TEMP TABLE org_by AS SELECT DISTINCT payee_key, committee_id FROM r"
+    " WHERE entity_type IS NOT NULL AND entity_type NOT IN ('IND','CAN')"
+)
+con.execute(
+    "CREATE TEMP TABLE m AS SELECT r.*, EXISTS (SELECT 1 FROM org_by o WHERE o.payee_key = r.payee_key"
+    " AND o.committee_id <> r.committee_id) AS org_elsewhere FROM r WHERE moved"
+)
+
+print("\nA. Filed IND/CAN dollars the rule moves, by cycle")
+con.sql(
+    "SELECT r.cycle, sum(amount) FILTER (WHERE entity_type IN ('IND','CAN')) AS filed_person_dollars,"
+    " count(*) FILTER (WHERE moved) AS moved_rows, coalesce(sum(amount) FILTER (WHERE moved), 0) AS moved_dollars,"
+    " round(100 * moved_dollars / filed_person_dollars, 2) AS moved_pct FROM r GROUP BY ALL ORDER BY 1"
+).show(max_rows=50)
+print("\nB. Moved dollars whose key another filer typed as an organization, by cycle")
+con.sql(
+    "SELECT cycle, count(*) AS rows, sum(amount) AS dollars, round(100 * sum(amount) FILTER (WHERE org_elsewhere) / sum(amount), 2)"
+    " AS org_elsewhere_pct FROM m GROUP BY ALL ORDER BY 1"
+).show(max_rows=50)
+con.sql(
+    "SELECT 'all cycles' AS cycles, count(*) AS rows, sum(amount) AS dollars, round(100 * sum(amount) FILTER (WHERE org_elsewhere)"
+    " / sum(amount), 2) AS org_elsewhere_pct FROM m"
+).show()
+print("\nC. The 40 largest names it moves, all cycles (by eye: no person)")
+con.sql(
+    "SELECT payee_name, string_agg(DISTINCT entity_type, '/') AS typed, count(DISTINCT cycle) AS cycles, count(*) AS rows,"
+    " sum(amount) AS amount, bool_or(org_elsewhere) AS org_elsewhere FROM m GROUP BY payee_name ORDER BY amount DESC LIMIT 40"
+).show(max_rows=50, max_width=300)
+print("\nD. The 40 largest names it moves whose key no other filer typed as an organization (by eye: no person)")
+con.sql(
+    "SELECT payee_name, string_agg(DISTINCT entity_type, '/') AS typed, count(DISTINCT cycle) AS cycles, count(*) AS rows,"
+    " sum(amount) AS amount FROM m WHERE NOT org_elsewhere GROUP BY payee_name ORDER BY amount DESC LIMIT 40"
+).show(max_rows=50, max_width=300)
+print("\nD'. Moved names with a comma before the suffix's part that read like 'LAST, FIRST ... LLC' (by eye)")
+con.sql(
+    "SELECT payee_name, string_agg(DISTINCT entity_type, '/') AS typed, count(*) AS rows, sum(amount) AS amount FROM m"
+    " WHERE NOT org_elsewhere AND payee_name LIKE '%,%' GROUP BY payee_name ORDER BY amount DESC LIMIT 25"
+).show(max_rows=50, max_width=300)
+
+# The page rule (spec §5.4) over every cycle, as gold weighs it.
+con.execute("CREATE TEMP TABLE no_page AS SELECT unnest($1::VARCHAR[]) AS payee_key", [gold.payee_no_page()])
+con.execute(
+    "CREATE TEMP TABLE k AS SELECT payee_key, arg_max(payee_name, amount) AS name, sum(amount) AS total,"
+    " coalesce(sum(amount) FILTER (WHERE payee_is_person), 0) AS base_p, coalesce(sum(amount) FILTER (WHERE new_person), 0) AS new_p,"
+    " base_p > 0.5 * total AND base_p > 0 AS base_loses, new_p > 0.5 * total AND new_p > 0 AS new_loses,"
+    " string_agg(DISTINCT cycle::VARCHAR, ',' ORDER BY cycle::VARCHAR) FILTER (WHERE moved) AS moved_cycles"
+    " FROM r ANTI JOIN no_page USING (payee_key) GROUP BY payee_key"
+)
+print("\nE. Pages the rule gives back and takes away, over every cycle in gold")
+con.sql(
+    "SELECT count(*) FILTER (WHERE base_loses AND NOT new_loses) AS pages_given_back,"
+    " sum(total) FILTER (WHERE base_loses AND NOT new_loses) AS their_dollars,"
+    " count(*) FILTER (WHERE new_loses AND NOT base_loses) AS pages_taken FROM k"
+).show()
+print("\nF. The 40 largest keys given a page back (by eye: no person)")
+con.sql(
+    "SELECT payee_key, name, total, moved_cycles FROM k WHERE base_loses AND NOT new_loses ORDER BY total DESC LIMIT 40"
+).show(max_rows=50, max_width=300)
+print("\nG. NEU-2580's named firms")
+con.sql(
+    "SELECT payee_key, name, total, base_loses, new_loses FROM k WHERE name LIKE 'CENTRUM GBF%' OR name LIKE 'MARKET STRATEGIES%'"
+    " OR name LIKE 'SHEA' ORDER BY total DESC"
+).show(max_width=300)
+```
+
+```python
+# p2580c.py
+"""NEU-2580 part 2 candidate: a no-comma payee name that is a given name and one more word
+('JOHN MCGOVERN', 'MRS. KAREN G. LANGHAM') is a person's. Given names: resolve/nicknames.csv's.
+Honorifics, generational suffixes and one-letter initials are dropped first. Measured on every
+live cycle's filed rows (truth: ENTITY_TP) and on blank rows (pages). Reads silver; writes nothing."""
+from duckdb.func import FunctionNullHandling
+
+from fundlens import markers, paths
+from fundlens.load import gold
+from fundlens.r2 import R2
+from fundlens.resolve import nicknames, normalize
+from fundlens.settings import get_settings
+from fundlens.transform import runner
+
+settings = get_settings()
+store = R2.from_settings(settings)
+GIVEN = {name for pair in nicknames.pairs() for name in pair}
+DROP = {"MR", "MRS", "MS", "DR", "MISS", "JR", "SR", "II", "III", "IV"}
+
+
+def given_last(raw):
+    if raw is None or "," in raw:
+        return False
+    if normalize.payee_suffix(raw) is not None:
+        return False
+    tokens = [t for t in normalize._name_tokens(raw) if t not in DROP and len(t) > 1]  # pyright: ignore
+    return (
+        len(tokens) == 2
+        and tokens[0] in GIVEN
+        and not normalize.ORGANIZATION_WORDS.intersection(tokens)
+        and not any(t.isdigit() for t in tokens)
+    )
+
+
+con = runner.connect(runner.Limits.from_settings(settings), paths.scratch_dir(settings.data_dir))
+normalize.register(con)
+con.create_function("given_last", given_last, ["VARCHAR"], "BOOLEAN", null_handling=FunctionNullHandling.SPECIAL)  # pyright: ignore
+print(f"{len(GIVEN)} given names")
+selects = []
+for cycle, build in markers.read_live(store).items():
+    prefix = paths.silver_partition("operating_expenditure", cycle, build)
+    if not [k for k in store.list_keys(prefix + "/") if k.endswith(".parquet")]:
+        continue
+    files = paths.local_path(settings.data_dir, prefix) / "**" / "*.parquet"
+    selects.append(
+        f"SELECT {cycle} AS cycle, payee_key, payee_name, entity_type, payee_is_person, amount"
+        f" FROM read_parquet({runner.literal(files)}, hive_partitioning = false)"
+        " WHERE counted AND payee_key IS NOT NULL AND NOT is_in_kind"
+    )
+con.execute("CREATE TEMP TABLE oe AS " + " UNION ALL ".join(selects))
+con.execute("CREATE TEMP TABLE nm AS SELECT payee_name, given_last(payee_name) AS gl, is_payee_organization_name(payee_name) AS org FROM (SELECT DISTINCT payee_name FROM oe)")
+con.execute("CREATE TEMP TABLE r AS SELECT oe.*, nm.gl, nm.org, entity_type IN ('IND','CAN') AS person_tp FROM oe JOIN nm USING (payee_name)")
+
+print("\nA. Filed rows the rule moves (names the classifier reads as a firm's): person share, by cycle")
+con.sql(
+    "SELECT cycle, count(*) FILTER (WHERE person_tp) AS person_rows, coalesce(sum(amount) FILTER (WHERE person_tp), 0) AS person_dollars,"
+    " count(*) FILTER (WHERE NOT person_tp) AS org_rows, coalesce(sum(amount) FILTER (WHERE NOT person_tp), 0) AS org_dollars,"
+    " round(100 * person_dollars / nullif(person_dollars + org_dollars, 0), 2) AS person_pct"
+    " FROM r WHERE gl AND org AND entity_type IS NOT NULL GROUP BY ALL ORDER BY 1"
+).show(max_rows=50)
+con.sql(
+    "SELECT 'all' AS cycles, round(100 * sum(amount) FILTER (WHERE person_tp) / sum(amount), 2) AS person_pct,"
+    " sum(amount) FILTER (WHERE NOT person_tp) AS org_dollars FROM r WHERE gl AND org AND entity_type IS NOT NULL"
+).show()
+print("\nB. The 40 largest filed-ORG names it would read as a person's (by eye: what it misreads)")
+con.sql(
+    "SELECT payee_name, string_agg(DISTINCT entity_type, '/') AS typed, count(DISTINCT cycle) AS cycles, count(*) AS rows, sum(amount) AS amount"
+    " FROM r WHERE gl AND org AND entity_type IS NOT NULL AND NOT person_tp GROUP BY payee_name ORDER BY amount DESC LIMIT 40"
+).show(max_rows=50, max_width=300)
+print("\nC. Blank rows it moves, by cycle")
+con.sql(
+    "SELECT cycle, count(DISTINCT payee_key) AS keys, count(*) AS rows, sum(amount) AS dollars FROM r"
+    " WHERE gl AND org AND entity_type IS NULL GROUP BY ALL ORDER BY 1"
+).show(max_rows=50)
+print("\nD. The 60 largest blank-row names it moves (by eye: no firm)")
+con.sql(
+    "SELECT payee_name, count(DISTINCT cycle) AS cycles, count(*) AS rows, sum(amount) AS amount FROM r"
+    " WHERE gl AND org AND entity_type IS NULL GROUP BY payee_name ORDER BY amount DESC LIMIT 60"
+).show(max_rows=70, max_width=300)
+
+con.execute("CREATE TEMP TABLE no_page AS SELECT unnest($1::VARCHAR[]) AS payee_key", [gold.payee_no_page()])
+con.execute(
+    "CREATE TEMP TABLE k AS SELECT payee_key, arg_max(payee_name, amount) AS name, sum(amount) AS total,"
+    " coalesce(sum(amount) FILTER (WHERE payee_is_person), 0) AS base_p,"
+    " coalesce(sum(amount) FILTER (WHERE payee_is_person OR (entity_type IS NULL AND gl)), 0) AS new_p,"
+    " base_p > 0.5 * total AND base_p > 0 AS base_loses, new_p > 0.5 * total AND new_p > 0 AS new_loses"
+    " FROM r ANTI JOIN no_page USING (payee_key) GROUP BY payee_key"
+)
+print("\nE. Pages it takes away, over every cycle in gold")
+con.sql("SELECT count(*) FILTER (WHERE new_loses AND NOT base_loses) AS pages_taken, sum(total) FILTER (WHERE new_loses AND NOT base_loses) AS their_dollars FROM k").show()
+print("\nF. The 60 largest keys it takes a page from (by eye: no firm)")
+con.sql("SELECT payee_key, name, total FROM k WHERE new_loses AND NOT base_loses ORDER BY total DESC LIMIT 60").show(max_rows=70, max_width=300)
+```
+
+```python
+# p2004d.py
+"""2004's blank-type payee rows the classifier reads as a firm's, with no comma in the name: key, name, dollars. TSV on stdout. Reads silver only."""
+from fundlens import paths
+from fundlens.resolve import normalize
+from fundlens.settings import get_settings
+from fundlens.transform import runner
+
+settings = get_settings()
+prefix = paths.silver_partition("operating_expenditure", 2004, "20261129T161346Z")
+files = paths.local_path(settings.data_dir, prefix) / "**" / "*.parquet"
+con = runner.connect(runner.Limits.from_settings(settings), paths.scratch_dir(settings.data_dir))
+normalize.register(con)
+rows = con.execute(f"SELECT payee_key, arg_max(payee_name, amount), sum(amount), count(*) FROM read_parquet({runner.literal(files)}, hive_partitioning = false)"
+    " WHERE counted AND payee_key IS NOT NULL AND NOT is_in_kind AND entity_type IS NULL"
+    " AND is_payee_organization_name(payee_name) AND payee_name NOT LIKE '%,%' GROUP BY payee_key").fetchall()
+for k, n, a, c in rows:
+    print(f"{k}\t{n}\t{a}\t{c}")
+```
+
+```python
+# p2580d.py
+"""NEU-2580 part 2: 2004's blank-type payee keys the classifier reads as a firm's whose name has no
+comma, two to five words, and a first word (after MR/MRS/MS/DR) that is a given name: 2004's
+contributions' common given names ('LAST, FIRST') or resolve/nicknames.csv's. TSV on stdout:
+key, name, dollars, rows. Reads silver and blank2004.tsv."""
+import collections, csv, sys
+
+from fundlens import paths
+from fundlens.resolve import nicknames, normalize
+from fundlens.settings import get_settings
+from fundlens.transform import runner
+
+settings = get_settings()
+prefix = paths.silver_partition("contribution", 2004, "20261129T161346Z")
+files = paths.local_path(settings.data_dir, prefix) / "**" / "*.parquet"
+con = runner.connect(runner.Limits.from_settings(settings), paths.scratch_dir(settings.data_dir))
+given = collections.Counter()
+for (name,) in con.execute(
+    f"SELECT contributor_name FROM read_parquet({runner.literal(files)}, hive_partitioning = false)"
+    " WHERE contributor_name LIKE '%,%' USING SAMPLE 3000000 ROWS"
+).fetchall():
+    after = [t for t in normalize._name_tokens(name.split(",", 1)[1]) if t not in {"MR", "MRS", "MS", "DR"}]  # pyright: ignore
+    if after:
+        given[after[0]] += 1
+common = {w for w, n in given.items() if n >= 30 and len(w) > 1}
+common |= {n for pair in nicknames.pairs() for n in pair}
+out = csv.writer(sys.stdout, delimiter="\t")
+for key, name, amount, rows in csv.reader(open("blank2004.tsv"), delimiter="\t"):
+    tokens = [t for t in normalize._name_tokens(name) if t not in {"MR", "MRS", "MS", "DR", "MISS"}]  # pyright: ignore
+    if 2 <= len(tokens) <= 5 and tokens[0] in common:
+        out.writerow([key, name, amount, rows])
+print(f"# {len(common)} given names", file=sys.stderr)
+```
+
+```python
+# p2580e.py
+"""NEU-2580 part 2: of the candidate keys (cand2004.tsv), those whose page comes from 2004's blank
+rows: read as a person's, more than half of the key's payee dollars over every cycle in gold would
+be on person rows. TSV on stdout: key, 2004 blank dollars, key total, cycles. Reads silver."""
+import csv, sys
+
+from fundlens import markers, paths
+from fundlens.load import gold
+from fundlens.r2 import R2
+from fundlens.settings import get_settings
+from fundlens.transform import runner
+
+settings = get_settings()
+store = R2.from_settings(settings)
+con = runner.connect(runner.Limits.from_settings(settings), paths.scratch_dir(settings.data_dir))
+selects = []
+for cycle, build in markers.read_live(store).items():
+    prefix = paths.silver_partition("operating_expenditure", cycle, build)
+    if not [k for k in store.list_keys(prefix + "/") if k.endswith(".parquet")]:
+        continue
+    files = paths.local_path(settings.data_dir, prefix) / "**" / "*.parquet"
+    selects.append(
+        f"SELECT {cycle} AS cycle, payee_key, entity_type, payee_is_person, amount FROM read_parquet({runner.literal(files)}, hive_partitioning = false)"
+        " WHERE counted AND payee_key IS NOT NULL AND NOT is_in_kind"
+    )
+keys = [row[0] for row in csv.reader(open("cand2004.tsv"), delimiter="\t")]
+con.execute("CREATE TEMP TABLE c AS SELECT unnest($1::VARCHAR[]) AS payee_key", [keys])
+con.execute("CREATE TEMP TABLE oe AS SELECT * FROM (" + " UNION ALL ".join(selects) + ") SEMI JOIN c USING (payee_key)")
+rows = con.execute(
+    "SELECT payee_key, coalesce(sum(amount) FILTER (WHERE cycle = 2004 AND entity_type IS NULL), 0) AS blank04, sum(amount) AS total,"
+    " string_agg(DISTINCT cycle::VARCHAR, ',' ORDER BY cycle::VARCHAR) AS cycles,"
+    " coalesce(sum(amount) FILTER (WHERE payee_is_person OR (cycle = 2004 AND entity_type IS NULL)), 0) > 0.5 * sum(amount) AS from_2004,"
+    " coalesce(sum(amount) FILTER (WHERE entity_type IS NOT NULL AND entity_type NOT IN ('IND','CAN')), 0) AS filed_org"
+    " FROM oe GROUP BY payee_key"
+).fetchall()
+out = csv.writer(sys.stdout, delimiter="\t")
+for r in rows:
+    out.writerow(r)
+```
+
+```python
+# split2580.py
+"""NEU-2580 part 2: the candidates (cand2004p.tsv: key, name, 2004 dollars, rows, and the key's gold
+total, first and last cycle) whose page comes from 2004's untyped rows (flag2004.tsv), split into
+names holding a business word, '&' or a digit (biz) and the rest, each numbered for reading by eye."""
+import csv, re
+
+BIZ = set("""THE GROUP COMPANY COMPANIES CO CONSULTING CONSULTANTS CONSULTANT ASSOCIATES ASSOC ASSOCS INC LLC CORP CORPORATION LTD LLP
+HOTEL HOTELS CLUB INN RESTAURANT RESTATURANT CAFE GRILL BAR PUB TAVERN CATERING CATERERS CATERS CATERER FLORIST FLOWERS BAKERY
+PRINTING PRINTERS PRINTERY PRINT PHOTOGRAPHY PHOTO PHOTOGRAPHIC STUDIO STUDIOS DESIGN DESIGNS GRAPHICS MEDIA COMMUNICATIONS COMM COMMUNICATION
+MARKETING ADVERTISING STRATEGIES STRATEGY RESEARCH SERVICES SERVICE SYSTEMS SOLUTIONS ENTERPRISES PRODUCTIONS PRODUCTION EVENTS
+BANK TRUST SAVINGS CREDIT INSURANCE AGENCY FINANCIAL CAPITAL PARTNERS DIRECT MAIL MAILING LIST DATA TELECOM WIRELESS
+CENTER CENTRE CONVENTION COUNTRY GOLF RESORT LODGE MARKET MARKETS STORE STORES SHOP SUPPLY TRAVEL TOURS LIMOUSINE RENTAL RENT CAR MOTORS TOYOTA FORD
+CHEVROLET HONDA DEALERSHIP OFFICE PRODUCTS PROMOTIONS PROMOTIONALS PUBLISHING PRESS NEWS GAZETTE TIMES POST JOURNAL HERALD WEEK MAGAZINE RADIO TV
+SCHOOL UNIVERSITY COLLEGE CHURCH FOUNDATION FUND ASSOCIATION SOCIETY INSTITUTE COMMITTEE CAMPAIGN CAMPAIGNS FRIENDS ELECT FOR PARTY DEMOCRATIC REPUBLICAN
+CLEANERS CLEANING LANDSCAPING CONSTRUCTION ELECTRIC PLUMBING SECURITY TECHNOLOGIES TECHNOLOGY TECH SOFTWARE COMPUTER COMPUTERS NETWORK INTERNET WEB ONLINE
+EXPRESS AIRLINES AIR AVIATION CHARTER LAW LEGAL ATTORNEYS PC PA LP PLLC INCORPORATED ARTS ART THEATRE THEATER MUSIC ENTERTAINMENT SOUND LIGHTING
+SPORTS SIGNS SIGN BANNERS SUPPLIES EQUIPMENT HOSPITALITY CATERED FOOD FOODS MARKETPLACE WINERY WINE WINES BREWING COFFEE PIZZA BBQ STEAKHOUSE DINER KITCHEN
+HALL HOUSE PLAZA PARK PLACE CENTER ARENA STADIUM AUDITORIUM BUILDING PROPERTIES REALTY REAL ESTATE MANAGEMENT INVESTMENTS HOLDINGS INTERNATIONAL NATIONAL AMERICA AMERICAN USA US
+COUNTY CITY STATE DEPARTMENT DEPT TREASURER TREASURY OF AND & CLOTHIERS TAILORS JEWELERS GIFTS AWARDS TROPHIES BOOKS BOOKSTORE""".split())
+flag = {r[0]: r for r in csv.reader(open("flag2004.tsv"), delimiter="\t")}
+rows = [l.rstrip("\n").split("\t") for l in open("cand2004p.tsv") if l.count("\t") >= 6]
+rows = [r for r in rows if flag.get(r[0], [None] * 5)[4] == "True"]
+def tokens(n): return re.sub(r"[^A-Z0-9]+", " ", re.sub(r"[.']", "", n.upper())).split()
+def is_biz(r): return bool(BIZ & set(tokens(r[1]))) or "&" in r[1] or any(t.isdigit() for t in tokens(r[1]))
+for part, keep in (("rest", lambda r: not is_biz(r)), ("biz", is_biz)):
+    with open(f"read_{part}.txt", "w") as out:
+        for i, r in enumerate([r for r in rows if keep(r)], 1):
+            out.write(f"{i}\t{r[0]}\t{r[1]}\t{r[2]}\n")
+```
+
+```sql
+# cand2004p.sql
+-- The candidates' gold payee pages: key, name, 2004 dollars, rows, and the key's gold total.
+CREATE TEMP TABLE c (payee_key text, name text, amount numeric, rows int);
+\copy c FROM /tmp/cand2004.tsv
+SELECT c.payee_key, c.name, c.amount, c.rows, p.total_all_cycles, p.first_cycle, p.last_cycle
+FROM c JOIN gold.payee p USING (payee_key) ORDER BY c.amount DESC;
+```
+
+### Results
+
+**Part 1 is kept.** Filed `IND` and `CAN` dollars it moves, by cycle (section A):
+
+| Cycle | Moved rows | Moved $ | Share of filed person $ | On keys another filer typed an organization |
+| --- | --- | --- | --- | --- |
+| 2004 | 3,429 | 13,176,467 | 5.02% | 84.69% |
+| 2006 | 381 | 749,914 | 0.31% | 52.10% |
+| 2008 | 363 | 433,327 | 0.10% | 57.54% |
+| 2010 | 244 | 568,571 | 0.18% | 38.05% |
+| 2012 | 216 | 243,857 | 0.06% | 61.63% |
+| 2014 | 118 | 127,658 | 0.05% | 67.92% |
+| 2016 | 156 | 550,604 | 0.12% | 84.24% |
+| 2018 | 253 | 463,590 | 0.12% | 73.51% |
+| 2020 | 209 | 298,800 | 0.05% | 59.79% |
+| 2022 | 241 | 239,853 | 0.05% | 47.22% |
+| 2024 | 78 | 85,434 | 0.02% | 56.89% |
+| 2026 | 51 | 57,898 | 0.02% | 80.76% |
+
+Over every cycle: 5,739 rows, $16,995,972, 79.10% of it on keys another filer typed as an organization (section B).
+
+- **The 40 largest names it moves** (section C) are firms, none a person's: `RST MARKETING ASSOC., INC.` ($1.45M),
+  `SMS DIRECT, INC.`, `USA DIRECT, INC.`, `CAMPAIGN MAIL & DATA, INC.`, `CENTRUM GBF LLC`, `PATTON, BOGGS LLP`.
+- **The 40 largest that no other filer typed as an organization** (sections D and D') are firms too:
+  `DONNELLY MARKETING, INC.`, `HARVARD PILGRAM HEAL, HPH INC.`, `BRACEWELL AND PATTERSON,LLP`.
+  - Some name a person and a legal form: `SCOTT RASMUSSEN, INC.`, `E.A.SHEEHAN, LLC`, `ELLIS, CURTIS LTD.`. Those are
+    firms by the form.
+  - Candidate committees appear too: `BILL SIMON FOR GOVERNOR INC`, `ALEXANDER FOR SENATE, INC`.
+- **Pages, over every cycle in gold** (sections E and F): it gives 316 keys their page back ($4,326,524) and takes none.
+  - The largest are `BENEZET CONSULTING` ($565,139), `MARKET STRATEGIES` ($558,443) and `CENTRUM GBF` ($474,690).
+  - `SHEA`, a bare surname typed `IND`, still has none (section G).
+  - A cycle gets these pages back only by being rebuilt, since the rule runs in transform.
+
+**Part 2's rule is rejected.** The rule read a name with no comma as a person's when it is a given name and one more
+word, after `MR`, `MRS`, `MS`, `DR`, `MISS`, generational suffixes and one-letter initials are dropped. The given
+names are `resolve/nicknames.csv`'s 2,245.
+
+- **On filed rows, it misreads firms** (section A): of the filed dollars it moves, 0.32% are persons' and $815.7M
+  organizations'. Outside 2004 (5.81%) no cycle reaches 0.12%.
+- **The largest misreads are two-word firms** (section B): `LEFT HOOK` ($172.0M), `AL MEDIA`, `AX MEDIA`, `AB DATA`,
+  `WIN RED`, `KENNEDY COMMUNICATIONS`, `WASHINGTON HILTON`.
+- **It would take pages from firms** (sections E and F): 1,584 pages ($14,028,040), from `HAMILTON CAMPAIGNS`
+  ($4.19M), `ARNOLD AGENCY`, `MC DONALDS`, `ARIZONA BILTMORE`.
+- **No stoplist rescues it:** `FORD CREDIT`, `SAUL SHORR` and `FRANKLIN TEMPLETON` each need a word of their own.
+
+People written `FIRST LAST` are filed so almost only in 2004. On filed rows in 2006–2026 the rule finds at most 13
+person rows a cycle.
+
+**Part 2 is a list instead: 497 keys in `fec/payee_no_page.csv`** ($1,331,164 of 2004's dollars, $1,474,956 over every
+cycle). How the list was built:
+
+1. **Untyped firm-read names** (`p2004d.py`): 2004's untyped rows that the classifier reads as a firm's, with no comma
+   in the name. That gives 5,971 keys.
+2. **Names that start with a given name** (`p2580d.py`): those whose first word, after `MR`, `MRS`, `MS`, `DR` and
+   `MISS`, is a given name, with two to five words. The given names are those seen at least 30 times after the comma
+   in 2004's contributions (`LAST, FIRST`), plus `nicknames.csv`'s: 4,071 in all. That gives 1,558 keys, of which
+   1,553 have a page.
+3. **Pages that come from 2004** (`p2580e.py`): keys that would lose their page if 2004's untyped rows were a
+   person's. That gives 763 keys, split into 224 names holding a business word, `&` or a digit, and 539 others.
+4. **Read by eye.** All 763 were read.
+   - The 539 others are people but for these 48, which are left off: `CARSON CREATIVE`; `LA SUPERDOME .`; `ARISTOTLE INTERL`; `LA CANTERA`; `HOPE STREET KIDS`; `SAVANNAH STEAK ATTN: COLLETTE O'QUINN`; `RITCHIE ASSET MGMT.`; `CHIN CHIN`; `LA BONNE MAISON`; `ROYAL EXCURSION`; `MAC SYTEMS`; `CRYSTAL ROCK BOTTLED WATER`; `WASHINGTON DC POSTMASTER`; `FOSTER FILMS`; `CAROLINA FIRST`; `GERALD CAMPION REGIONAL MED CTR`; `J.W. CHILDS ASSOCIATED`; `MILTON TOWNSHIP GOP`; `RANDOLPH CELLARS`; `SAN JOSE GAY PRIDE`; `GARY TAYLORS SUPERSTAR KARAOKE`; `WEST VIRGINIA ITALIAN HERITAGE FESTIVA`; `ALLEN ANDERSON PHOTOGRAPHER`; `GEORGIA INCOME TAX DIVISION`; `GREEN ISLAND PBA`; `WC/INTERFOLD`; `SUSAN FARLEY - PHOTOS`; `DEL CORONADO JEWELS`; `AD SOLUTION`; `MOSS GLASS`; `RICKY STRICKLAND PHOTOGRAPY`; `GREEN PLANTSCAPES`; `WEST PALM BEACH FOP`; `ELMIRA HEIGHTS POLICE BENEVOLENT ASSN`; `ED SMITH STENCIL .`; `LA FRONTERA PUBLICATIONS`; `JOHN SCARFI DINNER CMTE.`; `CHRISTIAN LEARN CTR`; `GARY LIETZ AUTOMOTIVE`; `ANDERSON INTERFAITH MINISTRIES`; `CLINTON HILL SOUTHWARD IMPROVEMENT ASS`; `JACKSON LIQUORS`; `MC CREADIE SALES`; `BLAIR CONCERT CHORALE`; `FRED BRAGG MEMORIAL TOURNAMENT`; `HUDSON TRAIL OUTFITTERS`; `JOHN'S HALLMARK`; `WH SMITH`.
+   - A person's trade name (`ALLEN ANDERSON PHOTOGRAPHER`) is a firm's, as `JOHN SMITH CONSULTING` is.
+   - Of the 224, these six are people and are listed: `MARK AND REBECCA SCHAFFER`, `NINO & LUCIA TOLLIS`,
+     `MICHELLE YOUNG & JOANNA PACITTI`, `MIKE HONDA`, `CASS GELROTH & COLLIN WESTON`, `SAM HALL`.
+
+The largest listed is `MRS JENNIFER CHAMBRIN` ($31,599). Public figures are listed as anyone else is: `JAMES CARVILLE`,
+`HOWARD DEAN`, `DON BEYER`, `ADAM PUTNAM`, `HAIM SABAN`.
+
+**Left as they are:**
+
+- **People whose page comes from filed `ORG` rows.** 790 of the 1,553 candidates keep their page without 2004's
+  untyped rows, because other filers typed them `ORG`.
+  - Examples: `JOHN MCGOVERN` ($539,448 typed `ORG` in 2006–2008), `CAROLYN DWYER` ($1.10M, 2004–2024) and
+    `COLLEEN BROWNE` ($969,978).
+  - They are solo consultants that committees pay as businesses. ADR-0012 takes a filed type as written, so they keep
+    their page, and NEU-2581 decides how people paid this way are shown.
+- **People written `FIRST LAST` in 2006–2018's untyped rows.** p2580c's section C finds 201–308 such keys a cycle there.
+  Their largest are firms, and their tail is not read.
+- **People whose first word is no given name** in either list.
