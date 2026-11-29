@@ -1434,7 +1434,7 @@ validation:
 #   MARYLAND FORWARD PAC's other_loans is its Form 3X TTL_LOANS; the electioneering committee
 #   (C90800207) reports nothing and keeps its row. No candidate row from 2008: gold sums them.
 # - 1998: webk's committees, and weball's candidates, with the columns only committee_summary
-#   has null.
+#   has null. VANCE's two ids each list her one campaign's figures, as filed (NEU-2589).
 reported_totals:
   columns: [source_file, period_start, period_end, receipts, disbursements, cash_on_hand_start, cash_on_hand_end, debts_owed_by, debts_owed_to, individual_itemized, individual_unitemized, individual_total, individual_refunds, party_contributions, other_committee_contributions, candidate_contributions, candidate_loans, other_loans, candidate_loan_repayments, other_loan_repayments, transfers_in, transfers_out, independent_expenditures, party_coordinated, operating_expenditures, federal_funds]
   reported_total:
@@ -1474,6 +1474,8 @@ reported_totals:
     1998:
       H8MD05201: [weball, null, 1998-12-31, 9500, 8200, 0, 1300, 0, null, null, null, 7500, 0, 0, 2000, 0, 0, 0, 0, 0, 0, 0, null, null, null, null]
       H8MD05202: [weball, null, 1998-12-31, 4250, 4000, 1500, 1750, 0, null, null, null, 4250, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, null, null, null, null]
+      H6MD03203: [weball, null, 1998-12-31, 900, 850, 0, 50, 0, null, null, null, 900, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, null, null, null, null]
+      S8MD00204: [weball, null, 1998-12-31, 900, 850, 0, 50, 0, null, null, null, 900, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, null, null, null, null]
 
 # Gold's reported fields, coverage, reconciliation and gift sizes (every-FEC-dollar spec §4.3 to
 # §4.6), this cycle's.

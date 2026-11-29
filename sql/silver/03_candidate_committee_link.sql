@@ -77,16 +77,20 @@ SET alias_of = alias.canonical_id
 FROM (
     WITH eligible AS (
         -- Both `linked` rules, a handoff's dated links aside: each link that may credit its
-        -- committee, ranked principal first, then by candidate_id; `in_cn`, whether 05's rule
-        -- sees it.
+        -- committee, ranked principal first, then a candidate standing in a race of the cycle, then
+        -- the candidate the committee's `cm` row names (NEU-2589), then by candidate_id; `in_cn`,
+        -- whether 05's rule sees it.
         SELECT
             link.committee_id,
             link.candidate_id,
             candidate.candidate_id IS NOT NULL AS in_cn,
             (link.designation = 'P' OR link.committee_id = candidate.principal_committee_id)
-                AS is_principal
+                AS is_principal,
+            candidate.race_id IS NOT NULL AS in_race,
+            coalesce(link.candidate_id = committee.candidate_id, false) AS is_named
         FROM candidate_committee_link AS link
         LEFT JOIN candidate USING (candidate_id)
+        LEFT JOIN committee ON committee.committee_id = link.committee_id
         WHERE (link.designation IN ('P', 'A') OR link.committee_id = candidate.principal_committee_id)
             AND link.committee_id NOT IN (SELECT committee_id FROM handoff)
     ),
@@ -94,14 +98,16 @@ FROM (
         SELECT committee_id, candidate_id
         FROM eligible
         QUALIFY row_number() OVER (
-            PARTITION BY committee_id ORDER BY is_principal DESC, candidate_id
+            PARTITION BY committee_id
+            ORDER BY is_principal DESC, in_race DESC, is_named DESC, candidate_id
         ) = 1
         UNION
         SELECT committee_id, candidate_id
         FROM eligible
         WHERE in_cn
         QUALIFY row_number() OVER (
-            PARTITION BY committee_id ORDER BY is_principal DESC, candidate_id
+            PARTITION BY committee_id
+            ORDER BY is_principal DESC, in_race DESC, is_named DESC, candidate_id
         ) = 1
     ),
     named AS (

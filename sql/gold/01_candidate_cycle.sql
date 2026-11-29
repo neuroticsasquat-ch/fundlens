@@ -48,7 +48,8 @@
 -- them has it, the period their earliest start and latest end, reported_source_file
 -- 'committee_summary'. The credited committees are those 04_contribution.sql's `linked` rule gives
 -- the candidate (P or A in `ccl`, or the candidate's CAND_PCC; a committee linked to two candidates
--- is the principal link's, then the lower candidate_id's), but that a handed-off committee
+-- is the principal link's, then one standing in a race of the cycle, then that of the candidate
+-- its `cm` row names, then the lower candidate_id's, NEU-2589), but that a handed-off committee
 -- (fec/handoffs.csv) is the second candidate's whole: a cycle-to-date row cannot be split at the
 -- handoff date, so the first candidate has none. Each committee is one candidate's, so the figures
 -- add up across candidates; transfers between a candidate's own committees are not netted out, as
@@ -138,6 +139,8 @@ credited AS (
             NOT coalesce(link.designation IN ('P', 'A'), false) AS is_converted
         FROM silver.candidate_committee_link AS link
         LEFT JOIN silver.candidate AS candidate USING (cycle, candidate_id)
+        LEFT JOIN silver.committee AS committee
+            ON committee.cycle = link.cycle AND committee.committee_id = link.committee_id
         WHERE (
                 link.designation IN ('P', 'A')
                 OR link.committee_id = candidate.principal_committee_id
@@ -151,6 +154,8 @@ credited AS (
             PARTITION BY link.cycle, link.committee_id
             ORDER BY
                 (link.designation = 'P' OR link.committee_id = candidate.principal_committee_id) DESC,
+                candidate.race_id IS NOT NULL DESC,
+                coalesce(link.candidate_id = committee.candidate_id, false) DESC,
                 link.candidate_id
         ) = 1
     )
