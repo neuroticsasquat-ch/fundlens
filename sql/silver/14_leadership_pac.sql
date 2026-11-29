@@ -1,6 +1,9 @@
 -- leadership_pac (every-FEC-dollar spec §7.3, §7.4, NEU-2175): one row per committee of the
 -- cycle's `leadership` file (2010 on, even years), FEC's list of leadership PACs and their
--- sponsors, with the sponsor's candidate id where fundlens can tell it. A committee `cm`
+-- sponsors, with the sponsor's candidate id where fundlens can tell it. A file row naming no
+-- committee of the cycle has none (NEU-2572): in the open cycle FEC refreshes `leadership` and `cm`
+-- apart, and 2026's file of 2026-11-29 listed C00908145, which `cm` did not yet hold. Such a PAC
+-- has no page to show; the transform logs each one dropped. A committee `cm`
 -- designates D that the file lacks is a leadership PAC too (§7.2), with no sponsor and no row
 -- here: gold tells it by its designation. The PAC's money stays its own: the sponsor is a link,
 -- never a dollar in the candidate's totals.
@@ -29,6 +32,10 @@ WITH filed AS (
             upper(split_part(trim(split_part(Sponsor_Name, ',', 2)), ' ', 1)), '[^A-Z0-9]', '', 'g'
         ) AS first_name
     FROM leadership
+    -- Qualified: DuckDB's names ignore case, so a bare Committee_Id is committee's own column.
+    WHERE EXISTS (
+        SELECT 1 FROM committee WHERE committee.committee_id = trim(leadership.Committee_Id)
+    )
 ),
 person AS (
     SELECT

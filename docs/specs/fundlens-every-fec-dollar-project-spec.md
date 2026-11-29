@@ -619,7 +619,7 @@ All three are in §3's CSV dialect; dates are `DD-MON-YY`; every cell of every c
 
 `sql/silver/14_leadership_pac.sql` and `15_lobbyist_pac.sql` (NEU-2175), each with `cycle, source, jurisdiction` as every table has. The list is registered by the runner as `leadership_sponsor`, the cycle's rows.
 
-**`leadership_pac`**: key `(cycle, committee_id)`, one row per committee of the cycle's `leadership` file (2024: 833). Measured by NEU-2175 on a hand transform of 2024 on the VM (build `20261126T011839Z`, FEC's files of 2026-11-25): **833 rows, 460 with a sponsor by the rule, 324 by the list and 49 with none**, Q4d's and Q16's figures exactly; `cm` designates 6 more committees `D` that the file lacks.
+**`leadership_pac`**: key `(cycle, committee_id)`, one row per committee of the cycle's `leadership` file (2024: 833). Measured by NEU-2175 on a hand transform of 2024 on the VM (build `20261126T011839Z`, FEC's files of 2026-11-25): **833 rows, 460 with a sponsor by the rule, 324 by the list and 49 with none**, Q4d's and Q16's figures exactly; `cm` designates 6 more committees `D` that the file lacks. A file row naming no committee of the cycle has no row, and the transform logs each one it drops (NEU-2572). The file and `cm` agree on every closed cycle (Q2), but in the open cycle FEC refreshes them apart: 2026's `leadership` of 2026-11-29 listed `C00908145` (`NEZARUS`), which neither that week's `cm` nor the week before's held, and the check that every PAC is a committee of the cycle stopped that Sunday's weekly run. Such a PAC has no committee page and no money in gold, so dropping it hides nothing. Rejected: a hand-kept list of the ids to skip, which the open cycle would need most weeks.
 
 | Column | From | Notes |
 |---|---|---|

@@ -39,6 +39,8 @@ REYES_PAC, MORA_PAC, SULLIVAN_PAC, NO_GIVEN_PAC, LISTED_PAC, BLANK_PAC, NAMED_LI
     "C00900006",
     "C00900007",
 )
+# A committee the file lists and `cm` does not hold yet (NEU-2572: 2026's C00908145).
+UNFILED_PAC = "C00900008"
 RECIPIENT, OTHER_RECIPIENT = "C00900101", "C00900102"
 
 
@@ -86,7 +88,9 @@ def build(con: duckdb.DuckDBPyConnection) -> None:
         # Blank: the list names the sponsor and their id.
         f" ('{BLANK_PAC}', ''),"
         # Named, unmatched, and listed: the file's name stands, the list's id is taken.
-        f" ('{NAMED_LISTED_PAC}', 'WYDEN, RON')"
+        f" ('{NAMED_LISTED_PAC}', 'WYDEN, RON'),"
+        # No committee of the cycle: dropped, though its sponsor would match REYES by the rule.
+        f" ('{UNFILED_PAC}', 'REYES, ANA')"
         ") AS t(Committee_Id, Sponsor_Name)"
     )
     con.execute(
@@ -175,6 +179,25 @@ def test_a_sponsor_takes_an_id_by_the_rule_only_for_one_person_and_the_list_over
         (BLANK_PAC, "SULLIVAN, DAN", SULLIVAN_AK, "list"),
         (NAMED_LISTED_PAC, "WYDEN, RON", RETIRED, "list"),
     ]
+
+
+def test_a_file_row_naming_no_committee_of_the_cycle_has_no_row_and_is_logged(
+    con: duckdb.DuckDBPyConnection, caplog: pytest.LogCaptureFixture
+) -> None:
+    # In the open cycle FEC refreshes `leadership` and `cm` apart: 2026's file of 2026-11-29 listed
+    # C00908145, which `cm` did not hold, and the check stopped the weekly (NEU-2572).
+    caplog.set_level("INFO", logger="fundlens.transform.runner")
+
+    rows = con.execute(
+        "SELECT count(*) FROM leadership_pac WHERE committee_id = ?", [UNFILED_PAC]
+    ).fetchall()
+    runner._log_leadership_lobbyist(con, CYCLE)  # pyright: ignore[reportPrivateUsage]
+
+    assert rows == [(0,)]
+    assert failing(con, "silver_leadership_pac_committee.sql") == []
+    messages = [record.getMessage() for record in caplog.records]
+    [logged] = [message for message in messages if message.startswith("leadership_pac")]
+    assert logged.endswith(f"; 1 file rows name no committee of the cycle: {UNFILED_PAC}")
 
 
 def test_a_committee_is_flagged_by_its_latest_form_1_by_the_cycles_last_day(
