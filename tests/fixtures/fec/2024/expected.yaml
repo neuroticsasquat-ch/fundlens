@@ -213,6 +213,8 @@ operating_expenditures:
     4240400000000000034: CHESAPEAKE PRINTWORKS
     4240400000000000036: null
   # The rows whose payee is a person: typed IND or CAN, and DELGADO, MARIA filed with no type.
+  # ANNAPOLIS OFFICE PARK LLC (…043) is typed IND but ends in a strict legal suffix: no person
+  # (NEU-2580).
   persons: [4240400000000000009, 4240400000000000015, 4240400000000000016, 4240400000000000037, 4240400000000000038, 4240400000000000039]
   # FEC's category code, padded to three digits, on every row that has one.
   fec_categories:

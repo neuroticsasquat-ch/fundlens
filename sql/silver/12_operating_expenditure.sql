@@ -36,10 +36,12 @@
 --
 -- payee_key is organization_key over the payee's name (§5.4, ADR-0012): exact grouping, no
 -- linkage. The function is Python, so it runs once per distinct name, not per row; NULL for a
--- row with no name. payee_is_person: ENTITY_TP IND or CAN, or blank and the name one the payee
--- classifier (resolve.normalize.is_payee_organization_name, NEU-2541: the contributor classifier
--- of NEU-2132, or a payee suffix such as P.C., N.A. or PAC) does not call an organization's,
--- asked once per distinct blank-typed name. is_in_kind: a row naming a TRAN_ID no row of its
+-- row with no name. payee_is_person: ENTITY_TP IND or CAN and a name ending in no strict legal
+-- suffix (resolve.normalize.has_strict_legal_suffix, NEU-2580: filers type IND on firms such as
+-- CENTRUM GBF LLC), or blank and the name one the payee classifier
+-- (resolve.normalize.is_payee_organization_name, NEU-2541: the contributor classifier of NEU-2132,
+-- or a payee suffix such as P.C., N.A. or PAC) does not call an organization's, each asked once
+-- per distinct name of its type. is_in_kind: a row naming a TRAN_ID no row of its
 -- filing holds (most name a receipt on it, Q7c), or a purpose naming a gift received: IN-KIND,
 -- but not an in-kind contribution the committee made or pays ahead for, or crypto received
 -- (NEU-2464). It keeps its `counted`, and is in no payee figure.
@@ -134,6 +136,14 @@ payee_class AS (
         WHERE NAME IS NOT NULL AND nullif(trim(ENTITY_TP), '') IS NULL
     )
 ),
+payee_typed AS (
+    SELECT NAME AS raw, has_strict_legal_suffix(NAME) AS is_organization
+    FROM (
+        SELECT DISTINCT NAME
+        FROM spending
+        WHERE NAME IS NOT NULL AND trim(ENTITY_TP) IN ('IND', 'CAN')
+    )
+),
 category AS (
     SELECT fec_category, PURPOSE AS purpose, spending_category(fec_category, PURPOSE) AS classified
     FROM (SELECT DISTINCT fec_category, PURPOSE FROM spending)
@@ -151,7 +161,7 @@ SELECT
     spending.STATE AS payee_state,
     spending.ZIP_CODE AS payee_zip,
     coalesce(
-        trim(spending.ENTITY_TP) IN ('IND', 'CAN')
+        (trim(spending.ENTITY_TP) IN ('IND', 'CAN') AND NOT coalesce(payee_typed.is_organization, false))
             OR (nullif(trim(spending.ENTITY_TP), '') IS NULL AND NOT payee_class.is_organization),
         false
     ) AS payee_is_person,
@@ -191,6 +201,7 @@ LEFT JOIN linked
     AND (linked.valid_until IS NULL OR spending.spent_on < linked.valid_until)
 LEFT JOIN payee_name ON payee_name.raw = spending.NAME
 LEFT JOIN payee_class ON payee_class.raw = spending.NAME
+LEFT JOIN payee_typed ON payee_typed.raw = spending.NAME
 LEFT JOIN category
     ON category.fec_category IS NOT DISTINCT FROM spending.fec_category
     AND category.purpose IS NOT DISTINCT FROM spending.PURPOSE;

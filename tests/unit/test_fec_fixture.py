@@ -1137,9 +1137,12 @@ def spending_in_kind(row: Row) -> bool:
 
 
 def payee_is_person(row: Row) -> bool:
-    """Spec §5.4: typed IND or CAN, or untyped with a name the payee classifier calls no
-    organization's."""
-    return row["ENTITY_TP"] in ("IND", "CAN") or bool(
+    """Spec §5.4: typed IND or CAN with a name ending in no strict legal suffix (NEU-2580), or
+    untyped with a name the payee classifier calls no organization's."""
+    typed = row["ENTITY_TP"] in ("IND", "CAN")
+    if typed:
+        return not normalize.has_strict_legal_suffix(row["NAME"] or None)
+    return bool(
         not row["ENTITY_TP"]
         and row["NAME"]
         and not normalize.is_payee_organization_name(row["NAME"])
