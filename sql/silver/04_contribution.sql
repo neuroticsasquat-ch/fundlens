@@ -455,8 +455,14 @@ WITH linked AS (
     -- show a committee as it stands today, and a campaign turned leadership PAC after the election
     -- raised the cycle's money as the campaign (Trump's 2024 C00828541, now NEVER SURRENDER, INC.,
     -- which `ccl` links N/D). Should `ccl` link one committee to two candidates, the principal link
-    -- and then the lower candidate_id is kept, so the key holds; a committee handed from one to the
-    -- other takes its two dated `handoff_link` rows instead, which never overlap.
+    -- is kept, then a candidate standing in a race of the cycle, then the candidate the committee's
+    -- `cm` row names (CAND_ID), then the lower candidate_id, so the key holds; a committee handed
+    -- from one to the other takes its two dated `handoff_link` rows instead, which never overlap
+    -- (NEU-2589). The `cm` candidate decides between a member's House and Senate ids, both in a
+    -- race and linked principal to the campaign that ran for one of them: Durbin's 1996 C00148999,
+    -- P to H2IL20026 and S6IL00151, `cm` naming the Senate id, where the lower id alone is the
+    -- House one. The race comes first because `cm` shows a committee as it stands today, and can
+    -- name a later cycle's id that stands in no race of this one (CHRISTINE FOR CONGRESS 2020).
     (
         SELECT
             link.committee_id,
@@ -466,12 +472,15 @@ WITH linked AS (
             NULL::DATE AS valid_until
         FROM candidate_committee_link AS link
         LEFT JOIN candidate USING (candidate_id)
+        LEFT JOIN committee ON committee.committee_id = link.committee_id
         WHERE (link.designation IN ('P', 'A') OR link.committee_id = candidate.principal_committee_id)
             AND link.committee_id NOT IN (SELECT committee_id FROM handoff)
         QUALIFY row_number() OVER (
             PARTITION BY link.committee_id
             ORDER BY
                 (link.designation = 'P' OR link.committee_id = candidate.principal_committee_id) DESC,
+                candidate.race_id IS NOT NULL DESC,
+                coalesce(link.candidate_id = committee.candidate_id, false) DESC,
                 link.candidate_id
         ) = 1
     )

@@ -1269,6 +1269,9 @@ def test_a_house_incumbent_registered_for_the_next_election_stands_in_this_cycle
     assert races == {
         "H8MD05201": "1998-H-MD-05",
         "H8MD05202": "1998-H-MD-05",
+        "H0MD05205": None,
+        "H6MD03203": "1998-H-MD-03",
+        "S8MD00204": "1998-S-MD-00",
         "H8MD03301": "1998-H-MD-03",
         "H8MD04302": None,
         "S8MD00303": None,

@@ -309,11 +309,16 @@ def signed(row: Row) -> int:
 def linked_candidates() -> Mapping[str, str]:
     """Committee → candidate, for the principal and authorized committees `ccl` links, and the
     principal campaign committee each `cn` row names whatever `ccl`'s designation (spec §4). A
-    committee linked to two candidates is the principal link's, then the lower candidate_id's."""
+    committee linked to two candidates is the principal link's, then one standing in a race of the
+    cycle, then that of the candidate its `cm` row names, then the lower candidate_id's (NEU-2589).
+    The fixture plants no tie in a special race, so `race_ids`'s regular races stand for all."""
     principal = {(row["CAND_ID"], row["CAND_PCC"]) for row in rows("cn")}
+    named = {(row["CAND_ID"], row["CMTE_ID"]) for row in rows("cm")}
     links = sorted(
         (
             not (row["CMTE_DSGN"] == "P" or (row["CAND_ID"], row["CMTE_ID"]) in principal),
+            race_ids().get(row["CAND_ID"]) is None,
+            (row["CAND_ID"], row["CMTE_ID"]) not in named,
             row["CAND_ID"],
             row["CMTE_ID"],
         )
@@ -321,7 +326,7 @@ def linked_candidates() -> Mapping[str, str]:
         if row["CMTE_DSGN"] in ("P", "A") or (row["CAND_ID"], row["CMTE_ID"]) in principal
     )
     linked: dict[str, str] = {}
-    for _, candidate_id, committee_id in links:
+    for *_, candidate_id, committee_id in links:
         linked.setdefault(committee_id, candidate_id)
     return MappingProxyType(linked)
 
@@ -1802,6 +1807,8 @@ def test_the_summary_fixtures_plant_each_precedence_case() -> None:
     assert set(EXPECTED["reported_totals"]["candidate_reported_total"][1998]) == {
         "H8MD05201",
         "H8MD05202",
+        "H6MD03203",
+        "S8MD00204",
     }
 
 

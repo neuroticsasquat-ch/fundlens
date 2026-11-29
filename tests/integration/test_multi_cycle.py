@@ -13,6 +13,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any, LiteralString
 
+import duckdb
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
@@ -59,7 +60,13 @@ EARLY = 1998
 # A second build of 2024, published after both cycles are live.
 REBUILT = "20261105T030000Z"
 CALDER, PARRISH = "H8MD05201", "H8MD05202"
+# CALDER's id for 2000, which her committee's `cm` row names and no 1998 race holds (NEU-2589).
+CALDER_LATER = "H0MD05205"
 CALDER_COMMITTEE, PARRISH_COMMITTEE = "C00298001", "C00298002"
+# A House member's Senate campaign, which both her `cn` rows name principal and whose `cm` row names
+# her Senate id, and the one gift to it (NEU-2589).
+VANCE_HOUSE, VANCE_SENATE, VANCE_COMMITTEE = "H6MD03203", "S8MD00204", "C00298004"
+VANCE_GIFT = 4199810000000000004
 # The 2024 fixture's party committee, filed in 1998 under a shorter name.
 BOTH_CYCLES_COMMITTEE = "C00800203"
 # The Musk case's two 1998 gifts (tests/fixtures/fec/1998/indiv.csv).
@@ -144,11 +151,19 @@ def test_a_1998_candidate_links_to_its_committee_without_ccl(
     )
     race = ok(client.get(f"/v1/races/{EARLY}/house/MD-05"))
 
-    # CALDER through her `cn` row's principal committee, PARRISH through his committee's `cm` row.
+    # CALDER through her `cn` row's principal committee, and her 2000 id through its `cn` row and
+    # the committee's `cm` row; PARRISH through his committee's `cm` row; VANCE's two ids through
+    # theirs.
     assert {
         (row["candidate_id"], row["committee_id"], row["designation"], row["linkage_id"])
         for row in links
-    } == {(CALDER, CALDER_COMMITTEE, "P", None), (PARRISH, PARRISH_COMMITTEE, "P", None)}
+    } == {
+        (CALDER, CALDER_COMMITTEE, "P", None),
+        (CALDER_LATER, CALDER_COMMITTEE, "P", None),
+        (PARRISH, PARRISH_COMMITTEE, "P", None),
+        (VANCE_HOUSE, VANCE_COMMITTEE, "P", None),
+        (VANCE_SENATE, VANCE_COMMITTEE, "P", None),
+    }
     assert {
         candidate["candidate_id"]: (
             candidate["principal_committee_id"],
@@ -158,6 +173,37 @@ def test_a_1998_candidate_links_to_its_committee_without_ccl(
         for candidate in race["candidates"]
     } == {CALDER: (CALDER_COMMITTEE, 1000, 2000), PARRISH: (PARRISH_COMMITTEE, 750, 0)}
     assert (race["total_individual"], race["total_committee"]) == (1750, 2000)
+
+
+def test_a_committee_linked_principal_to_two_ids_credits_one_in_a_race_then_the_one_cm_names(
+    two_cycles: Snapshot, client: TestClient
+) -> None:
+    # NEU-2589. VANCE's two ids both stand in a race, and the lower is the House one: the
+    # committee's `cm` row decides, so her Senate campaign's money is in the Senate race (Durbin's
+    # 1996 case). CALDER's `cm` row names her lower, 2000 id, in no 1998 race: her 1998 id takes it.
+    files = paths.local_path(
+        two_cycles.data_dir, paths.silver_partition("contribution", EARLY, BUILD)
+    )
+    gifts = {
+        sub_id: (committee_id, candidate_id)
+        for sub_id, committee_id, candidate_id in duckdb.execute(
+            "SELECT source_record_id, recipient_committee_id, candidate_id"
+            " FROM read_parquet(?, hive_partitioning = false) WHERE source_record_id IN (?, ?)",
+            [str(files / "**" / "*.parquet"), VANCE_GIFT, MUSK_1998[0]],
+        ).fetchall()
+    }
+    senate = ok(client.get(f"/v1/races/{EARLY}/senate/MD"))
+    house = ok(client.get(f"/v1/races/{EARLY}/house/MD-03"))
+
+    assert gifts == {
+        VANCE_GIFT: (VANCE_COMMITTEE, VANCE_SENATE),
+        MUSK_1998[0]: (CALDER_COMMITTEE, CALDER),
+    }
+    [in_senate] = [c for c in senate["candidates"] if c["candidate_id"] == VANCE_SENATE]
+    [in_house] = [c for c in house["candidates"] if c["candidate_id"] == VANCE_HOUSE]
+    assert (in_senate["total_individual"], in_senate["total_committee"]) == (600, 0)
+    # Her House id still stands in MD-03, as `cn` files it, with nothing credited.
+    assert (in_house["total_individual"], in_house["total_committee"]) == (0, 0)
 
 
 def test_cycles_lists_both_cycles_with_their_own_totals(client: TestClient) -> None:
@@ -173,8 +219,8 @@ def test_cycles_lists_both_cycles_with_their_own_totals(client: TestClient) -> N
         {
             "cycle": EARLY,
             "race_count": len(races[EARLY]),
-            "contribution_count": 3,
-            "total_amount": 2250,
+            "contribution_count": 4,
+            "total_amount": 2850,
         },
     ]
     assert all(race["cycle"] == EARLY for race in races[EARLY])
@@ -375,15 +421,19 @@ def test_before_2008_gold_takes_a_candidates_weball_row_and_has_no_coverage(
         ).fetchall()
 
     receipts, cash = columns.index("receipts"), columns.index("cash_on_hand_end")
+    # CALDER's 2000 id has no weball row, and no figures.
     assert {row[0]: row[1:] for row in candidates} == {
-        candidate_id: (
-            "weball",
-            weball[candidate_id][receipts],
-            weball[candidate_id][cash],
-            None,
-            False,
-        )
-        for candidate_id in (CALDER, PARRISH)
+        **{
+            candidate_id: (
+                "weball",
+                weball[candidate_id][receipts],
+                weball[candidate_id][cash],
+                None,
+                False,
+            )
+            for candidate_id in weball
+        },
+        CALDER_LATER: (None, None, None, None, False),
     }
     assert {row[0]: row[1:] for row in committees} == {
         committee_id: ("webk", row[receipts], None) for committee_id, row in webk.items()

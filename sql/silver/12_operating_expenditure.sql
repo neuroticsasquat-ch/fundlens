@@ -111,12 +111,15 @@ linked AS (
             NULL::DATE AS valid_until
         FROM candidate_committee_link AS link
         LEFT JOIN candidate USING (candidate_id)
+        LEFT JOIN committee ON committee.committee_id = link.committee_id
         WHERE (link.designation IN ('P', 'A') OR link.committee_id = candidate.principal_committee_id)
             AND link.committee_id NOT IN (SELECT committee_id FROM handoff)
         QUALIFY row_number() OVER (
             PARTITION BY link.committee_id
             ORDER BY
                 (link.designation = 'P' OR link.committee_id = candidate.principal_committee_id) DESC,
+                candidate.race_id IS NOT NULL DESC,
+                coalesce(link.candidate_id = committee.candidate_id, false) DESC,
                 link.candidate_id
         ) = 1
     )

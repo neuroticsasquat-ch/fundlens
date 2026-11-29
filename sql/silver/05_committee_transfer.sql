@@ -71,9 +71,10 @@
 CREATE TABLE committee_transfer AS
 WITH linked AS (
     -- As in 04_contribution.sql: a P or A link, or the candidate's `cn` principal committee; the
-    -- principal link, then the lower candidate_id, so one each, or a handed-off committee's two
-    -- dated rows. Only to a candidate of the cycle: `ccl` also links a few committees to
-    -- candidates `cn` lacks (a handoff's are the cycle's, silver_handoff_linked.sql).
+    -- principal link, then one standing in a race of the cycle, then the candidate `cm` names for
+    -- the committee, then the lower candidate_id (NEU-2589), so one each, or a handed-off
+    -- committee's two dated rows. Only to a candidate of the cycle: `ccl` also links a few
+    -- committees to candidates `cn` lacks (a handoff's are the cycle's, silver_handoff_linked.sql).
     (
         SELECT
             link.committee_id,
@@ -82,12 +83,15 @@ WITH linked AS (
             NULL::DATE AS valid_until
         FROM candidate_committee_link AS link
         JOIN candidate USING (candidate_id)
+        LEFT JOIN committee ON committee.committee_id = link.committee_id
         WHERE (link.designation IN ('P', 'A') OR link.committee_id = candidate.principal_committee_id)
             AND link.committee_id NOT IN (SELECT committee_id FROM handoff)
         QUALIFY row_number() OVER (
             PARTITION BY link.committee_id
             ORDER BY
                 (link.designation = 'P' OR link.committee_id = candidate.principal_committee_id) DESC,
+                candidate.race_id IS NOT NULL DESC,
+                coalesce(link.candidate_id = committee.candidate_id, false) DESC,
                 link.candidate_id
         ) = 1
     )
