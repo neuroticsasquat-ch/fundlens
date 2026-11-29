@@ -1,6 +1,6 @@
--- Every leadership PAC is a committee of the cycle (every-FEC-dollar spec §7.3, NEU-2175): every
--- committee of every cycle's leadership file is in `cm` (Q2, Q12c), so one that is not is a file
--- FEC changed, and a PAC no committee page could show.
+-- Every leadership PAC is a committee of the cycle (every-FEC-dollar spec §7.3, NEU-2175): the
+-- model drops a file row naming no committee of the cycle (NEU-2572), so a row here is the model's
+-- defect, and a PAC no committee page could show.
 SELECT committee_id, sponsor_name
 FROM leadership_pac
 WHERE NOT EXISTS (

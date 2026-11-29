@@ -664,7 +664,9 @@ def _log_leadership_lobbyist(con: duckdb.DuckDBPyConnection, cycle: int) -> None
     by neither (every-FEC-dollar spec §7.4), and the committees `cm` designates D that the file
     lacks; the lobbyist/registrant PACs (§7.2); and the bundling reports, how many are superseded,
     and the bundled total with its recipients (§7.6): the figures a cycle's three tables are checked
-    against (NEU-2175). A new leadership PAC no list row names yet shows under neither."""
+    against (NEU-2175). A new leadership PAC no list row names yet shows under neither. The
+    file's rows naming no committee of the cycle, which the model drops, are counted and named
+    (NEU-2572)."""
     [(pacs, by_rule, by_list, designated)] = con.execute(
         "SELECT count(*), count(*) FILTER (WHERE sponsor_source = 'rule'),"
         " count(*) FILTER (WHERE sponsor_source = 'list'),"
@@ -672,6 +674,15 @@ def _log_leadership_lobbyist(con: duckdb.DuckDBPyConnection, cycle: int) -> None
         "  AND committee_id NOT IN (SELECT committee_id FROM leadership_pac))"
         " FROM leadership_pac"
     ).fetchall()
+    unfiled = [
+        committee_id
+        for (committee_id,) in con.execute(
+            "SELECT DISTINCT trim(leadership.Committee_Id) AS committee_id FROM leadership"
+            " WHERE NOT EXISTS (SELECT 1 FROM committee"
+            "  WHERE committee.committee_id = trim(leadership.Committee_Id))"
+            " ORDER BY committee_id"
+        ).fetchall()
+    ]
     [(lobbyist,)] = con.execute("SELECT count(*) FROM lobbyist_pac").fetchall()
     [(reports, superseded, bundled, recipients)] = con.execute(
         "SELECT count(*), count(*) FILTER (WHERE is_superseded), coalesce(sum(amount), 0),"
@@ -681,13 +692,16 @@ def _log_leadership_lobbyist(con: duckdb.DuckDBPyConnection, cycle: int) -> None
     ).fetchall()
     log.info(
         "leadership_pac %d: %s leadership PACs, sponsor by the rule %s, by the list %s,"
-        " neither %s; %s designated D the file lacks",
+        " neither %s; %s designated D the file lacks;"
+        " %s file rows name no committee of the cycle%s",
         cycle,
         f"{pacs:,}",
         f"{by_rule:,}",
         f"{by_list:,}",
         f"{pacs - by_rule - by_list:,}",
         f"{designated:,}",
+        f"{len(unfiled):,}",
+        f": {', '.join(unfiled)}" if unfiled else "",
     )
     log.info("lobbyist_pac %d: %s lobbyist/registrant PACs", cycle, f"{lobbyist:,}")
     log.info(

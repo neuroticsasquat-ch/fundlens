@@ -627,7 +627,7 @@ def test_transform_logs_each_check_write_and_upload_after_the_last_model(
         # rule and SEVERN RIVER's by the list, STRATTON 2024 designated D and not in the file; two
         # lobbyist/registrant PACs; and $118,500 bundled at three recipients, one report superseded.
         "leadership_pac 2024: 2 leadership PACs, sponsor by the rule 1, by the list 1, neither 0;"
-        " 1 designated D the file lacks",
+        " 1 designated D the file lacks; 0 file rows name no committee of the cycle",
         "lobbyist_pac 2024: 2 lobbyist/registrant PACs",
         "bundling_report 2024: 11 reports, 1 superseded; bundled total $118,500.00 at 3 recipients",
         *(f"write {table} 2024" for table in write_order(tables)),
