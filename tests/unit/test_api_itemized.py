@@ -104,10 +104,12 @@ def test_a_build_resolved_in_place_is_read_with_its_donor_ids(tmp_path: Path) ->
 
 
 def test_a_live_build_that_lacks_a_backfill_pending_table_has_no_rows_of_it(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Transformed before `operating_expenditure` existed (every-FEC-dollar spec §2): its other
-    # tables' partitions, and none of that one.
+    # tables' partitions, and none of that one. The list is empty between backfills (NEU-2180), so
+    # the test names the table itself.
+    monkeypatch.setattr(paths, "BACKFILL_PENDING", frozenset({"operating_expenditure"}))
     reader = ItemizedReader(tmp_path, lambda: {2024: BUILD})
     write_partition(tmp_path, donor_id=True)
 

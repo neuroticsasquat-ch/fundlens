@@ -648,10 +648,12 @@ def test_a_cycle_whose_build_lacks_a_backfill_pending_table_loads_with_no_rows_o
 
 
 def test_a_build_lacking_bundling_report_has_no_bundled_total_rather_than_0(
-    load_env: Copy,
+    load_env: Copy, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Every-FEC-dollar spec §7.7: a cycle whose build predates the table reads its bundled totals
-    as not available, NULL, while the cycle's other figures stand."""
+    as not available, NULL, while the cycle's other figures stand. The list is empty between
+    backfills (NEU-2180), so the test names the table itself."""
+    monkeypatch.setattr(paths, "BACKFILL_PENDING", frozenset[SilverTable]({"bundling_report"}))
     with _without(load_env, [FIXTURE_CYCLE], table="bundling_report"):
         result = _load_1998()
 
