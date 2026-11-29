@@ -339,6 +339,10 @@ def test_is_organization_name(raw: str | None, expected: bool) -> None:
         "CHAIN BRIDGE BANK, N,A",
         # A P.L.L.P., which the contributor classifier's strict list leaves out (NEU-2567, 2016).
         "LOCKRIDGE, GRINDAL, NAUEN, P.L.L.P.",
+        # A PC split by a space, and a name inverted to end on THE (NEU-2570, 2012-2016).
+        "LATTIMORE BLACK MORGAN & CAIN, P. C.",
+        "SAHL COMPANY, THE",
+        "WINDING CREEK GROUP INC., THE",
         # A P.C. ends a firm's name among payees, where the contributor classifier reads a person's.
         "WEITZ & LUXENBERG, P.C.",
         # Whatever the contributor classifier calls an organization, this one does too.
@@ -362,6 +366,11 @@ def test_a_payee_name_with_a_payee_suffix_is_an_organization(raw: str) -> None:
         # A suffix's word inside a name, not at its end or before a PAC or DBA.
         "GROUPER, ANN",
         "SMITH, PAC MAN",
+        # A trailing THE after a word that is no suffix, and THE with one word before it.
+        "WALKER, JOHNNIE THE",
+        "ROCK, THE",
+        # P and C with no name before them are initials, not a split PC.
+        "P, C",
         # N and A split by anything but a comma is the N/A placeholder, which filers type as a
         # person's name ('OTHER, N/A': 2018's filed rows, 15% organization dollars).
         "OTHER, N/A",
@@ -385,8 +394,10 @@ def test_payee_suffix_names_the_suffix_that_decides() -> None:
     assert normalize.payee_suffix("FLANAGAN,FULKERSON&CO.LLC") == "LLC"
     assert normalize.payee_suffix("CIVIS ANALYTICS, ICN") == "ICN"
     assert normalize.payee_suffix("LOCKRIDGE, GRINDAL, NAUEN, P.L.L.P.") == "PLLP"
-    # A trailing THE is not read past: 'SAHL COMPANY, THE' has no suffix (NEU-2567).
-    assert normalize.payee_suffix("SAHL COMPANY, THE") is None
+    # The word before a trailing THE is read (NEU-2570); a legal form inside a name is not.
+    assert normalize.payee_suffix("SAHL COMPANY, THE") == "COMPANY"
+    assert normalize.payee_suffix("LATTIMORE BLACK MORGAN & CAIN, P. C.") == "PC"
+    assert normalize.payee_suffix("SCRP MEDIA, INC. MEDIA") is None
     assert normalize.payee_suffix("SMITH, JOHN") is None
     assert normalize.payee_suffix(None) is None
 
