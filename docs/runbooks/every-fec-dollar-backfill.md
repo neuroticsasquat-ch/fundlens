@@ -1047,3 +1047,151 @@ Merging it redeploys `pipeline`, which is safe now that nothing is running.
 ## Log
 
 <!-- Append entries below; never rewrite one. -->
+
+### 2026-11-29 — every cycle, 2022 to 1980 (NEU-2180)
+
+Run by Tom with Claude Code from 2026-11-26 22:42 UTC to 2026-11-29 22:47 UTC, cycle by cycle in tmux
+`fundlens-efd-backfill` on `music-box-dancer`. The per-cycle record is NEU-2180's `/finishit` comment; the rows are
+in [capacity.md](../capacity.md) → *Every-FEC-dollar backfill*.
+
+**Code.** Started on `776456e` (2022, 2020). Merges between cycles, each with nothing running and outside 02:00–02:30 UTC:
+
+| Merge | PR | Ticket | Why | Cycles built on it |
+| --- | --- | --- | --- | --- |
+| `c3536df` | #263 | NEU-2541 | Payee classifier: firms written with a comma and a P.C./N.A./PAC read as persons (2018's gate) | 2018 (rebuilt), 2002 → 1980 |
+| `2e0ef13` | #267 | NEU-2566 | Misspelt legal forms, `LP`, `N,A` | 2016 (merged mid-run: its redeploy killed the first transform, resumed) |
+| `83c916b` | #268 | NEU-2567 | `PLLP` | 2014 |
+| `303eae4`, `80a7b6b` | #269; #235, #266 | NEU-2569; dependencies | 2012's first load failed on a NULL `committee_spending_category.amount` | 2012 (resumed at load) |
+| `c2cf7fe` | #270 | NEU-2570 | A split `P C`, a trailing `THE` | 2010 |
+| `b325f01` | #271 | NEU-2571 | `ASSOC`, `ASSOCS` (merged 02:30:51 UTC) | none rebuilt |
+| `ba7f450` | #272 | NEU-2572 | The Sunday weekly failed in transform: 2026's `leadership` file named `C00908145`, absent from `cm` | 2008, 2006, 2004's first build |
+| `03e5738` | #273 | NEU-2580 | A strict legal suffix outranks a filed `IND`; 497 of 2004's untyped people on `payee_no_page.csv` | 2004 (rebuilt) |
+| `c2440f1` | #274 | NEU-2180 | Step 8: the backfill-pending list emptied | step 8's load, publish and snapshot |
+
+**Before (step 1.2).** `tables.py`: 1980–2022 at v1's backfill builds (`20261113T232917Z` … `20261115T173437Z`), each
+`LACKS` all seven tables; 2024 `20261126T191724Z` `complete` (`leadership_pac=833 lobbyist_pac=1461
+bundling_report=317`); 2026 `20261123T224142Z` `LACKS electioneering_communication,leadership_pac,lobbyist_pac,bundling_report`.
+Disk 149 GB free on `/` (265 GB used); `/data/fundlens` bronze 2.8G, resolution 15G, silver 24G; database 31 GB.
+R2 bronze 187 objects / 39.65 GB, silver 6,880 / 24.84 GB, resolution 134 / 19.88 GB.
+
+**Per cycle (step 2).** Build, v1 files downloaded fresh, receipt move (`pct_moved`), reconciliation
+(`individual_itemized` then `operating_expenditures`: listed / eligible, pct):
+
+| Cycle | Build | Fresh v1 files | `pct_moved` | Reconciliation | Reruns |
+| --- | --- | --- | --- | --- | --- |
+| 2022 | `20261126T225234Z` | all six | −0.971% (FEC's amendments since v1's download) | 162 / 13,671, 1.18%; 114 / 13,684, 0.83% | — |
+| 2020 | `20261127T002729Z` | none | −0.009% | 152 / 13,062, 1.16%; 115 / 13,087, 0.88% | — |
+| 2018 | `20261128T045110Z` | none | −0.003% | 210 / 11,985, 1.75%; 226 / 11,997, 1.88% | Held at the payee gate (`20261127T014447Z`, NEU-2541), rebuilt |
+| 2016 | `20261128T183350Z` | none | 0.000% | 185 / 10,708, 1.73%; 271 / 10,720, 2.53% | Transform killed by #267's redeploy, resumed |
+| 2014 | `20261128T204719Z` | none | −0.011% | 144 / 10,049, 1.43%; 276 / 10,063, 2.74% | — |
+| 2012 | `20261128T215635Z` | none | −0.005% | 120 / 10,335, 1.16%; 312 / 10,339, 3.02% | Load failed (NEU-2569), resumed at load |
+| 2010 | `20261129T011704Z` | none | −0.244% (largest C00042366, +$42.8k) | 123 / 9,094, 1.35%; 358 / 9,204, 3.89% | — |
+| 2008 | `20261129T050234Z` | none | +0.001% (largest C00044842, +$31.2k) | 104 / 7,921, 1.31%; 215 / 8,042, 2.67% | — |
+| 2006 | `20261129T061337Z` | none | 0.000% (largest C00257402, −$570) | eligible 0 | — |
+| 2004 | `20261129T182040Z` | none | 0.000% against its first build, which moved −0.003% against v1 | eligible 0 | First build `20261129T161346Z` failed the payee gate, rebuilt for NEU-2580 |
+| 2002 → 1980 | `20261127T191523Z` … `20261128T035417Z` | none | 0.000% each | eligible 0 | 1992–1980 in a checked loop; its halt on 1992 misread psql's empty table, judged by hand |
+
+Every cycle's `missing` was 0, and every reconciliation `pct` at most 5. Each cycle downloaded its new files:
+`weball`, `webk` from 1996, `committee_summary` from 2008, `oppexp` from 2004, and the outside-spending and lobbyist
+files from 2010 (2004's rebuild found them all in bronze from its first build).
+
+**The payee person rule (step 3 and 2004–2016).** On filed rows, persons read as organizations / organizations read
+as persons, the rule deployed when the cycle was built:
+
+| Cycle | Build | Figures | By eye |
+| --- | --- | --- | --- |
+| 2018 | `20261127T014447Z` (held) | 0.70 / 0.68 | 345 of 431 person-read keys lost their page, firms like `CHAIN BRIDGE BANK, N.A.`: held, NEU-2541 |
+| 2018 | `20261128T045110Z` | 0.70 / 0.37 | Misspelt or split forms still lose their page (`CIVIS ANALYTICS, ICN`, about $250k), accepted: NEU-2566 |
+| 2016 | `20261128T183350Z` | 1.59 / 0.35 | `… P.L.L.P.`, `SAHL COMPANY, THE`: NEU-2567 |
+| 2014 | `20261128T204719Z` | 0.08 / 0.83 | `SAHL COMPANY, THE` ($560k of $680k) |
+| 2012 | `20261128T215635Z` | 0.33 / 0.54 | `SCRP MEDIA, INC. MEDIA` ($15.96M), a legal form inside the name: NEU-2570 |
+| 2010 | `20261129T011704Z` | 0.34 / 1.25 | `GREER, MARGOLIS, MITCHELL, BURNS & ASSOC` ($14.95M): NEU-2571 (2010 not rebuilt for it) |
+| 2008 | `20261129T050234Z` | 0.40 / 0.82 | The largest person-read key a comma-list name (`BENNETT, PETTS & NORMINGTON`, $411k) |
+| 2006 | `20261129T061337Z` | 0.62 / 1.70 | `STEVENS, REED, CURIO & POTHOLM` ($9.93M), a misspelt comma-list name |
+| 2004 | `20261129T161346Z`, `20261129T182040Z` | 21.33 / 1.42 | Over the 5.00 bar: the RNC (`C00003418`) typed 37,720 of its rows `IND` ($70.0M), firms among them; 4.83 without it. Not rolled back, by Tom's call (filed types move no page), and fixed by NEU-2580 |
+
+In every cycle the first 25 organization-read keys were firms.
+
+**Memory.** Every peak was in load, 31.59–36.76 GiB (2008, `gold race_top_donor` over all cycles); the 2004 first
+build 35.11 GiB. No step was killed.
+
+**2024 and 2026 (step 5).** Both `complete`: 2024 `20261126T191724Z`, and 2026 `20261129T030021Z`, the Sunday weekly
+(resumed after NEU-2572), so no hand run.
+
+**Every live build (step 6).** `tables-after.txt`: 24 cycles, each `complete`, and `0`.
+
+**Verify (step 7).** `races.txt`:
+
+```text
+1980 races=475 money=161610965 with_spending=0 with_reported=475
+1982 races=472 money=158513568 with_spending=0 with_reported=472
+1984 races=474 money=220694565 with_spending=0 with_reported=474
+1986 races=473 money=241500216 with_spending=0 with_reported=473
+1988 races=474 money=361167699 with_spending=0 with_reported=474
+1990 races=472 money=294008354 with_spending=0 with_reported=472
+1992 races=475 money=466778026 with_spending=0 with_reported=475
+1994 races=472 money=441301747 with_spending=0 with_reported=472
+1996 races=474 money=594672437 with_spending=0 with_reported=474
+1998 races=473 money=500148851 with_spending=0 with_reported=473
+2000 races=474 money=823202153 with_spending=0 with_reported=474
+2002 races=472 money=648558748 with_spending=0 with_reported=472
+2004 races=475 money=1096602235 with_spending=448 with_reported=475
+2006 races=472 money=1017443452 with_spending=472 with_reported=472
+2008 races=475 money=1523110484 with_spending=475 with_reported=475
+2010 races=474 money=1188407476 with_spending=474 with_reported=474
+2012 races=475 money=1416415333 with_spending=475 with_reported=475
+2014 races=473 money=1138140669 with_spending=473 with_reported=472
+2016 races=476 money=1636899961 with_spending=476 with_reported=476
+2018 races=476 money=1698275005 with_spending=476 with_reported=476
+2020 races=477 money=3210605439 with_spending=477 with_reported=477
+2022 races=476 money=2113137133 with_spending=475 with_reported=475
+2024 races=477 money=2515970872 with_spending=476 with_reported=476
+2026 races=475 money=1742649543 with_spending=475 with_reported=475
+```
+
+The three pages, the House races with the most money: [1996 IL-20](https://fundlens.org/race/1996/house/IL-20) shows
+spending "not available" and reported totals from `weball`, with itemized and unitemized "not reported" (Shimkus);
+[2008 IL-10](https://fundlens.org/race/2008/house/IL-10) and [2016 IL-10](https://fundlens.org/race/2016/house/IL-10)
+show spending and outside spending by kind and no electioneering figure (neither race has one; 2016 KS-04 shows
+$133,448 for neither side); Kirk's 2008 page reads `committee_summary`, 98.3% itemized coverage. The 1996 IL-20 page
+showed Durbin's Senate committee's money on his House ID: NEU-2589. Bugsink: `FUNDLENS-4` (the weekly's NEU-2572
+transform) and `FUNDLENS-20` (2012's NEU-2569 load), both from resumed steps, resolved; no `api` issue.
+
+**Step 8.** PR #274 merged as `c2440f1` (19:56 UTC); two tests that read the real list now set it themselves. The
+deployed list was `[]`. Then:
+
+```text
+loaded build 20261129T030021Z into gold_build (aggregates 1042.79 s, copy 936.17 s)
+real	33m47.629s
+0
+published build 20261129T030021Z of 2026
+previous build: 20261129T030021Z
+cloudflare purge: done
+real	3m32.306s
+took snapshot 2026-11-29 of build 20261129T030021Z
+latest/: copied
+real	14m40.762s
+```
+
+The weekly had already taken 2026-11-29's snapshot at 04:46 UTC, before 2004, 2006 and 2008 were rebuilt, and it
+listed 21 cycles per table. By Tom's call its 6,487 objects under `v1/2026-11-29/` were deleted and the snapshot
+retaken. `latest/manifest.json`: 2026-11-29, build `20261129T030021Z`, 24 cycles for each of the seven tables.
+
+**Restore (step 9).** `dependencies` active; SigNoz retention was never lowered; sampler stopped. Disk after: 126 GB
+free on `/` (289 GB used); `/data/fundlens` bronze 2.8G, resolution 15G, scratch 28K, silver 12G (30,137,696 KB);
+database 34.89 GB. R2: bronze 309 / 45.76 GB, silver 12,736 / 30.09 GB, resolution 158 / 35.28 GB.
+
+**Deviations.**
+- 2010 started at 01:17 UTC Sunday, past the 01:00 cutoff, by Tom's call; it ended at 02:01, before the weekly.
+- 2004 failed step 3's gate and was not rolled back (above); the gate's figure scores the classifier against filed types.
+- 2004 was rebuilt under a new build after NEU-2580, its first build's files kept in `2004-failed-20261129T161346Z`.
+- Disk fell under 130 GB after 2014: 18.3 GB of local non-live builds deleted (every one in R2), 12.8 GB of unused
+  images pruned, and 30.9 GB of DuckDB spill cleared, left by a load that kept running after a Ctrl-C on its
+  `docker exec` until a redeploy stopped it (it published nothing).
+- Step 8's first reload ran in a shell without the helpers (tmux window 2, then the laptop) and stopped on
+  `build_id ''` with nothing changed; the guarded rerun in window 0 is the one above.
+- Step 8's snapshot was retaken the same day (above), rather than the next.
+
+**Tickets filed.** NEU-2541, NEU-2566, NEU-2567, NEU-2570, NEU-2571 and NEU-2580 (the payee person rule), NEU-2569
+(a NULL spending category), NEU-2572 (the weekly's `leadership` committee), NEU-2581 (design: a person payee lookup
+across committees) and NEU-2589 (a committee linked to a candidate's House and Senate IDs).

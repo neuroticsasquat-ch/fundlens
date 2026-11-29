@@ -30,6 +30,7 @@ step, then its two halves (DuckDB aggregates and CSV, then `COPY`, indexes and `
 | 2024 | 2026-11-22 | `20261122T205402Z` | `f4ad07f` | 26 | 5 | 1855 | 1766 (852.91 + 883.45) | 145 | — | — | — | 28.53 GiB | First published 2024 build with `operating_expenditure` ([spending-run.md](runbooks/spending-run.md), NEU-2160). Extract is `oppexp` and `committee_summary` alone. The peak is the process's own (`VmHWM`, the transform's `memory after` lines), set in `write contribution 2024`, where DuckDB first spilled (0.42 GiB): 1.27 GiB under DuckDB's 29.80 GiB limit, against NEU-2149's estimated 27.35 GiB. DuckDB held 0.69 GiB for the table (19.43 → 20.12 GiB across `12_operating_expenditure.sql`) against NEU-2149's 0.87 GiB estimate, and was back to 19.43 GiB after its write. Resolve, incremental, 421 s. `real` 31m0s. |
 | 2024 | 2026-11-25 | `20261125T021311Z` | `2edb19e` | — | 5 | 1800 | 1370 (679.67 + 664.48) | 144 | — | — | — | 28.73 GiB | First published 2024 build with the 24/48-hour file's rows and `electioneering_communication` ([outside-spending-run.md](runbooks/outside-spending-run.md), NEU-2171). Nothing extracted: bronze held the three CSVs. The peak 28.73 GiB, set in `write contribution 2024`, where DuckDB first spilled (0.90 GiB): 1.07 GiB under DuckDB's 29.80 GiB limit. The outside-spending models moved DuckDB's figure by 0.01 GiB (19.43 → 19.44 GiB across `silver independent_expenditure`, 20.13 → 20.13 across `silver electioneering_communication`). Resolve, incremental, 418 s. 177 GB free after publish. |
 | 2024 | 2026-11-26 | `20261126T191724Z` | `cf5980c` | — | 5 | 1823 | 1520 (711.41 + 774.24) | 195 | — | — | — | 28.76 GiB | First published 2024 build with `leadership_pac`, `lobbyist_pac` and `bundling_report` ([leadership-bundling-run.md](runbooks/leadership-bundling-run.md), NEU-2179). Nothing extracted: bronze held the three files. The peak 28.76 GiB, set in `write contribution 2024`, where DuckDB first spilled (0.78 GiB): 1.04 GiB under DuckDB's 29.80 GiB limit. The three models moved DuckDB's figure by 0.00 GiB (20.11 → 20.11 GiB across `silver leadership_pac`, `silver lobbyist_pac` and `silver bundling_report`). Resolve, incremental, 455 s. 202 GB free after publish. |
+| 1980–2026 | 2026-11-29 | `20261129T030021Z` | `c2440f1` | — | — | — | 2022 (1042.79 + 936.17) | 197 | — | — | — | 34.40 GiB | The every-FEC-dollar backfill's load and publish of every cycle with every table required ([every-fec-dollar-backfill.md](runbooks/every-fec-dollar-backfill.md) step 8, NEU-2180): `fundlens load` and `publish` of 2026's live build once PR #274 had emptied the backfill-pending list, and no table was read as backfill-pending. Load and publish are their markers' `duration_s`; `time`'s `real` was 33m48s and 3m32s. 502 s more than NEU-2179's 1,520 s, 331 s of it in the aggregates, with every cycle's spending, outside spending and payee tables now in gold. The peak was in `gold race_top_donor` over all 24 cycles. |
 
 The weekly run (M5) adds its own figures here. The backfill's are under [Backfill](#backfill), apart from its last
 load and publish of every cycle together, which gets a row here.
@@ -89,6 +90,28 @@ Free disk is on `/` after the publish, in decimal GB. Filled in by NEU-2180's ru
 
 | Cycle | Date | Build | SHA | Extract s | Transform s | v1 transform s | Added s | Resolve s | Load s | Publish s | New bronze GB | New silver GB | Silver GB | Gold GB | New gold GB | Peak `pipeline` memory | Free disk GB | Notes |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2022 | 2026-11-27 | `20261126T225234Z` | `776456e` | 596 | 1462 | 1403 | +58 | 373 | 1497 (738.81 + 727.30) | 163 | 0.09 | 0.05 | 1.24 | 13.59 | 0.24 | 32.23 GiB, load: gold donor | 183 | All 16 files downloaded fresh, v1's six included (their bronze predated 2026-11-26), so it is the largest extract. Transform peak resident 24.72 GiB. |
+| 2020 | 2026-11-27 | `20261127T002729Z` | `776456e` | 49 | 2000 | 1882 | +118 | 486 | 1549 (778.50 + 727.09) | 155 | 0.10 | 0.06 | 1.95 | 13.66 | 0.30 | 31.76 GiB, load: gold donor | 177 | Transform peak resident 28.78 GiB. |
+| 2018 | 2026-11-28 | `20261128T045110Z` | `c3536df` | 37 | 956 | 871 | +86 | 383 | 1857 (909.31 + 908.25) | 156 | 0.07 | 0.05 | 0.72 | 13.73 | 0.37 | 31.59 GiB, gold donor | 151 | Held once: the payee gate passed its two figures (0.70 / 0.68) but by eye firms lost their page, so the build `20261127T014447Z` was not resumed (NEU-2541). Rebuilt on `c3536df`, its extract, seats and transform run by hand before the gate, then resumed for resolve, load and publish. Transform peak resident 18.06 GiB. |
+| 2016 | 2026-11-28 | `20261128T183350Z` | `2e0ef13` | 53 | 1117 | 972 | +145 | 402 | 1862 (905.57 + 913.00) | 155 | 0.10 | 0.04 | 0.85 | 13.79 | 0.42 | 32.98 GiB, gold check | 138 | PR #267 (NEU-2566) merged mid-run and its redeploy killed the first transform; resumed under the same build. Transform peak resident 18.66 GiB. |
+| 2014 | 2026-11-28 | `20261128T204719Z` | `83c916b` | 69 | 402 | 334 | +68 | 335 | 1903 (951.32 + 912.62) | 182 | 0.07 | 0.03 | 0.21 | 13.87 | 0.48 | 32.88 GiB, gold check | 125 | Transform peak resident 3.64 GiB. |
+| 2012 | 2026-11-29 | `20261128T215635Z` | `80a7b6b` | 48 | 590 | 519 | +72 | 345 | 2388 (1199.82 + 1160.79) | 217 | 0.08 | 0.04 | 0.35 | 13.94 | 0.55 | 34.85 GiB, gold race_top_donor | 176 | Its first load, on `83c916b`, failed on a NULL `committee_spending_category.amount` (NEU-2569); resumed at load on `80a7b6b`, so the peak's window spans three starts. Transform peak resident 4.86 GiB. |
+| 2010 | 2026-11-29 | `20261129T011704Z` | `c2cf7fe` | 45 | 387 | 445 | -58 | 325 | 1714 (904.22 + 784.10) | 165 | 0.06 | 0.03 | 0.22 | 14.00 | 0.61 | 35.38 GiB, gold race_top_donor | 171 | On NEU-2570's fix, started at 01:17 UTC Sunday, past the runbook's 01:00 cutoff, and ended before the 03:00 weekly. Transform peak resident 3.64 GiB. |
+| 2008 | 2026-11-29 | `20261129T050234Z` | `ba7f450` | 27 | 600 | 534 | +66 | 336 | 1773 (917.78 + 829.94) | 172 | 0.05 | 0.04 | 0.34 | 14.09 | 0.67 | 36.76 GiB, gold race_top_donor (all cycles) | 162 | Transform peak resident 4.83 GiB. |
+| 2006 | 2026-11-29 | `20261129T061337Z` | `ba7f450` | 19 | 358 | 351 | +7 | 319 | 1724 (871.15 + 824.73) | 165 | 0.03 | 0.03 | 0.20 | 14.14 | 0.73 | 34.97 GiB, gold race_top_donor (all cycles) | 161 | Transform peak resident 2.98 GiB. |
+| 2004 | 2026-11-29 | `20261129T182040Z` | `03e5738` | 12 | 527 | 566 | -39 | 318 | 1756 (922.12 + 799.54) | 174 | 0.03 | 0.02 | 0.26 | 14.20 | 0.77 | 35.61 GiB, gold race_top_donor | 152 | Rebuilt for NEU-2580 (a strict legal suffix outranks a filed `IND`; 497 of 2004's untyped people listed with no page). The first build, `20261129T161346Z` on `ba7f450` (47 min, peak 35.11 GiB), failed the payee gate on the RNC's `IND` typing and stayed live until this one replaced it. Transform peak resident 3.99 GiB. |
+| 2002 | 2026-11-27 | `20261127T191523Z` | `c3536df` | 13 | 296 | 268 | +28 | 397 | 1626 (805.32 + 761.45) | 162 | 0.00 | 0.00 | 0.13 | 13.66 | 0.30 | 33.09 GiB, gold check | 170 | Transform peak resident 1.93 GiB. |
+| 2000 | 2026-11-27 | `20261127T200240Z` | `c3536df` | 13 | 338 | 301 | +37 | 395 | 1465 (698.46 + 713.93) | 160 | 0.00 | 0.00 | 0.14 | 13.63 | 0.30 | 32.64 GiB, gold race_top_donor | 166 | Transform peak resident 2.62 GiB. |
+| 1998 | 2026-11-27 | `20261127T210941Z` | `c3536df` | 12 | 199 | 183 | +16 | 387 | 1522 (745.65 + 717.16) | 155 | 0.00 | 0.00 | 0.09 | 13.65 | 0.30 | 33.57 GiB, gold check | 164 | Transform peak resident 1.83 GiB. |
+| 1996 | 2026-11-27 | `20261127T220558Z` | `c3536df` | 12 | 235 | 211 | +24 | 379 | 1632 (865.11 + 720.60) | 170 | 0.00 | 0.00 | 0.10 | 13.67 | 0.30 | 33.21 GiB, gold donor | 162 | Transform peak resident 1.98 GiB. |
+| 1994 | 2026-11-27 | `20261127T225046Z` | `c3536df` | 10 | 178 | 153 | +26 | 382 | 1580 (780.06 + 753.15) | 151 | 0.00 | 0.00 | 0.07 | 13.66 | 0.30 | 33.72 GiB, gold check | 161 | Transform peak resident 1.58 GiB. |
+| 1992 | 2026-11-28 | `20261127T233533Z` | `c3536df` | 10 | 178 | 168 | +10 | 369 | 1625 (824.56 + 756.49) | 156 | 0.00 | 0.00 | 0.07 | 13.67 | 0.30 | 33.00 GiB, gold donor | 179 | 1992–1980 ran in a checked loop (`early.sh`); its halt on 1992 was a false one, and 1992 was judged by hand. Transform peak resident 1.44 GiB. |
+| 1990 | 2026-11-28 | `20261128T003403Z` | `c3536df` | 9 | 125 | 106 | +19 | 376 | 1764 (917.22 + 799.83) | 169 | 0.00 | 0.00 | 0.05 | 13.65 | 0.30 | 33.08 GiB, gold donor | 173 | Transform peak resident 1.10 GiB. |
+| 1988 | 2026-11-28 | `20261128T011525Z` | `c3536df` | 9 | 106 | 98 | +8 | 325 | 1715 (848.71 + 839.15) | 160 | 0.00 | 0.00 | 0.04 | 13.67 | 0.30 | 33.22 GiB, gold check | 168 | Transform peak resident 0.98 GiB. |
+| 1986 | 2026-11-28 | `20261128T015436Z` | `c3536df` | 8 | 72 | 72 | -1 | 356 | 1836 (989.31 + 822.86) | 173 | 0.00 | 0.00 | 0.03 | 13.64 | 0.30 | 33.38 GiB, gold check | 165 | Transform peak resident 0.74 GiB. |
+| 1984 | 2026-11-28 | `20261128T023558Z` | `c3536df` | 9 | 67 | 60 | +7 | 368 | 1794 (982.44 + 785.86) | 182 | 0.00 | 0.00 | 0.03 | 13.64 | 0.30 | 32.66 GiB, gold donor | 163 | Transform peak resident 0.74 GiB. |
+| 1982 | 2026-11-28 | `20261128T031701Z` | `c3536df` | 9 | 49 | 38 | +11 | 343 | 1638 (835.29 + 775.75) | 162 | 0.00 | 0.00 | 0.02 | 13.67 | 0.30 | 32.12 GiB, gold race_top_donor | 162 | Transform peak resident 0.63 GiB. |
+| 1980 | 2026-11-28 | `20261128T035417Z` | `c3536df` | 9 | 88 | 75 | +13 | 335 | 1870 (1062.92 + 781.27) | 159 | 0.00 | 0.00 | 0.03 | 13.67 | 0.30 | 32.08 GiB, gold donor | 160 | Transform peak resident 0.76 GiB. |
 
 ## Resolution
 
@@ -329,6 +352,23 @@ writes nothing to `app.resolution_quality`; its Notes give the cap.
   26.91 GiB is run-to-run spread. A new silver table is measured by DuckDB's own figure across its model in these
   lines, not by the run's peak.
 
+- **The every-FEC-dollar backfill (NEU-2180) made the load, not the transform, the memory limit.** Every cycle's
+  peak was in load, from 31.59 GiB (2018) to 36.76 GiB (2008, `gold race_top_donor` over all cycles), 3.24 GiB under
+  the 40 GiB `mem_limit`. That step rebuilds every cycle's table on each load, so the peak is not the cycle's own: it
+  rose 34.85 → 35.38 → 36.76 GiB over 2012–2008 and fell back to 34.97 and 35.61 GiB for 2006 and 2004. The final
+  load of every cycle peaked at 34.40 GiB in the same step. The largest transform was 2020's, 2,000 s with a peak
+  resident 28.78 GiB; before 2010 no transform passed 5 GiB.
+- **The seven new tables cost the transform little.** *Added s* against v1's transform was +58 to +145 s for
+  2010–2022, −39 to +66 s for 2004–2008, and −1 to +37 s for 1980–2002: within the spread of two runs of the same
+  code (2010 and 2004 ran faster than v1). The largest cycle was 2022, the only one whose v1 files were all
+  downloaded again (596 s of extract, 68 min in all).
+- **The load grew by a third.** The final load of every cycle with every table took 2,022 s (1,042.79 s of
+  aggregates, 936.17 s of copy), against NEU-2179's 1,520 s (711.41 + 774.24), as each cycle's spending, outside
+  spending and payee tables joined gold. The per-cycle loads during the run took 1,465–2,388 s; 2012's 2,388 s
+  includes a failed first attempt's restart (NEU-2569). The database grew from 31 GB to 34.89 GB.
+- **R2 grew by 26.8 GB.** Bronze 39.65 → 45.76 GB (187 → 309 objects), silver 24.84 → 30.09 GB (6,880 → 12,736),
+  resolution 19.88 → 35.28 GB (134 → 158). Local silver fell from 24 GB to 12 GB, since `publish` prunes old builds.
+
 ## Dataset snapshot
 
 One row per full `fundlens dataset --snapshot` (spec §9), timed by hand or on a Sunday (NEU-2067). The snapshot
@@ -341,6 +381,7 @@ retention included.
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 2026-11-17 | `20261117T030329Z` | `ff1cff3` | 1 | 6,340 | ~6,300 (1h45m) | ~6,960 (1h56m) | 221m18s (3h41m) | The first production snapshot, all 24 cycles, copied one object at a time (NEU-2064). The passes are from its timestamps, not log lines, which it did not write. About 1.1 s a copy. 6,338 Parquet files (6,144 `contribution` parts), `overrides.yaml` and the manifest. The baseline [dataset-launch.md](runbooks/dataset-launch.md) §2 re-times against: 30 minutes or less. |
 | 2026-11-18 | `20261117T030329Z` | `6bd0db0` | 16 | 6,336 + 6,340 | 363 | 495 | 16m26.675s | The re-time ([dataset-launch.md](runbooks/dataset-launch.md) §2, NEU-2067), by hand: 13.5 times faster than the baseline, inside the 30-minute target first try. Objects are the two passes' log counts. Same build and rows as the baseline. The 128 s outside the passes are the docs check, `gold.donor`'s export, the crosswalk copy and retention. |
+| 2026-11-29 | `20261129T030021Z` | `c2440f1` | 16 | 6,508 | — | — | 14m40.762s | The every-FEC-dollar backfill's snapshot with every table required (NEU-2180), the first with all seven of its tables for all 24 cycles. The Sunday weekly had already taken 2026-11-29's at 04:46 UTC, before 2004, 2006 and 2008 were rebuilt, and it listed 21 cycles per table; by Tom's call its 6,487 objects under `v1/2026-11-29/` were deleted and the snapshot retaken by hand. Objects are counted after it, in `v1/2026-11-29/` and again in `v1/latest/`. The two passes' seconds were not kept: their log lines are JSON, which the saved output filtered out. |
 
 ## Triggers
 
@@ -357,3 +398,15 @@ or steady-state disk over ~300 GB. Checked after the backfill (NEU-2060), from t
 NEU-2062 makes it incremental, the 2026 steps, extract to publish, take about 43 minutes plus that incremental resolve. Memory has 7.4 GiB
 of headroom at resolution's peak, with DuckDB at `32GB` (the compose fallback since PR #173). Resolution's
 transient disk is the tighter margin: free disk's low during the run was 128 GB, from 256 GB at its start.
+
+**Checked again after the every-FEC-dollar backfill (NEU-2180), 2026-11-29.** The figures moved, so they are given
+here rather than over the table's.
+
+| Trigger | Measured | Against | Fired |
+| --- | --- | --- | --- |
+| Weekly run | 3,739 s, 1h02m: 2026's extract, transform and incremental resolve on Sunday's weekly (35 + 1,095 + 390 s, build `20261129T030021Z`'s markers), plus the load and publish of every cycle with every table (2,022 + 197 s, Per cycle). With the snapshot (14m41s, Dataset snapshot), 1h17m | 6–8 h | No |
+| Steady-state disk | 65.8 GB: `/data/fundlens` 30.9 GB (30,137,696 KB: resolution 15 GiB, silver 12 GiB, bronze 2.8 GiB) plus the database's 34.89 GB, on 2026-11-29. `/` had 126 GB free of 436 | ~300 GB | No |
+| Memory (not a handover trigger) | 36.76 GiB in load's `gold race_top_donor` (2008's run); the largest transform 28.78 GiB (2020, peak resident) | 40 GiB `mem_limit` | — |
+
+**Verdict: no trigger fired, so no ticket was filed.** The incremental resolve (NEU-2062) took the weekly run from
+2h42m to about an hour. Memory is the closest margin: load's peak, 3.24 GiB under the limit, grows with gold.
