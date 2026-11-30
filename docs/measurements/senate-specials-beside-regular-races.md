@@ -7,7 +7,9 @@ Mississippi specials with no candidate and $0, their candidates in the regular r
 `02_candidate.sql` sent every filing for a seat to its regular race. This document lists, from
 FEC's election results, the filings of each of `specials.csv`'s seven specials held beside a
 regular race, and fixes the file NEU-2319 ships: `src/fundlens/fec/seats/special_candidates.csv`.
-[1980–2016 (NEU-2608)](#19802016-neu-2608) does the same for the specials of 1986–2014.
+[1980–2016 (NEU-2608)](#19802016-neu-2608) does the same for the specials of 1986–2014, and
+[Specials no FEC results file lists (NEU-2611)](#specials-no-fec-results-file-lists-neu-2611) for
+the three of them FEC's results leave out, from the states' own results.
 
 | What | Value |
 | --- | --- |
@@ -224,7 +226,7 @@ regular race, from 1986 to 2014:
 | 1986 | NC | East's (class 3) | 1986-11-04 | the same seat's regular race | yes |
 | 1992 | CA | Wilson's (class 1) | 1992-11-03 | class 3 | yes |
 | 1992 | ND | Burdick's (class 1) | 1992-12-04 | class 3 | yes |
-| 1992 | PA | Heinz's (class 1) | 1991-11-05 | class 3 | no: NEU-2611 |
+| 1992 | PA | Heinz's (class 1) | 1991-11-05 | class 3 | NEU-2611 |
 | 1994 | TN | Gore's (class 2) | 1994-11-08 | class 1 | yes |
 | 1994 | TX | Bentsen's (class 1) | 1993-06-05 | the same seat's regular race | yes |
 | 1996 | KS | Dole's (class 3) | 1996-11-05 | class 2 | yes |
@@ -233,12 +235,13 @@ regular race, from 1986 to 2014:
 | 2008 | WY | Thomas's (class 1) | 2008-11-04 | class 2 | yes |
 | 2010 | IL | Obama's (class 3) | 2010-11-02 | the same seat's regular race | yes |
 | 2010 | NY | Clinton's (class 1) | 2010-11-02 | class 3 | yes |
-| 2014 | MA | Kerry's (class 2) | 2013-06-25 | the same seat's regular race | no: NEU-2611 |
-| 2014 | NJ | Lautenberg's (class 2) | 2013-10-16 | the same seat's regular race | no: NEU-2611 |
+| 2014 | MA | Kerry's (class 2) | 2013-06-25 | the same seat's regular race | NEU-2611 |
+| 2014 | NJ | Lautenberg's (class 2) | 2013-10-16 | the same seat's regular race | NEU-2611 |
 | 2014 | OK | Coburn's (class 3) | 2014-11-04 | class 2 | yes |
 | 2014 | SC | DeMint's (class 3) | 2014-11-04 | class 2 | yes |
 
-**Three are left out, for NEU-2611:** 1991 PA, 2013 MA and 2013 NJ. No FEC results file lists
+**Three were left out, for NEU-2611:** 1991 PA, 2013 MA and 2013 NJ, which
+[NEU-2611](#specials-no-fec-results-file-lists-neu-2611) adds. No FEC results file lists
 them. FEC's publications cover each even year's own elections, and the House Clerk's 1992 volume
 is an image-only PDF; its 2014 volume has no 2013 specials. `weball14` gives a special result only
 to Markey and Booker, who ran in both races. A special in `specials.csv` with no
@@ -291,14 +294,17 @@ the regular race, $63,244,100 that can't be split:
 - **Two specials keep $0 by design.** 1986 NC's two candidates, and 2010 IL's eleven but one, ran
   in both races under one committee, as 2022's and 2024's California specials' did. 1986 NC's
   special has no candidate. 2010 IL's has one, Ina Pinkney, a $0 write-in.
-- **The two rows turned down** are 1992 CA write-ins with no standing filing: Paul Meeuwenberg and
-  Joe R. Swanson.
+- **The two rows turned down** are 1992 CA's Paul Meeuwenberg and Joe R. Swanson, as no
+  standing filing matched either surname. NEU-2611 found Meeuwenberg was not a write-in but the
+  American Independent nominee, whom `cn` spells MEEUVENBERG (`S2CA00542`, $0), and lists him;
+  Swanson, a write-in, has no filing.
 - **One name differs:** 2010 NY's `Huff, Joseph` is `cn`'s HUFF, LUMIES J II, the only Huff
   standing, with $0.
 - **Filings in neither race's results** stay in the regular race, as before: 42 with receipts,
   $26,443,999. Most are the regular race's primary losers. 1992 CA's include its special-primary
   losers, as 1992's publication lists only the general election (Gray Davis $3,566,921, William
-  Dannemeyer $3,544,232): NEU-2611 takes them from California's own results.
+  Dannemeyer $3,544,232):
+  [NEU-2611](#specials-no-fec-results-file-lists-neu-2611) places them from California's own results.
 - **Checked against the real `cn`.** `sql/silver/02_candidate.sql`, `silver_candidate_special.sql`
   and `silver_candidate_race.sql` were run in DuckDB over each affected cycle's `cn` (and `cm`,
   `ccl`), with these seat files, the runner's `special_candidate` and `senate_filing` tables, and
@@ -526,4 +532,292 @@ print()
 print("cycle,state,special_rows,special_receipts,filings_in_neither,neither_receipts")
 for cycle, state, n, money, k, kmoney in summary:
     print(f"{cycle},{state},{n},{money:.0f},{k},{kmoney:.0f}")
+```
+
+## Specials no FEC results file lists (NEU-2611)
+
+Measured for [NEU-2611](https://linear.app/neuroticsasquatch/issue/NEU-2611): the three Senate
+specials beside a regular race that NEU-2608 left out, as no FEC results file lists them (1991
+PA, 2013 MA, 2013 NJ), and 1992 California's special primary, whose losers FEC's
+general-election-only publication leaves out. Each special's candidates come from the state's
+official results.
+
+| What | Value |
+| --- | --- |
+| Run | 2026-11-30, in the local `app` container (`uv run --with xlrd`) |
+| Code | `main` at `3db0948`, with this ticket's seat files |
+| `cn`, `weball`, `results14.xls` | as NEU-2608's, above |
+| 1991 PA | *The Pennsylvania Manual*, 1993 (vol. 111), p. 7-21, the Department of State's returns, as Wilkes University's Pennsylvania election statistics transcribe them: `https://staffweb.wilkes.edu/harold.cox/sen/PaSen1991.html`, SHA-256 `846a592232e7e0c7…` |
+| 1992 CA | California Secretary of State, *Statement of Vote, Primary Election June 2, 1992*: `https://elections.cdn.sos.ca.gov/sov/1992-primary/sov-complete.pdf`, SHA-256 `f342953fcd07c32a…` (a scan; its pages' text is OCR) |
+| 2013 MA | Massachusetts Secretary of the Commonwealth, election statistics: `https://electionstats.state.ma.us/elections/download/<id>/precincts_include:0/` for 124762 (Special Democratic Primary, 2013-04-30, SHA-256 `2597d1a7671c6acc…`), 124763 (Special Republican Primary, `1379e8139753d1f7…`), 124797 (Special General Election, 2013-06-25, `ba21eeefbb931b1b…`) |
+| 2013 NJ | New Jersey Division of Elections, official results: `https://www.nj.gov/state/elections/assets/pdf/election-results/2013/2013-official-special-primary-results-us-senate.pdf` (2013-08-13, SHA-256 `5549b329290e7212…`) and `…/2013-official-special-general-results-us-senate-1028.pdf` (2013-10-16, `226415f6ad978cb7…`), one candidate a page |
+
+### Sources
+
+- **1991 PA.** Pennsylvania's Department of State publishes returns online from 2000 only, so the
+  1991 return is the *Pennsylvania Manual*'s, read through Wilkes University's transcription (the
+  Manual itself was not read), and the rows cite that page's statewide row, `PaSen1991.html row
+  1`. Its two columns, Thornburgh 1,521,986 and Wofford 1,860,760, sum
+  to the total vote, 3,382,746, so no one else was on the ballot. Party committees nominated
+  both, so there was no primary.
+- **1992 CA.** The Statement of Vote lists the short-term primary by party: Democrats on page 60
+  (Alioto, Davis, Feinstein, Kearns), Republicans on page 63 (Allen, Dannemeyer, Seymour,
+  Trinity), the American Independent, Libertarian and Peace and Freedom parties on page 66
+  (Meeuwenberg, Boddie, Horne, Mangia). The full-term primary's pages 51, 54 and 57 are the
+  regular race's rows, with FEC's general election (NEU-2608's page 42 rows). No one ran in both.
+- **2013 MA.** The primaries were Markey and Lynch, and Gomez, Sullivan and Winslow; the general,
+  Markey, Gomez and Heos. Markey ran in 2014's regular race too (`results14.xls` row 172).
+- **2013 NJ.** The primaries were Booker, Pallone, Holt and Oliver, and Lonegan and Eck; the
+  general, Booker, Lonegan and six independents. Booker, Sabas and LaVergne are in 2014's
+  regular race too (`results14.xls` rows 288, 299 and 298).
+
+### Method
+
+As NEU-2608 did for FEC's PDF publications: the script below transcribes each special's rows,
+keeps a row only when its surname, accents folded, names exactly one `cn` filing for the state
+standing in the cycle (`stands`, `senate_filings.csv`, and Wofford), narrowed by the first given
+name when two match, and makes a filing `regular` when the regular race's rows list it too (FEC's
+`results14.xls` for 2014, `weball92`'s result columns for 1992 PA, the Statement of Vote and
+FEC's publication for 1992 CA). One surname differs: `cn` spells Meeuwenberg MEEUVENBERG, the
+only standing American Independent filing of the race, so the script maps it.
+
+`cn92` files Wofford (`S2PA00083`) for 1994, so `stands` leaves him out of 1992.
+`senate_filings.csv` lists him for 1992 (its `source` the Pennsylvania return's row, as
+`weball92` gives him no result), so his 1992 filing, $3,982,806, stands in a race: the special.
+
+### Results
+
+28 rows: 24 filings stand in a special, $33,460,356 of receipts; 4 ran in both races, so stand in
+the regular race, $32,233,973:
+
+| Special | `special` | Receipts | `regular` (both races) | Receipts | Turned down |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1992 PA (held 1991) | 2 (Wofford, Thornburgh) | $7,936,345 | 0 | $0 | 0 |
+| 1992 CA's primary | 8 (Davis, Dannemeyer, …) | $7,681,118 | 0 | $0 | 0 |
+| 2014 MA (held 2013) | 5 (Gomez, Lynch, …) | $8,362,423 | 1 (Markey) | $13,862,824 | 0 |
+| 2014 NJ (held 2013) | 9 (Lonegan, Pallone, Holt, …) | $9,480,470 | 3 (Booker, Sabas, LaVergne) | $18,371,149 | 0 |
+
+- **No state results row is turned down.** Each names one standing filing. The table counts
+  those rows only: the script also reads FEC's page 42 rows for 1992 CA, so prints its write-in
+  Joe R. Swanson as turned down, as NEU-2608 found (`cn` has no Swanson).
+- **1992 CA's special now holds 13 filings**: NEU-2608's five from FEC's general election and the
+  primary's eight. Gray Davis ($3,566,921) and William Dannemeyer ($3,544,232) no longer stand in
+  the regular race.
+- **Filings in neither race's results** stay in the regular race: 1992 CA's Robert Matsui
+  ($575,258) and Khalil Ladjevardi ($577); 2014 MA's Frank
+  Addivinola ($148,100), John Kerry ($53,044), J. Mark Inman ($20,550) and Bruce Skarin ($9,749);
+  2014 NJ's Jerry Watson ($10,741) and Frank Lautenberg ($4,793); and 20 more with $0, among them
+  1991 PA's three would-be candidates `cn` files for 1991 (Housel, Rybak, White). Addivinola, whom
+  `cn` files for 2014, is in neither Massachusetts' 2013 results nor FEC's 2014 ones.
+- **Checked against the real `cn`.** `sql/silver/02_candidate.sql` and the checks
+  `silver_candidate_special.sql`, `silver_candidate_race.sql` and `silver_candidate_key.sql` were
+  run in DuckDB over 1992's and 2014's `cn` (and `cm`, `ccl` where published), with these seat
+  files, the runner's `special_candidate` and `senate_filing` tables, and `unmatched` as
+  `--report` computes it. All three pass in both cycles. `1992-S-PA-00-special` holds Thornburgh
+  and Wofford, and `1992-S-PA-00` Specter and 14 more but neither of them; `2014-S-MA-00-special`
+  holds Gomez, Heos, Lynch, Sullivan and Winslow; `2014-S-NJ-00-special` Lonegan and eight more;
+  `1992-S-CA-00-special` Davis and Dannemeyer among its 13.
+
+### Reproducing
+
+With NEU-2608's files in `/tmp/n2607` and `/tmp/n2608` (above), from the repo root:
+
+```bash
+docker compose exec -T app uv run --with xlrd python - < p2611.py > p2611.csv
+```
+
+Each `p2611.csv` row with `decision` `special` or `both: …` is a `special_candidates.csv` row
+(`race` `special` or `regular`) whose `note` is `results_name: source`, but for the five 1992 CA
+filings NEU-2608 listed already, whose rows keep FEC's page 42.
+
+```python
+"""NEU-2611: the filings of the Senate specials held beside a regular race that no FEC results file
+lists (1991 PA, 2013 MA, 2013 NJ) and of 1992 California's special primary, from the states'
+official results. Matches each results row to a `cn` filing standing in the cycle by surname, as
+NEU-2608 did for FEC's PDF publications, and decides whether the filing stands in the special
+(`special`), ran in both races (`regular`), or is turned down. Then lists the standing filings
+for the seat in neither race's results. Reads public files only.
+
+Run in the app container, from the repo root:
+    uv run --with xlrd python - < p2611.py
+with `cn<yy>.zip`/`weball<yy>.zip` in /tmp/n2607 and `results14.xls` in /tmp/n2608 (NEU-2608's
+measurement downloads them). The states' results are transcribed below, so need no download."""
+
+import csv
+import io
+import sys
+import unicodedata
+import zipfile
+from pathlib import Path
+
+import xlrd
+
+from fundlens.fec.files import CATALOGUE
+from fundlens.transform import seats
+
+BULK = Path("/tmp/n2607")
+RESULTS = Path("/tmp/n2608")
+WEBALL_REGULAR = ("PRIM_ELECTION", "RUN_ELECTION", "GEN_ELECTION")
+
+PA = "PaSen1991.html"  # Wilkes University's transcription of the Pennsylvania Manual, 1993, p. 7-21
+SOV = "sov-complete.pdf"
+FEC92 = "federalelections92.pdf"
+MA = "electionstats.state.ma.us"
+NJ_PRIMARY = "2013-official-special-primary-results-us-senate.pdf"
+NJ_GENERAL = "2013-official-special-general-results-us-senate-1028.pdf"
+
+# Each special's rows, transcribed: (term, name, source).
+STATE = {
+    # 1991-11-05. Party committees nominated, so there was no primary.
+    (1992, "PA"): [
+        ("special", "Thornburgh, Dick", f"{PA} row 1"),
+        ("special", "Wofford, Harris", f"{PA} row 1"),
+    ],
+    # 1992-06-02 primary, short term (pages 60, 63, 66) and full term (51, 54, 57); the
+    # 1992-11-03 general from FEC's publication (NEU-2608).
+    (1992, "CA"): [
+        *(("special", n, f"{SOV} page 60") for n in (
+            "Alioto, Joseph M.", "Davis, Gray", "Feinstein, Dianne", "Kearns, David")),
+        *(("special", n, f"{SOV} page 63") for n in (
+            "Allen, William B.", "Dannemeyer, William E.", "Seymour, John", "Trinity, Jim")),
+        *(("special", n, f"{SOV} page 66") for n in (
+            "Meeuwenberg, Paul", "Boddie, Richard B.", "Horne, Gerald", "Mangia, Jaime")),
+        *(("special", n, f"{FEC92} page 42") for n in (
+            "Feinstein, Dianne", "Seymour, John", "Horne, Gerald", "Meeuwenberg, Paul",
+            "Boddie, Richard B.", "Swanson, Joe R.", "Carroll, Jerry Leon")),
+        *(("regular", n, f"{SOV} page 51") for n in (
+            "Boxer, Barbara", "Greene, Charles", "Levine, Mel", "McCarthy, Leo")),
+        *(("regular", n, f"{SOV} page 54") for n in (
+            "Bono, Sonny", "Brown, John M.", "Campbell, Tom", "Herschensohn, Bruce",
+            "Justice, Alexander Swift Eagle", "Spring, John W.", "Yonker, Isaac Park")),
+        *(("regular", n, f"{SOV} page 57") for n in (
+            "McCready, Jerome", "Genis, June R.", "Lee, Shirley", "Torres, Genevieve")),
+        *(("regular", n, f"{FEC92} page 42") for n in (
+            "Boxer, Barbara", "Herschensohn, Bruce", "McCready, Jerome", "Torres, Genevieve",
+            "Genis, June R.", "Britton, Joel", "Cortese, John", "Bell, Robert L.")),
+    ],
+    # 2013-04-30 primaries (elections 124762, 124763), 2013-06-25 general (124797).
+    (2014, "MA"): [
+        *(("special", n, f"{MA} election 124762") for n in ("Markey, Edward J.", "Lynch, Stephen F.")),
+        *(("special", n, f"{MA} election 124763") for n in (
+            "Gomez, Gabriel E.", "Sullivan, Michael J.", "Winslow, Daniel B.")),
+        *(("special", n, f"{MA} election 124797") for n in (
+            "Markey, Edward J.", "Gomez, Gabriel E.", "Heos, Richard A.")),
+    ],
+    # 2013-08-13 primary (one candidate a page), 2013-10-16 general (likewise).
+    (2014, "NJ"): [
+        *(("special", n, f"{NJ_PRIMARY} page {p}") for p, n in enumerate((
+            "Booker, Cory", "Lonegan, Steven M.", "Pallone, Frank Jr.", "Holt, Rush",
+            "Eck, Alieta", "Oliver, Sheila Y."), start=1)),
+        *(("special", n, f"{NJ_GENERAL} page {p}") for p, n in enumerate((
+            "Booker, Cory", "Lonegan, Steven M.", "Stackhouse, Edward C. Jr.",
+            "DePasquale, Robert", "Meissner, Stuart David", "Olivera, Pablo",
+            "Sabas, Antonio Nico", "LaVergne, Eugene Martin"), start=1)),
+    ],
+}
+# A results surname `cn` spells otherwise: the one standing filing of that party and race.
+ALIAS = {(1992, "CA", "MEEUWENBERG"): "MEEUVENBERG"}
+
+
+def fold(name: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFKD", name) if not unicodedata.combining(c)).upper()
+
+
+def bulk(name: str, cycle: int) -> list[dict[str, str]]:
+    cols = CATALOGUE[name].header()
+    with zipfile.ZipFile(BULK / f"{name}{cycle % 100:02d}.zip") as z:
+        [m] = z.namelist()
+        text = z.read(m).decode("latin-1")
+    rows = csv.reader(io.StringIO(text), delimiter="|", quoting=csv.QUOTE_NONE)
+    return [dict(zip(cols, r)) for r in rows if r]
+
+
+def regular_rows(cycle: int, state: str, weball: dict[str, dict[str, str]]):
+    """(candidate_id, results name, source) for the regular race's rows FEC's results give ids for."""
+    if cycle == 2014:
+        sh = xlrd.open_workbook(str(RESULTS / "results14.xls")).sheet_by_name("2014 US Senate Results by State")
+        for n in range(sh.nrows):
+            cells = [str(v).strip() for v in sh.row_values(n)]
+            if cells[1] == state and cells[4].startswith("S"):
+                yield cells[4], cells[8], f"results14.xls row {n + 1}"
+    elif (cycle, state) == (1992, "PA"):
+        for cid, w in weball.items():
+            if cid.startswith("S") and cid[2:4] == state and any(w[k].strip() for k in WEBALL_REGULAR):
+                cols = " ".join(f"{k}={w[k].strip()}" for k in WEBALL_REGULAR if w[k].strip())
+                yield cid, w["CAND_NAME"], f"weball92.zip {cols}"
+
+
+def standing(cycle: int, state: str, cn: list[dict[str, str]], listed: frozenset[str]) -> dict[str, dict[str, str]]:
+    return {
+        c["CAND_ID"]: c
+        for c in cn
+        if c["CAND_OFFICE"] == "S" and c["CAND_OFFICE_ST"] == state
+        and (seats.stands(cycle, year=c["CAND_ELECTION_YR"], office="S", incumbent_challenger_open=c["CAND_ICI"]) or c["CAND_ID"] in listed)
+    }
+
+
+def surname(cycle: int, state: str, who: str) -> str:
+    s = fold(who.split(",")[0].strip())
+    return ALIAS.get((cycle, state, s), s)
+
+
+def by_name(cycle: int, state: str, who: str, filings: dict[str, dict[str, str]]) -> tuple[str | None, str]:
+    s = surname(cycle, state, who)
+    given = who.partition(",")[2].strip()
+    hits = [cid for cid, c in filings.items() if fold(c["CAND_NAME"]).split(",")[0].strip() == s]
+    if len(hits) > 1 and given:
+        hits = [cid for cid in hits if fold(given.split()[0]) in fold(filings[cid]["CAND_NAME"])]
+    if len(hits) == 1:
+        return hits[0], ""
+    return None, f"{len(hits)} standing filings named {who.split(',')[0]}"
+
+
+# Wofford: `cn92` files him for 1994; NEU-2611 lists him in `senate_filings.csv` for 1992.
+LISTED = {1992: frozenset({"S2PA00083"})}
+
+out = csv.writer(sys.stdout)
+out.writerow(["cycle", "state", "candidate_id", "results_name", "cn_name", "decision", "receipts", "source"])
+summary = []
+for cycle, state in sorted(STATE):
+    cn = bulk("cn", cycle)
+    weball = {w["CAND_ID"]: w for w in bulk("weball", cycle)}
+    filings = standing(cycle, state, cn, seats.senate_filings(cycle) | LISTED.get(cycle, frozenset()))
+    cn_by_id = {c["CAND_ID"]: c for c in cn}
+    rows = []
+    for term, who, source in STATE[(cycle, state)]:
+        cid, why = by_name(cycle, state, who, filings)
+        rows.append((term, cid, who, source, why))
+    for cid, who, source in regular_rows(cycle, state, weball):
+        rows.append(("regular", cid, who, source, ""))
+    regular = {cid for term, cid, *_ in rows if term == "regular" and cid}
+    in_results = {cid for _, cid, *_ in rows if cid}
+    seen: set[str] = set()
+    special_money = both_money = 0.0
+    for term, cid, who, source, why in rows:
+        if term != "special" or (cid and cid in seen):
+            continue
+        if cid:
+            seen.add(cid)
+        filing = cn_by_id.get(cid or "")
+        receipts = float((weball.get(cid or "") or {}).get("TTL_RECEIPTS") or 0)
+        if cid is None:
+            decision = f"turned down: {why}"
+        elif cid in regular:
+            decision = "both: stands in the regular race"
+            both_money += receipts
+        else:
+            decision = "special"
+            special_money += receipts
+        out.writerow([cycle, state, cid or "", who, filing["CAND_NAME"] if filing else "", decision, f"{receipts:.2f}", source])
+    neither = [cid for cid in filings if cid not in in_results]
+    neither_money = sum(float((weball.get(c) or {}).get("TTL_RECEIPTS") or 0) for c in neither)
+    for cid in sorted(neither, key=lambda c: -float((weball.get(c) or {}).get("TTL_RECEIPTS") or 0)):
+        r = float((weball.get(cid) or {}).get("TTL_RECEIPTS") or 0)
+        out.writerow([cycle, state, cid, "", filings[cid]["CAND_NAME"], "neither race's results", f"{r:.2f}", ""])
+    summary.append((cycle, state, special_money, both_money, len(neither), neither_money))
+
+print()
+print("cycle,state,special_receipts,both_receipts,filings_in_neither,neither_receipts")
+for cycle, state, money, both, k, kmoney in summary:
+    print(f"{cycle},{state},{money:.0f},{both:.0f},{k},{kmoney:.0f}")
 ```

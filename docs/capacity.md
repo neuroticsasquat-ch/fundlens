@@ -317,7 +317,9 @@ writes nothing to `app.resolution_quality`; its Notes give the cap.
     1986's winners; [senate-filings-outside-their-cycle.md](measurements/senate-filings-outside-their-cycle.md)).
     NEU-2608 added the thirteen of 1986–2014 held beside a regular race that FEC's results list, and stood 79
     filings, $89.55M, in them; 18 more, $63.24M, ran in both races and stay in the regular one (1986 NC, 1994 TX,
-    1996 OR, 2010 IL). 1991 PA, 2013 MA and 2013 NJ, in no FEC results file, are NEU-2611's.
+    1996 OR, 2010 IL). NEU-2611 added 1991 PA, 2013 MA and 2013 NJ, which no FEC results file lists, from the
+    states' own results, with 1992 CA's special-primary losers, and stood 24 more filings, $33.46M, in a special
+    (Wofford's 1992 filing, $3.98M, in a race at all); 4 more, $32.23M, ran in both races (Markey, Booker).
   - A state with one House seat has its race at `00`, but `cn` files some candidates under `01`: 8 filings in 2004,
     2006, 2018, 2024 and 2026 (NEU-2324). The $0 check caught only 2026's MP-00.
 - **Four failures came from FEC's data.** 1994's `cm` holds a NUL byte

@@ -13,26 +13,34 @@ no seat is reported (`--report`) and recorded in `app.unmatched_filing`; it neve
 - `specials.csv` (cycle, office, state, district, note): hand-maintained. It holds the Senate
   specials of 2018 to 2026, and the ten of 1980 to 2016 held in a state with no regular Senate
   race that cycle (NEU-2607: 1983's Washington special, under 1984, then 1990 HI and IN, 1994
-  OK, 2000 GA, 2002 MO, 2010 DE, MA and WV, 2014 HI), and the thirteen of 1986 to 2014 held
-  beside a regular race that FEC's results list (NEU-2608; 1991 PA, 2013 MA and 2013 NJ, which
-  no FEC results file lists, are NEU-2611's). `cn` does not mark a filing as for a special, so
-  `--report` catches a missing one only when it is a Senate special in a state with no regular
-  race that cycle; a House special, or one beside a regular race, matches the regular seat and
-  must be added by hand, with its filings in `special_candidates.csv`.
+  OK, 2000 GA, 2002 MO, 2010 DE, MA and WV, 2014 HI), and the sixteen of 1986 to 2014 held
+  beside a regular race: the thirteen FEC's results list (NEU-2608), and 1991 PA, 2013 MA and
+  2013 NJ, which no FEC results file lists (NEU-2611). `cn` does not mark a filing as for a
+  special, so `--report` catches a missing one only when it is a Senate special in a state with
+  no regular race that cycle; a House special, or one beside a regular race, matches the regular
+  seat and must be added by hand, with its filings in `special_candidates.csv`.
 - `senate_filings.csv` (cycle, candidate_id, state, cn_election_year, source): the Senate filings
   that ran in a cycle's race but that `cn` files for another election year, so `stands` leaves
   them out (NEU-2607: Mark Neumann, `S8WI00158`, Feingold's 1998 opponent, is filed for 2000;
-  1986's open-seat winners for 1992). `source` is the FEC candidate summary (`weball`) of the
-  cycle and its result columns for the filing;
-  `docs/measurements/senate-filings-outside-their-cycle.md` says how the rows were chosen.
-- `special_candidates.csv` (cycle, office, state, candidate_id, race, note): the filings FEC's
+  1986's open-seat winners for 1992; NEU-2611: Harris Wofford, `S2PA00083`, who won 1991's
+  Pennsylvania special, is filed for 1994). `source` is the FEC candidate summary (`weball`) of
+  the cycle and its result columns for the filing, or, where the summary gives none (Wofford),
+  the results its `special_candidates.csv` row cites;
+  `docs/measurements/senate-filings-outside-their-cycle.md` says how the rows were chosen, and
+  `docs/measurements/senate-specials-beside-regular-races.md` for Wofford's.
+- `special_candidates.csv` (cycle, office, state, candidate_id, race, note): the filings the
   election results list in a Senate special held beside a regular race for the same seat
-  (NEU-2319, and NEU-2608 for 1986–2014). `race` is `special` for a filing that stands in the
-  special, and `regular` for one the results list in both races, whose money cannot be split, so
-  stands in the regular race: every candidate of 2022's and 2024's California specials and of
-  1986's North Carolina one. `note` is the results name and where the results list it: a
-  workbook's row, a PDF publication's page, or the candidate summary's special-election result
-  (`weball<yy>.zip SPEC_ELECTION=<W|L|R>`, for 1992 ND, 1994 TX (held 1993) and 1996 OR);
+  (NEU-2319, and NEU-2608 and NEU-2611 for 1986–2014). `race` is `special` for a filing that
+  stands in the special, and `regular` for one the results list in both races, whose money cannot
+  be split, so stands in the regular race: every candidate of 2022's and 2024's California
+  specials and of 1986's North Carolina one. `note` is the results name and where the results
+  list it: a workbook's row, a PDF publication's page, or the candidate summary's special-election
+  result (`weball<yy>.zip SPEC_ELECTION=<W|L|R>`, for 1992 ND, 1994 TX (held 1993) and 1996
+  OR). Where FEC's results have no row, the state's own (NEU-2611): the Pennsylvania Manual's
+  return as Wilkes University transcribes it (`PaSen1991.html row 1`) for 1991 PA,
+  Massachusetts' election statistics (`electionstats.state.ma.us election <id>`) and New
+  Jersey's PDFs' page for 2013's, and California's Statement of Vote's page for 1992 CA's special
+  primary, whose losers FEC's general-election-only publication leaves out;
   `docs/measurements/senate-specials-beside-regular-races.md` says how the rows were chosen.
 - `house_districts.csv` (cycle, candidate_id, state, cn_district, district, source): the House
   filings of a cycle on a new map that `cn` files under a district they did not run in, with the
@@ -185,7 +193,7 @@ def senate_filings(cycle: int) -> frozenset[str]:
 
 @dataclass(frozen=True)
 class SpecialCandidate:
-    """A filing FEC's results list in a Senate special beside a regular race (NEU-2319)."""
+    """A filing the election results list in a Senate special beside a regular race (NEU-2319)."""
 
     candidate_id: str
     office: str
