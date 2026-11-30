@@ -38,7 +38,8 @@ export const routes: RouteObject[] = [
         handle: { cycle: routeCycle, cycleTarget: defaultCycleTarget } satisfies CycleHandle,
       },
       {
-        // `?special=1` is the special race; switching cycle goes to the regular one.
+        // `?special=1` is the special race; switching cycle goes to the regular one, or to the
+        // special where that is the seat's only race in the cycle picked (RacePage).
         path: "/race/:cycle/:office/:place",
         element: <RacePage />,
         handle: {

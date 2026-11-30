@@ -787,6 +787,20 @@ describe("RacePage", () => {
     expect(document.title).toBe("2022 Senate race · fundlens");
   });
 
+  it("goes to the special when it is the seat's only race that cycle", async () => {
+    // The fixture's 2024 Nebraska race is a special alone, as 1994 Oklahoma's is.
+    const { router } = renderApp("/race/2024/senate/NE");
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "2024 Senate · Nebraska" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Special")).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/race/2024/senate/NE");
+    expect(router.state.location.search).toBe("?special=1");
+    // Back leaves the race rather than returning to the URL that redirected.
+    expect(router.state.historyAction).toBe("REPLACE");
+  });
+
   it("names the special race it could not find", async () => {
     renderApp("/race/2024/senate/MD?special=1");
 

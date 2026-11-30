@@ -62,6 +62,19 @@ describe("the shell", () => {
     expect(router.state.location.hash).toBe(hash);
   });
 
+  it("lands on the special when it is the seat's only race in the cycle picked", async () => {
+    // 2024's Nebraska race is a special alone in the fixture, as 1994 Oklahoma's is.
+    const { router } = renderApp("/race/2022/senate/NE", { handlers: [twoCycles] });
+
+    await pick("2024");
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "2024 Senate · Nebraska" }),
+    ).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/race/2024/senate/NE");
+    expect(router.state.location.search).toBe("?special=1");
+  });
+
   it("opens a drawer holding the switcher and the Races link from the Burger", async () => {
     const { router } = renderApp("/", { handlers: [twoCycles] });
 
