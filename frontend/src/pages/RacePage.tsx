@@ -1,7 +1,8 @@
 import { Anchor, Badge, Group, Stack, Text, Title } from "@mantine/core";
 import { useMemo } from "react";
-import { Link, useParams, useSearchParams } from "react-router";
+import { Link, Navigate, useParams, useSearchParams } from "react-router";
 import { $api } from "../api/client";
+import { isProblem } from "../api/query";
 import type { Office, Race, RaceCandidate, RaceTopCommittee, RaceTopDonor } from "../api/client";
 import DataTable from "../components/DataTable";
 import type { Column } from "../components/DataTable";
@@ -218,8 +219,27 @@ function RaceView({
   const race = $api.useQuery("get", "/v1/races/{cycle}/{office}/{place}", {
     params: { path: { cycle, office, place }, query: special ? { special: true } : undefined },
   });
+  // A seat whose only race in the cycle is a special (1994 Oklahoma, 2018 Alabama) has no regular
+  // race, yet the cycle switcher and a seat's other links name the regular one: when it is a 404,
+  // look for the special and go there instead.
+  const noRegular =
+    !special && race.isError && isProblem(race.error) && race.error.status === 404;
+  const specialRace = $api.useQuery(
+    "get",
+    "/v1/races/{cycle}/{office}/{place}",
+    { params: { path: { cycle, office, place }, query: { special: true } } },
+    { enabled: noRegular },
+  );
   const label = officeLabel(OFFICES[office]);
   usePageTitle(race.data ? raceHeading(race.data) : `${cycle} ${label} race`);
+
+  if (noRegular && !specialRace.isError) {
+    return (
+      <QueryStatus query={specialRace}>
+        {() => <Navigate replace to={{ search: "?special=1" }} />}
+      </QueryStatus>
+    );
+  }
 
   return (
     <Stack gap="lg" py="md">
