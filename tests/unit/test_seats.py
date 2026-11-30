@@ -149,15 +149,16 @@ def test_a_standalone_pre_2018_special_is_the_only_senate_race_in_its_state() ->
         2010: {"DE", "MA", "WV"},
         2014: {"HI"},
     }
-    # And those held beside the state's regular race, for the other seat or the same one (NEU-2608).
+    # And those held beside the state's regular race, for the other seat or the same one (NEU-2608,
+    # and NEU-2611 for 1991 PA, 2013 MA and 2013 NJ).
     beside = {
         1986: {"NC"},
-        1992: {"CA", "ND"},
+        1992: {"CA", "ND", "PA"},
         1994: {"TN", "TX"},
         1996: {"KS", "OR"},
         2008: {"MS", "WY"},
         2010: {"IL", "NY"},
-        2014: {"OK", "SC"},
+        2014: {"MA", "NJ", "OK", "SC"},
     }
 
     for cycle in range(1980, 2018, 2):
@@ -331,33 +332,44 @@ def test_read_filings_gives_a_corrected_house_filing_the_district_it_ran_in() ->
     ]
 
 
-# FEC's election results each special's `special_candidates.csv` rows cite (NEU-2319, NEU-2608):
+# The election results each special's `special_candidates.csv` rows cite (NEU-2319, NEU-2608):
 # a workbook's row; a PDF publication's page (1986, 1992, 1994, which give no FEC ids); or, where
 # no publication lists the special, the cycle's candidate summary and its special-election result
-# (1992 ND, 1994 TX held in 1993, 1996 OR). 2024 has no compiled results yet, only the
-# general-election ballots.
+# (1992 ND, 1994 TX held in 1993, 1996 OR). The specials no FEC results file lists cite the
+# state's own results (NEU-2611): the row of Wilkes University's transcription of the
+# Pennsylvania Manual's return for 1991 PA, Massachusetts'
+# election statistics' election id for 2013 MA, New Jersey's PDFs' page for 2013 NJ, and
+# California's Statement of Vote's page for 1992 CA's special primary. 2024 has no compiled
+# results yet, only the general-election ballots.
+NJ_2013_RESULTS_FILES = {
+    "2013-official-special-primary-results-us-senate.pdf",
+    "2013-official-special-general-results-us-senate-1028.pdf",
+}
 SPECIAL_RESULTS_FILES = {
-    (1986, "NC"): "federalelections86.pdf",
-    (1992, "CA"): "federalelections92.pdf",
-    (1992, "ND"): "weball92.zip",
-    (1994, "TN"): "federalelections94.pdf",
-    (1994, "TX"): "weball94.zip",
-    (1996, "KS"): "FederalElections96_1996Senate.xlsx",
-    (1996, "OR"): "weball96.zip",
-    (2008, "MS"): "2008congresults.xls",
-    (2008, "WY"): "2008congresults.xls",
-    (2010, "IL"): "results10.xls",
-    (2010, "NY"): "results10.xls",
-    (2014, "OK"): "results14.xls",
-    (2014, "SC"): "results14.xls",
-    **{(2018, state): "federalelections2018.xlsx" for state in ("MN", "MS")},
-    (2020, "GA"): "federalelections2020.xlsx",
-    **{(2022, state): "federalelections2022.xlsx" for state in ("CA", "OK")},
-    **{(2024, state): "2024congressgecands.xlsx" for state in ("CA", "NE")},
+    (1986, "NC"): {"federalelections86.pdf"},
+    (1992, "CA"): {"federalelections92.pdf", "sov-complete.pdf"},
+    (1992, "ND"): {"weball92.zip"},
+    (1992, "PA"): {"PaSen1991.html"},
+    (1994, "TN"): {"federalelections94.pdf"},
+    (1994, "TX"): {"weball94.zip"},
+    (1996, "KS"): {"FederalElections96_1996Senate.xlsx"},
+    (1996, "OR"): {"weball96.zip"},
+    (2008, "MS"): {"2008congresults.xls"},
+    (2008, "WY"): {"2008congresults.xls"},
+    (2010, "IL"): {"results10.xls"},
+    (2010, "NY"): {"results10.xls"},
+    (2014, "MA"): {"electionstats.state.ma.us"},
+    (2014, "NJ"): NJ_2013_RESULTS_FILES,
+    (2014, "OK"): {"results14.xls"},
+    (2014, "SC"): {"results14.xls"},
+    **{(2018, state): {"federalelections2018.xlsx"} for state in ("MN", "MS")},
+    (2020, "GA"): {"federalelections2020.xlsx"},
+    **{(2022, state): {"federalelections2022.xlsx"} for state in ("CA", "OK")},
+    **{(2024, state): {"2024congressgecands.xlsx"} for state in ("CA", "NE")},
 }
 SPECIAL_NOTE = re.compile(
     r"[^:]+, [^:]+: (?P<file>\S+)"
-    r" ((sheet '[^']+' )?row \d+|page \d+|SPEC_ELECTION=[WLR])"
+    r" ((sheet '[^']+' )?row \d+|page \d+|election \d+|SPEC_ELECTION=[WLR])"
 )
 
 
@@ -390,15 +402,18 @@ def test_each_special_candidate_row_names_a_senate_filing_of_a_special_beside_a_
         assert row["race"] in {"special", "regular"}, row
         note = SPECIAL_NOTE.fullmatch(row["note"])
         assert note is not None, row
-        assert note["file"] == SPECIAL_RESULTS_FILES.get((cycle, row["state"])), row
+        assert note["file"] in SPECIAL_RESULTS_FILES.get((cycle, row["state"]), set()), row
     # Every special held beside a regular race has its filings listed: 2018 MN and MS, 2020 GA,
-    # 2022 CA and OK, 2024 CA and NE, and the 13 of 1986–2014 (NEU-2608).
+    # 2022 CA and OK, 2024 CA and NE, the 13 of 1986–2014 FEC's results list (NEU-2608) and the
+    # 3 they don't (NEU-2611).
     assert {(int(row["cycle"]), row["office"], row["state"]) for row in rows} == beside
-    assert len(beside) == 20
+    assert len(beside) == 23
 
 
 # FEC's candidate summary (`weball<yy>.zip`) result columns each `senate_filings.csv` row cites
-# (NEU-2607): `SPEC_ELECTION`, `PRIM_ELECTION`, `RUN_ELECTION`, `GEN_ELECTION`, as W, L or R.
+# (NEU-2607): `SPEC_ELECTION`, `PRIM_ELECTION`, `RUN_ELECTION`, `GEN_ELECTION`, as W, L or R. A
+# filing the summary gives no result cites the special's results that list it, as its
+# `special_candidates.csv` row does (NEU-2611: Wofford, 1991 PA's winner, filed for 1994).
 SENATE_FILING_SOURCE = re.compile(
     r"weball(?P<yy>\d\d)\.zip(?P<results>( (SPEC|PRIM|RUN|GEN)_ELECTION=[WLR])+)"
 )
@@ -406,6 +421,10 @@ SENATE_FILING_SOURCE = re.compile(
 
 def test_each_senate_filing_row_names_a_filing_cn_files_outside_a_cycle_its_seat_is_up() -> None:
     rows = seats._read("senate_filings.csv")  # pyright: ignore[reportPrivateUsage]
+    special_notes = {
+        (row["cycle"], row["candidate_id"]): row["note"]
+        for row in seats._read("special_candidates.csv")  # pyright: ignore[reportPrivateUsage]
+    }
     senate = {
         cycle: {race.state for race in seats.races_for(cycle) if race.office == "S"}
         for cycle in {int(row["cycle"]) for row in rows}
@@ -421,7 +440,11 @@ def test_each_senate_filing_row_names_a_filing_cn_files_outside_a_cycle_its_seat
         year = row["cn_election_year"]
         assert not seats.stands(cycle, year=year, office="S", incumbent_challenger_open="C"), row
         source = SENATE_FILING_SOURCE.fullmatch(row["source"])
-        assert source is not None and source["yy"] == row["cycle"][2:], row
+        if source is None:
+            note = special_notes.get((row["cycle"], row["candidate_id"]), "")
+            assert note.endswith(f": {row['source']}"), row
+        else:
+            assert source["yy"] == row["cycle"][2:], row
 
 
 def test_read_filings_stands_a_listed_senate_filing_for_another_year() -> None:
@@ -446,3 +469,14 @@ def test_special_candidates_reads_a_cycles_rows() -> None:
     assert "S6MN00267" not in by_id  # Klobuchar, the regular race's
     assert {row.race for row in seats.special_candidates(2022) if row.state == "CA"} == {"regular"}
     assert seats.special_candidates(2016) == []
+
+
+def test_wofford_stands_in_1992_and_in_pennsylvanias_1991_special() -> None:
+    # `cn92` files Wofford, who won Heinz's seat in 1991, for 1994 (NEU-2611). He stands in 1992's
+    # races, and in the special rather than the regular race for Specter's seat.
+    pennsylvania = {
+        row.candidate_id: row.race for row in seats.special_candidates(1992) if row.state == "PA"
+    }
+
+    assert "S2PA00083" in seats.senate_filings(1992)
+    assert pennsylvania == {"S2PA00083": "special", "S2PA00109": "special"}  # Wofford, Thornburgh
