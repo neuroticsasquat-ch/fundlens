@@ -811,15 +811,22 @@ df -h /
 docker exec "$(fl pipeline)" sh -c 'du -sh /data/fundlens/* 2>/dev/null'
 pg -Atc "select pg_size_pretty(pg_database_size('fundlens'))"
 docker ps --format '{{.Names}}' | grep -i clickhouse | head -1 | xargs -I{} docker exec {} du -sh /var/lib/clickhouse
+docker system df
 ```
 
-**Expected:** the free disk, the `/data/fundlens` directories, the database and SigNoz's ClickHouse. Compare each
-with `disk-before.txt`:
+**Expected:** the free disk, the `/data/fundlens` directories, the database, SigNoz's ClickHouse and Docker's
+images and build cache. Compare each with `disk-before.txt`:
 
 - **`/data/fundlens/scratch` is above 1 GB:** a killed step left DuckDB spill behind. Remove it, with no step
   running: `docker exec "$(fl pipeline)" sh -c 'rm -rf /data/fundlens/scratch/*'`.
 - **ClickHouse grew by more than 10 GB:** SigNoz → *Settings* → *General* → lower the logs and traces retention,
   e.g. to 7 days, *Save*. Write the old and new retention in the Log, and set it back in step 9.
+- **Docker's *Images* line has 10 GB or more *RECLAIMABLE*:** Coolify builds every deploy on the box and keeps
+  the old images, so each merge during the run leaves a few GB behind. Remove those older than a day, with no
+  step running: `docker image prune -a --filter "until=24h"`, answering `y`. It keeps every image a container
+  uses and today's builds, so Coolify can still roll back to today's deploy without a rebuild. Write the reclaimed
+  space in the Log. (NEU-2589's rebuilds, 2026-11-29: the disk was 29 GiB fuller than at step 1.3 while
+  `/data/fundlens` and the database had shrunk; this reclaimed 9.96 GB of the 23.69 GB listed.)
 - **Otherwise the growth is fundlens's own:** silver or gold beyond what the rows of `capacity.md` predict. Stop and
   file a ticket with the sizes, linked from NEU-2180: it is the steady-state disk trigger (`capacity.md` →
   *Triggers*).
