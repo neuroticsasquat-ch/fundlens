@@ -315,7 +315,9 @@ writes nothing to `app.resolution_quality`; its Notes give the cap.
     a state with no regular Senate race, which had no race at all (1990 HI and 1994 OK among them), and stood 22
     Senate filings `cn` files for another year in their cycle's race, $48.74M of receipts (Neumann 1998, seven of
     1986's winners; [senate-filings-outside-their-cycle.md](measurements/senate-filings-outside-their-cycle.md)).
-    The pre-2018 specials held beside a regular race are NEU-2608's.
+    NEU-2608 added the thirteen of 1986–2014 held beside a regular race that FEC's results list, and stood 79
+    filings, $89.55M, in them; 18 more, $63.24M, ran in both races and stay in the regular one (1986 NC, 1994 TX,
+    1996 OR, 2010 IL). 1991 PA, 2013 MA and 2013 NJ, in no FEC results file, are NEU-2611's.
   - A state with one House seat has its race at `00`, but `cn` files some candidates under `01`: 8 filings in 2004,
     2006, 2018, 2024 and 2026 (NEU-2324). The $0 check caught only 2026's MP-00.
 - **Four failures came from FEC's data.** 1994's `cm` holds a NUL byte

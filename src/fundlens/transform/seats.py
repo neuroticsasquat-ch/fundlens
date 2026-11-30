@@ -13,10 +13,12 @@ no seat is reported (`--report`) and recorded in `app.unmatched_filing`; it neve
 - `specials.csv` (cycle, office, state, district, note): hand-maintained. It holds the Senate
   specials of 2018 to 2026, and the ten of 1980 to 2016 held in a state with no regular Senate
   race that cycle (NEU-2607: 1983's Washington special, under 1984, then 1990 HI and IN, 1994
-  OK, 2000 GA, 2002 MO, 2010 DE, MA and WV, 2014 HI). `cn` does not mark a filing as for a
-  special, so `--report` catches a missing one only when it is a Senate special in a state with
-  no regular race that cycle; a House special, or one beside a regular race, matches the regular
-  seat and must be added by hand (the pre-2018 ones beside a regular race are NEU-2608's).
+  OK, 2000 GA, 2002 MO, 2010 DE, MA and WV, 2014 HI), and the thirteen of 1986 to 2014 held
+  beside a regular race that FEC's results list (NEU-2608; 1991 PA, 2013 MA and 2013 NJ, which
+  no FEC results file lists, are NEU-2611's). `cn` does not mark a filing as for a special, so
+  `--report` catches a missing one only when it is a Senate special in a state with no regular
+  race that cycle; a House special, or one beside a regular race, matches the regular seat and
+  must be added by hand, with its filings in `special_candidates.csv`.
 - `senate_filings.csv` (cycle, candidate_id, state, cn_election_year, source): the Senate filings
   that ran in a cycle's race but that `cn` files for another election year, so `stands` leaves
   them out (NEU-2607: Mark Neumann, `S8WI00158`, Feingold's 1998 opponent, is filed for 2000;
@@ -25,9 +27,12 @@ no seat is reported (`--report`) and recorded in `app.unmatched_filing`; it neve
   `docs/measurements/senate-filings-outside-their-cycle.md` says how the rows were chosen.
 - `special_candidates.csv` (cycle, office, state, candidate_id, race, note): the filings FEC's
   election results list in a Senate special held beside a regular race for the same seat
-  (NEU-2319). `race` is `special` for a filing that stands in the special, and `regular` for one
-  the results list in both races, whose money cannot be split, so stands in the regular race:
-  every candidate of 2022's and 2024's California specials. `note` is the results name and row;
+  (NEU-2319, and NEU-2608 for 1986–2014). `race` is `special` for a filing that stands in the
+  special, and `regular` for one the results list in both races, whose money cannot be split, so
+  stands in the regular race: every candidate of 2022's and 2024's California specials and of
+  1986's North Carolina one. `note` is the results name and where the results list it: a
+  workbook's row, a PDF publication's page, or the candidate summary's special-election result
+  (`weball<yy>.zip SPEC_ELECTION=<W|L|R>`, for 1992 ND, 1994 TX (held 1993) and 1996 OR);
   `docs/measurements/senate-specials-beside-regular-races.md` says how the rows were chosen.
 - `house_districts.csv` (cycle, candidate_id, state, cn_district, district, source): the House
   filings of a cycle on a new map that `cn` files under a district they did not run in, with the
