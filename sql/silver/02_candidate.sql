@@ -35,8 +35,15 @@
 -- previous cycle's `cn`, and none had moved district, so the census year's file still numbers
 -- them from this cycle's map (1980's 10, with no 1978 file to compare, are taken to do the
 -- same). A later filing marked `C` or `O`, and a Senate one (a senator whose seat isn't up),
--- stands in no race. `transform.seats.read_filings` applies the same rule, and
--- `sql/checks/silver_candidate_race.sql` checks every filing it covers.
+-- stands in no race, except a Senate filing `senate_filing` (`fec/seats/senate_filings.csv`,
+-- NEU-2607) lists: one FEC's candidate summary gives a result in this cycle's race for its
+-- state, though `cn` files it for another year. Mark Neumann, `S8WI00158`, Feingold's 1998
+-- opponent, is filed for 2000, and 1986's open-seat winners (McCain, Mikulski, Reid, …) for 1992.
+-- No rule tells them apart: in 1980–2016, 1,751 Senate filings with money in a state whose seat
+-- was up are filed for another year, and FEC's candidate summary gives 1,729 of them no result in
+-- that cycle's race (`docs/measurements/senate-filings-outside-their-cycle.md`). `transform.seats.read_filings`
+-- applies the same rule, and `sql/checks/silver_candidate_race.sql` checks every filing it
+-- covers.
 -- A filing whose (office, state, district) is no seat in the calendar gets no race (spec §5.2).
 --
 -- A seat with two races this cycle is a Senate special held beside the regular race for the
@@ -121,6 +128,10 @@ LEFT JOIN race_for_seat
             filed.CAND_OFFICE = 'H'
             AND filed.CAND_ELECTION_YR IN ({cycle} + 1, {cycle} + 2)
             AND filed.CAND_ICI = 'I'
+        )
+        OR (
+            filed.CAND_OFFICE = 'S'
+            AND filed.CAND_ID IN (SELECT candidate_id FROM senate_filing)
         )
     )
     AND race_for_seat.office = filed.CAND_OFFICE

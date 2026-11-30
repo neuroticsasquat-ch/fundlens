@@ -1398,6 +1398,33 @@ def test_a_filing_special_candidates_lists_stands_in_the_special_beside_the_regu
     }
 
 
+def test_a_senate_filing_senate_filings_lists_stands_in_its_cycles_race(
+    store: R2, cli_env: Path, tmp_path: Path
+) -> None:
+    # 1998's `cn` files Mark Neumann, Feingold's opponent that year, for 2000, so he stood in no
+    # race and NEU-2589's tie-break left his Senate committee's money on his House id (NEU-2607).
+    # `senate_filings.csv` lists him; Herb Kohl, filed for 2000 too, is the senator whose seat
+    # wasn't up and stays in no race.
+    cn = (
+        "S8WI00026|FEINGOLD, RUSSELL D|DEM|1998|WI|S|00|I|C||1 ELM ST||MIDDLETON|WI|53562\n"
+        "S8WI00158|NEUMANN, MARK W|REP|2000|WI|S|00|C|C||2 ELM ST||JANESVILLE|WI|53545\n"
+        "S8WI00034|KOHL, HERBERT H|DEM|2000|WI|S|00|I|C||3 ELM ST||MILWAUKEE|WI|53202\n"
+    )
+    texts: dict[FecFile, str | bytes] = {bulk.name: "" for bulk in files_for(1998)}
+    texts["cn"] = cn
+    put_bronze(store, 1998, texts=texts)
+
+    result = transform(1998)
+
+    assert result.exit_code == 0, result.output
+    candidates = read_silver(store, "candidate", tmp_path, cycle=1998)
+    assert {row["candidate_id"]: row["race_id"] for row in candidates} == {
+        "S8WI00026": "1998-S-WI-00",
+        "S8WI00158": "1998-S-WI-00",
+        "S8WI00034": None,
+    }
+
+
 def test_the_special_check_fails_on_a_special_left_empty_beside_a_regular_race_with_filings() -> (
     None
 ):

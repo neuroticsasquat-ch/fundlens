@@ -311,8 +311,11 @@ writes nothing to `app.resolution_quality`; its Notes give the cap.
     not a $0 race, so the $0 check alone would have missed it.
   - A Senate special beside a regular race had no candidates: 54 filings and $275,395,869 stood in the regular race
     (NEU-2319, [senate-specials-beside-regular-races.md](measurements/senate-specials-beside-regular-races.md)).
-    NEU-2319 measured the seven specials in `specials.csv`, 2018–2024; specials before 2018 are not in it and were
-    not measured.
+    NEU-2319 measured the seven specials in `specials.csv`, 2018–2024. NEU-2607 added the ten of 1980–2016 held in
+    a state with no regular Senate race, which had no race at all (1990 HI and 1994 OK among them), and stood 22
+    Senate filings `cn` files for another year in their cycle's race, $48.74M of receipts (Neumann 1998, seven of
+    1986's winners; [senate-filings-outside-their-cycle.md](measurements/senate-filings-outside-their-cycle.md)).
+    The pre-2018 specials held beside a regular race are NEU-2608's.
   - A state with one House seat has its race at `00`, but `cn` files some candidates under `01`: 8 filings in 2004,
     2006, 2018, 2024 and 2026 (NEU-2324). The $0 check caught only 2026's MP-00.
 - **Four failures came from FEC's data.** 1994's `cm` holds a NUL byte
