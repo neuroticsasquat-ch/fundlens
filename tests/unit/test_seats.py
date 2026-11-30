@@ -149,13 +149,23 @@ def test_a_standalone_pre_2018_special_is_the_only_senate_race_in_its_state() ->
         2010: {"DE", "MA", "WV"},
         2014: {"HI"},
     }
+    # And those held beside the state's regular race, for the other seat or the same one (NEU-2608).
+    beside = {
+        1986: {"NC"},
+        1992: {"CA", "ND"},
+        1994: {"TN", "TX"},
+        1996: {"KS", "OR"},
+        2008: {"MS", "WY"},
+        2010: {"IL", "NY"},
+        2014: {"OK", "SC"},
+    }
 
     for cycle in range(1980, 2018, 2):
         senate = [race for race in seats.races_for(cycle) if race.office == "S"]
         specials = {race.state for race in senate if race.is_special}
-        assert specials == standalone.get(cycle, set()), cycle
         regular = {race.state for race in senate if not race.is_special}
-        assert not specials & regular, cycle
+        assert specials - regular == standalone.get(cycle, set()), cycle
+        assert specials & regular == beside.get(cycle, set()), cycle
     oklahoma = [r for r in seats.races_for(1994) if r.office == "S" and r.state == "OK"]
     assert [(r.race_id, r.slug) for r in oklahoma] == [
         ("1994-S-OK-00-special", "1994/senate/OK-special")
@@ -321,15 +331,34 @@ def test_read_filings_gives_a_corrected_house_filing_the_district_it_ran_in() ->
     ]
 
 
-# FEC's election results each cycle's `special_candidates.csv` rows cite (NEU-2319). 2024 has no
-# compiled results yet, only the general-election ballots.
+# FEC's election results each special's `special_candidates.csv` rows cite (NEU-2319, NEU-2608):
+# a workbook's row; a PDF publication's page (1986, 1992, 1994, which give no FEC ids); or, where
+# no publication lists the special, the cycle's candidate summary and its special-election result
+# (1992 ND, 1994 TX held in 1993, 1996 OR). 2024 has no compiled results yet, only the
+# general-election ballots.
 SPECIAL_RESULTS_FILES = {
-    2018: "federalelections2018.xlsx",
-    2020: "federalelections2020.xlsx",
-    2022: "federalelections2022.xlsx",
-    2024: "2024congressgecands.xlsx",
+    (1986, "NC"): "federalelections86.pdf",
+    (1992, "CA"): "federalelections92.pdf",
+    (1992, "ND"): "weball92.zip",
+    (1994, "TN"): "federalelections94.pdf",
+    (1994, "TX"): "weball94.zip",
+    (1996, "KS"): "FederalElections96_1996Senate.xlsx",
+    (1996, "OR"): "weball96.zip",
+    (2008, "MS"): "2008congresults.xls",
+    (2008, "WY"): "2008congresults.xls",
+    (2010, "IL"): "results10.xls",
+    (2010, "NY"): "results10.xls",
+    (2014, "OK"): "results14.xls",
+    (2014, "SC"): "results14.xls",
+    **{(2018, state): "federalelections2018.xlsx" for state in ("MN", "MS")},
+    (2020, "GA"): "federalelections2020.xlsx",
+    **{(2022, state): "federalelections2022.xlsx" for state in ("CA", "OK")},
+    **{(2024, state): "2024congressgecands.xlsx" for state in ("CA", "NE")},
 }
-SPECIAL_NOTE = re.compile(r"[^:]+, [^:]+: (?P<file>\S+) (sheet '[^']+' )?row \d+")
+SPECIAL_NOTE = re.compile(
+    r"[^:]+, [^:]+: (?P<file>\S+)"
+    r" ((sheet '[^']+' )?row \d+|page \d+|SPEC_ELECTION=[WLR])"
+)
 
 
 def specials_beside_a_regular_race() -> set[tuple[int, str, str]]:
@@ -360,11 +389,12 @@ def test_each_special_candidate_row_names_a_senate_filing_of_a_special_beside_a_
         assert row["candidate_id"][2:4] == row["state"], row
         assert row["race"] in {"special", "regular"}, row
         note = SPECIAL_NOTE.fullmatch(row["note"])
-        assert note is not None and note["file"] == SPECIAL_RESULTS_FILES.get(cycle), row
+        assert note is not None, row
+        assert note["file"] == SPECIAL_RESULTS_FILES.get((cycle, row["state"])), row
     # Every special held beside a regular race has its filings listed: 2018 MN and MS, 2020 GA,
-    # 2022 CA and OK, 2024 CA and NE.
+    # 2022 CA and OK, 2024 CA and NE, and the 13 of 1986–2014 (NEU-2608).
     assert {(int(row["cycle"]), row["office"], row["state"]) for row in rows} == beside
-    assert len(beside) == 7
+    assert len(beside) == 20
 
 
 # FEC's candidate summary (`weball<yy>.zip`) result columns each `senate_filings.csv` row cites

@@ -4,7 +4,7 @@
 -- one in it is one the file has no row for, or whose rows name no filing in this cycle's `cn`.
 -- A seat no one filed for (as in a test fixture) is a race with nothing in it, so passes. So does
 -- a special whose every row is `race = 'regular'`: each of its candidates ran in both races and
--- stands in the regular one (2022's and 2024's California specials).
+-- stands in the regular one (2022's and 2024's California specials, 1986's North Carolina one).
 SELECT special.race_id
 FROM race AS special
 INNER JOIN race AS regular

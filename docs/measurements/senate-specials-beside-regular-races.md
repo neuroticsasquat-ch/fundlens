@@ -7,6 +7,7 @@ Mississippi specials with no candidate and $0, their candidates in the regular r
 `02_candidate.sql` sent every filing for a seat to its regular race. This document lists, from
 FEC's election results, the filings of each of `specials.csv`'s seven specials held beside a
 regular race, and fixes the file NEU-2319 ships: `src/fundlens/fec/seats/special_candidates.csv`.
+[1980–2016 (NEU-2608)](#19802016-neu-2608) does the same for the specials of 1986–2014.
 
 | What | Value |
 | --- | --- |
@@ -188,4 +189,341 @@ for cycle, state in SPECIALS:
             decision = "special"
         out.writerow([cycle, state, cid, results_name, filing[1] if filing else "", decision,
                       f"{receipts.get(cid, 0):.2f}", source])
+```
+
+## 1980–2016 (NEU-2608)
+
+Measured for [NEU-2608](https://linear.app/neuroticsasquatch/issue/NEU-2608): the Senate specials
+of 1980–2016 held beside a regular race in the same state, which had no race, so their candidates
+stood in the regular one (1994 TN listed Thompson and Cooper with Frist and Sasser). NEU-2607 added
+the ones held in a state with no regular race.
+
+| What | Value |
+| --- | --- |
+| Run | 2026-11-30, in the local `app` container (`uv run --with xlrd --with openpyxl`) |
+| Code | `main` at `b672a5a`, with NEU-2607's `senate_filings.csv` |
+| `cn`, `weball` | `https://www.fec.gov/files/bulk-downloads/<cycle>/<file><yy>.zip`, downloaded 2026-11-30, as in [senate-filings-outside-their-cycle.md](senate-filings-outside-their-cycle.md#files) |
+| `federalelections86.pdf` | `https://www.fec.gov/documents/1549/federalelections86.pdf`, SHA-256 `ab45e00e590d9bd7…` (general election only) |
+| `federalelections92.pdf` | `https://www.fec.gov/documents/1552/federalelections92.pdf`, SHA-256 `4fb5f46d47043dbf…` (general election only, for Congress) |
+| `federalelections94.pdf` | `https://www.fec.gov/documents/1553/federalelections94.pdf`, SHA-256 `4d2180f426e628f9…` (primary and general) |
+| `FederalElections96_1996Senate.xlsx` | `https://www.fec.gov/documents/1722/FederalElections96_1996Senate.xlsx`, SHA-256 `b594cb520e75d874…` |
+| `2008congresults.xls` | `https://www.fec.gov/documents/1659/2008congresults.xls`, sheet `2008 House and Senate Results`, SHA-256 `b8790d68b0000fae…` |
+| `results10.xls` | `https://www.fec.gov/documents/1677/results10.xls`, sheet `2010 US House & Senate Results`, SHA-256 `582285297d949b5f…` |
+| `results14.xls` | `https://www.fec.gov/documents/1705/results14.xls`, sheet `2014 US Senate Results by State`, SHA-256 `62fa46fc365cc54c…` |
+
+### Which specials
+
+senate.gov's list of special elections no longer exists. The list comes from three sources:
+senate.gov's appointed senators (each appointee's seat had a special, or a regular race for it),
+the cycles' Senate classes (`senate_classes.csv`), and FEC's candidate summary (`weball`), whose
+`SPEC_ELECTION` column gives a result for some specials. That makes 16 specials held beside a
+regular race, from 1986 to 2014:
+
+| Cycle | State | Seat | Held | Beside | In `specials.csv` |
+| --- | --- | --- | --- | --- | --- |
+| 1986 | NC | East's (class 3) | 1986-11-04 | the same seat's regular race | yes |
+| 1992 | CA | Wilson's (class 1) | 1992-11-03 | class 3 | yes |
+| 1992 | ND | Burdick's (class 1) | 1992-12-04 | class 3 | yes |
+| 1992 | PA | Heinz's (class 1) | 1991-11-05 | class 3 | no: NEU-2611 |
+| 1994 | TN | Gore's (class 2) | 1994-11-08 | class 1 | yes |
+| 1994 | TX | Bentsen's (class 1) | 1993-06-05 | the same seat's regular race | yes |
+| 1996 | KS | Dole's (class 3) | 1996-11-05 | class 2 | yes |
+| 1996 | OR | Packwood's (class 3) | 1996-01-30 | class 2 | yes |
+| 2008 | MS | Lott's (class 1) | 2008-11-04 | class 2 | yes |
+| 2008 | WY | Thomas's (class 1) | 2008-11-04 | class 2 | yes |
+| 2010 | IL | Obama's (class 3) | 2010-11-02 | the same seat's regular race | yes |
+| 2010 | NY | Clinton's (class 1) | 2010-11-02 | class 3 | yes |
+| 2014 | MA | Kerry's (class 2) | 2013-06-25 | the same seat's regular race | no: NEU-2611 |
+| 2014 | NJ | Lautenberg's (class 2) | 2013-10-16 | the same seat's regular race | no: NEU-2611 |
+| 2014 | OK | Coburn's (class 3) | 2014-11-04 | class 2 | yes |
+| 2014 | SC | DeMint's (class 3) | 2014-11-04 | class 2 | yes |
+
+**Three are left out, for NEU-2611:** 1991 PA, 2013 MA and 2013 NJ. No FEC results file lists
+them. FEC's publications cover each even year's own elections, and the House Clerk's 1992 volume
+is an image-only PDF; its 2014 volume has no 2013 specials. `weball14` gives a special result only
+to Markey and Booker, who ran in both races. A special in `specials.csv` with no
+`special_candidates.csv` row and a regular race with candidates fails
+`silver_candidate_special.sql`, so a special can only be added with its filings. `cn` also files
+Wofford, the 1991 special's winner, for 1994, so his 1992 filing ($3,982,806) stands in no race:
+NEU-2611 lists him in `senate_filings.csv` as well.
+
+### Method
+
+As above (NEU-2319): read each special's and its regular race's rows, keep a special's row only
+when it is a `cn` filing standing this cycle for the state (`stands`, or NEU-2607's
+`senate_filings.csv`) whose surname, accents folded, is in the `cn` name, and make it `regular`
+if the regular race's rows list it too. The sources differ by year:
+
+- **2008, 2010, 2014:** the workbooks mark the special `S - UNEXPIRED TERM` (2010's New York
+  `SUN`, its regular race `SFULL`) and give FEC ids, as 2018–2022's do.
+- **1996 KS:** the 1996 Senate workbook has a Kansas `UNEXPIRED TERM` block, without FEC ids, so
+  each row is matched to a standing filing by surname.
+- **1986 NC, 1992 CA, 1994 TN:** PDF only, without FEC ids. Their pages' extracted text is
+  transcribed into the script (page 11, 42 and 25) and matched by surname. 1994's text garbles
+  one given name (`Schneller, Ib1`); the one standing Schneller is `cn`'s DON. 1986's and 1992's
+  list only the general election, so a special's primary losers are in neither race's results.
+- **1992 ND, 1994 TX (held 1993), 1996 OR:** no publication lists them (1992 ND was held in December, 1993 TX
+  in the odd year, 1996 OR in January, and the 1996 workbook has only Oregon's regular race).
+  `weball`'s `SPEC_ELECTION` gives each of their candidates' result, and its primary, runoff and
+  general columns the regular race's, so a filing with both ran in both.
+
+### Results
+
+97 rows: 79 filings stand in a special, $89,546,710 of receipts; 18 ran in both races, so stand in
+the regular race, $63,244,100 that can't be split:
+
+| Special | `special` | Receipts | `regular` (both races) | Receipts | Turned down |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1986 NC | 0 | $0 | 2 (Sanford, Broyhill) | $9,383,888 | 0 |
+| 1992 CA | 5 | $15,083,121 | 0 | $0 | 2 |
+| 1992 ND | 2 | $2,033,535 | 0 | $0 | 0 |
+| 1994 TN | 10 | $7,909,005 | 0 | $0 | 0 |
+| 1994 TX | 13 | $8,572,549 | 4 (Hutchison, Fisher, Hopkins, Henson) | $19,980,054 | 0 |
+| 1996 KS | 6 | $4,344,406 | 0 | $0 | 0 |
+| 1996 OR | 11 | $5,352,860 | 1 (Gordon Smith) | $9,389,580 | 0 |
+| 2008 MS | 2 | $8,928,819 | 0 | $0 | 0 |
+| 2008 WY | 3 | $2,803,221 | 0 | $0 | 0 |
+| 2010 IL | 1 | $0 | 11 (Kirk, Giannoulias, …) | $24,490,578 | 0 |
+| 2010 NY | 9 | $21,055,903 | 0 | $0 | 0 |
+| 2014 OK | 11 | $6,558,085 | 0 | $0 | 0 |
+| 2014 SC | 6 | $6,905,206 | 0 | $0 | 0 |
+
+- **Two specials keep $0 by design.** 1986 NC's two candidates, and 2010 IL's eleven but one, ran
+  in both races under one committee, as 2022's and 2024's California specials' did. 1986 NC's
+  special has no candidate. 2010 IL's has one, Ina Pinkney, a $0 write-in.
+- **The two rows turned down** are 1992 CA write-ins with no standing filing: Paul Meeuwenberg and
+  Joe R. Swanson.
+- **One name differs:** 2010 NY's `Huff, Joseph` is `cn`'s HUFF, LUMIES J II, the only Huff
+  standing, with $0.
+- **Filings in neither race's results** stay in the regular race, as before: 42 with receipts,
+  $26,443,999. Most are the regular race's primary losers. 1992 CA's include its special-primary
+  losers, as 1992's publication lists only the general election (Gray Davis $3,566,921, William
+  Dannemeyer $3,544,232): NEU-2611 takes them from California's own results.
+- **Checked against the real `cn`.** `sql/silver/02_candidate.sql`, `silver_candidate_special.sql`
+  and `silver_candidate_race.sql` were run in DuckDB over each affected cycle's `cn` (and `cm`,
+  `ccl`), with these seat files, the runner's `special_candidate` and `senate_filing` tables, and
+  `unmatched` as `--report` computes it. Both checks pass in all seven cycles. 1994's TN special
+  holds Thompson, Cooper and eight more, and its regular race Frist and Sasser but neither of
+  them; 2008's MS special holds Wicker and Musgrove, and its regular race Cochran; 1986's NC
+  special is empty, as above.
+
+### Reproducing
+
+The results files above go in `/tmp/n2608` in the `app` container, and the bulk files in
+`/tmp/n2607` (the download script of
+[senate-filings-outside-their-cycle.md](senate-filings-outside-their-cycle.md#reproducing)). Then,
+from the repo root:
+
+```bash
+docker compose exec -T app uv run --with xlrd --with openpyxl python - < p2608.py > p2608.csv
+```
+
+Each `p2608.csv` row with `decision` `special` or `both: …` is a `special_candidates.csv` row
+(`race` `special` or `regular`), whose `note` is `results_name: source`.
+
+```python
+"""NEU-2608: the filings of each 1980-2016 Senate special held beside a regular race, from FEC's
+results. Matches each results row to a `cn` filing standing in the cycle (by FEC id where the
+results give one, by surname where they don't) and decides, as NEU-2319 did, whether the filing
+stands in the special (`special`), ran in both races (`regular`), or is turned down. Then lists
+the standing filings for the seat in neither race's results. Reads FEC's public files only.
+
+Run in the app container, from the repo root:
+    uv run --with xlrd --with openpyxl python - < p2608.py
+with `cn<yy>.zip`/`weball<yy>.zip` in /tmp/n2607 and the results files in /tmp/n2608 (both
+downloaded by the scripts in the two measurement documents)."""
+
+import csv
+import io
+import re
+import sys
+import unicodedata
+import zipfile
+from pathlib import Path
+
+import openpyxl
+import xlrd
+
+from fundlens.fec.files import CATALOGUE
+from fundlens.transform import seats
+
+BULK = Path("/tmp/n2607")
+RESULTS = Path("/tmp/n2608")
+WEBALL_RESULTS = ("SPEC_ELECTION", "PRIM_ELECTION", "RUN_ELECTION", "GEN_ELECTION")
+
+# The PDFs' rows, transcribed from their extracted text (no FEC ids): (term, name), and the page.
+PDF = {
+    (1986, "NC"): ("federalelections86.pdf", 11, [
+        ("regular", "Sanford, Terry"), ("regular", "Broyhill, James T."),
+        ("special", "Sanford, Terry"), ("special", "Broyhill, James T."),
+    ]),
+    (1992, "CA"): ("federalelections92.pdf", 42, [
+        ("regular", "Boxer, Barbara"), ("regular", "Herschensohn, Bruce"),
+        ("regular", "McCready, Jerome"), ("regular", "Torres, Genevieve"),
+        ("regular", "Genis, June R."), ("regular", "Britton, Joel"),
+        ("regular", "Cortese, John"), ("regular", "Bell, Robert L."),
+        ("special", "Feinstein, Dianne"), ("special", "Seymour, John"),
+        ("special", "Horne, Gerald"), ("special", "Meeuwenberg, Paul"),
+        ("special", "Boddie, Richard B."), ("special", "Swanson, Joe R."),
+        ("special", "Carroll, Jerry Leon"),
+    ]),
+    (1994, "TN"): ("federalelections94.pdf", 25, [
+        ("regular", "Frist, Bill"), ("regular", "Corker, Bob"), ("regular", "Wilson, Steve"),
+        ("regular", "Sterling, Harold"), ("regular", "Bush, Byron"),
+        ("regular", "Benedict, Andrew"), ("regular", "Sasser, Jim"),
+        ("regular", "Hooker, John Jay"), ("regular", "Johnson, Charles F."),
+        ("regular", "Kienlen, Philip L."),
+        ("special", "Thompson, Fred"), ("special", "Baker, John"), ("special", "Cooper, Jim"),
+        ("special", "Hancock, Charles N."), ("special", "Moore, Charles M."),
+        ("special", "Lytle, Terry L."), ("special", "Martin, Kerry"), ("special", "Walls, Jon"),
+        ("special", "Lumpkin, Hobart R."), ("special", "Schneller, Don"),
+    ]),
+}
+XLS = {
+    (2008, "MS"): ("2008congresults.xls", "2008 House and Senate Results"),
+    (2008, "WY"): ("2008congresults.xls", "2008 House and Senate Results"),
+    (2010, "IL"): ("results10.xls", "2010 US House & Senate Results"),
+    (2010, "NY"): ("results10.xls", "2010 US House & Senate Results"),
+    (2014, "OK"): ("results14.xls", "2014 US Senate Results by State"),
+    (2014, "SC"): ("results14.xls", "2014 US Senate Results by State"),
+}
+XLSX_1996 = "FederalElections96_1996Senate.xlsx"  # Kansas
+WEBALL = {(1992, "ND"), (1994, "TX"), (1996, "OR")}
+SPECIALS = sorted([*PDF, *XLS, (1996, "KS"), *WEBALL])
+
+
+def fold(name: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFKD", name) if not unicodedata.combining(c)).upper()
+
+
+def bulk(name: str, cycle: int) -> list[dict[str, str]]:
+    cols = CATALOGUE[name].header()
+    with zipfile.ZipFile(BULK / f"{name}{cycle % 100:02d}.zip") as z:
+        [m] = z.namelist()
+        text = z.read(m).decode("latin-1")
+    rows = csv.reader(io.StringIO(text), delimiter="|", quoting=csv.QUOTE_NONE)
+    return [dict(zip(cols, r)) for r in rows if r]
+
+
+def results_rows(cycle: int, state: str, weball: dict[str, dict[str, str]]):
+    """(term, candidate_id or None, results name, source) for each row of the state's two races."""
+    if (cycle, state) in PDF:
+        name, page, rows = PDF[(cycle, state)]
+        for term, who in rows:
+            yield term, None, who, f"{name} page {page}"
+    elif (cycle, state) in XLS:
+        name, sheet = XLS[(cycle, state)]
+        book = xlrd.open_workbook(str(RESULTS / name))
+        sh = book.sheet_by_name(sheet)
+        for n in range(sh.nrows):
+            cells = [str(v).strip() for v in sh.row_values(n)]
+            if cells[2] != state and cells[1] != state:
+                continue
+            if not cells[4].startswith("S"):
+                continue
+            district = cells[3].upper()
+            # 2010 writes New York's as `SUN` and `SFULL`.
+            term = "special" if "UNEXPIRED" in district or district == "SUN" else "regular" if "FULL" in district else None
+            if term:
+                yield term, cells[4], cells[8], f"{name} row {n + 1}"
+    elif (cycle, state) == (1996, "KS"):
+        ws = openpyxl.load_workbook(RESULTS / XLSX_1996, read_only=True).worksheets[0]
+        term = None
+        for n, row in enumerate(ws.iter_rows(values_only=True), start=1):
+            cells = ["" if c is None else str(c).strip() for c in row]
+            first = cells[0]
+            if first.startswith("KANSAS"):
+                term = "regular"
+            elif term and first == "UNEXPIRED TERM":
+                term = "special"
+            elif term and first.startswith("KENTUCKY"):
+                break
+            elif term and "," in first and not first.startswith("Total"):
+                who = re.sub(r"\s{2,}\S+$", "", first)  # the party, in the same cell
+                yield term, None, who, f"{XLSX_1996} row {n}"
+    else:  # weball's result columns: the special's and the cycle's own elections
+        for cid, w in weball.items():
+            if not (cid.startswith("S") and cid[2:4] == state):
+                continue
+            spec = w["SPEC_ELECTION"].strip().upper()
+            regular = [k for k in WEBALL_RESULTS[1:] if w[k].strip()]
+            yy = f"{cycle % 100:02d}"
+            if spec:
+                yield "special", cid, w["CAND_NAME"], f"weball{yy}.zip SPEC_ELECTION={spec}"
+            if regular:
+                cols = " ".join(f"{k}={w[k].strip().upper()}" for k in regular)
+                yield "regular", cid, w["CAND_NAME"], f"weball{yy}.zip {cols}"
+
+
+def standing(cycle: int, state: str, cn: list[dict[str, str]]) -> dict[str, dict[str, str]]:
+    listed = seats.senate_filings(cycle)
+    return {
+        c["CAND_ID"]: c
+        for c in cn
+        if c["CAND_OFFICE"] == "S" and c["CAND_OFFICE_ST"] == state
+        and (seats.stands(cycle, year=c["CAND_ELECTION_YR"], office="S", incumbent_challenger_open=c["CAND_ICI"]) or c["CAND_ID"] in listed)
+    }
+
+
+def by_name(who: str, filings: dict[str, dict[str, str]]) -> tuple[str | None, str]:
+    surname, _, given = (part.strip() for part in who.partition(","))
+    hits = [cid for cid, c in filings.items() if fold(c["CAND_NAME"]).split(",")[0].strip() == fold(surname)]
+    if len(hits) > 1 and given:
+        hits = [cid for cid in hits if fold(given.split()[0]) in fold(filings[cid]["CAND_NAME"])]
+    if len(hits) == 1:
+        return hits[0], ""
+    return None, f"{len(hits)} standing filings named {surname}"
+
+
+out = csv.writer(sys.stdout)
+out.writerow(["cycle", "state", "candidate_id", "results_name", "cn_name", "decision", "receipts", "source"])
+summary = []
+for cycle, state in SPECIALS:
+    cn = bulk("cn", cycle)
+    weball = {w["CAND_ID"]: w for w in bulk("weball", cycle)}
+    filings = standing(cycle, state, cn)
+    cn_by_id = {c["CAND_ID"]: c for c in cn}
+    rows = []
+    for term, cid, who, source in results_rows(cycle, state, weball):
+        why = ""
+        if cid is None:
+            cid, why = by_name(who, filings)
+        rows.append((term, cid, who, source, why))
+    regular = {cid for term, cid, *_ in rows if term == "regular" and cid}
+    in_results = {cid for _, cid, *_ in rows if cid}
+    seen: set[str] = set()
+    special_money = 0.0
+    for term, cid, who, source, why in rows:
+        if term != "special" or (cid and cid in seen):
+            continue
+        if cid:
+            seen.add(cid)
+        filing = cn_by_id.get(cid or "")
+        receipts = float((weball.get(cid or "") or {}).get("TTL_RECEIPTS") or 0)
+        if cid is None:
+            decision = f"turned down: {why}"
+        elif filing is None:
+            decision = "turned down: not in cn"
+        elif cid not in filings:
+            decision = f"turned down: cn files {filing['CAND_OFFICE']} {filing['CAND_OFFICE_ST']} {filing['CAND_ELECTION_YR']}"
+        elif fold(who.split(",")[0].strip()) not in fold(filing["CAND_NAME"]):
+            decision = f"turned down: surname {who.split(',')[0]} not in cn name"
+        elif cid in regular:
+            decision = "both: stands in the regular race"
+        else:
+            decision = "special"
+            special_money += receipts
+        out.writerow([cycle, state, cid or "", who, filing["CAND_NAME"] if filing else "", decision, f"{receipts:.2f}", source])
+    neither = [cid for cid in filings if cid not in in_results]
+    neither_money = sum(float((weball.get(c) or {}).get("TTL_RECEIPTS") or 0) for c in neither)
+    for cid in sorted(neither, key=lambda c: -float((weball.get(c) or {}).get("TTL_RECEIPTS") or 0)):
+        r = float((weball.get(cid) or {}).get("TTL_RECEIPTS") or 0)
+        if r > 0:
+            out.writerow([cycle, state, cid, "", filings[cid]["CAND_NAME"], "neither race's results", f"{r:.2f}", ""])
+    summary.append((cycle, state, sum(1 for t, *_ in rows if t == "special"), special_money, len(neither), neither_money))
+
+print()
+print("cycle,state,special_rows,special_receipts,filings_in_neither,neither_receipts")
+for cycle, state, n, money, k, kmoney in summary:
+    print(f"{cycle},{state},{n},{money:.0f},{k},{kmoney:.0f}")
 ```
