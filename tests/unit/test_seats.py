@@ -137,6 +137,38 @@ def test_a_special_beside_the_regular_race_for_the_same_state() -> None:
     ]
 
 
+def test_a_standalone_pre_2018_special_is_the_only_senate_race_in_its_state() -> None:
+    # The specials of 1980–2016 held in a state with no regular Senate race that cycle (NEU-2607):
+    # 1983's Washington special falls in 1984's cycle.
+    standalone = {
+        1984: {"WA"},
+        1990: {"HI", "IN"},
+        1994: {"OK"},
+        2000: {"GA"},
+        2002: {"MO"},
+        2010: {"DE", "MA", "WV"},
+        2014: {"HI"},
+    }
+
+    for cycle in range(1980, 2018, 2):
+        senate = [race for race in seats.races_for(cycle) if race.office == "S"]
+        specials = {race.state for race in senate if race.is_special}
+        assert specials == standalone.get(cycle, set()), cycle
+        regular = {race.state for race in senate if not race.is_special}
+        assert not specials & regular, cycle
+    oklahoma = [r for r in seats.races_for(1994) if r.office == "S" and r.state == "OK"]
+    assert [(r.race_id, r.slug) for r in oklahoma] == [
+        ("1994-S-OK-00-special", "1994/senate/OK-special")
+    ]
+
+
+def test_a_filing_for_a_standalone_special_matches_its_seat() -> None:
+    # Inhofe and Saiki, filed for the 1994 Oklahoma and 1990 Hawaii specials, were reported as
+    # unmatched before NEU-2607; Hawaii's 1990 regular seat (class 2) is not one it holds.
+    assert seats.unmatched([Filing("S4OK00083", "S", "OK", "00")], seats.races_for(1994)) == []
+    assert seats.unmatched([Filing("S0HI00092", "S", "HI", "00")], seats.races_for(1990)) == []
+
+
 def test_a_house_special_names_its_district() -> None:
     assert Race(2024, "H", "NY", "03", is_special=True).slug == "2024/house/NY-03-special"
 
@@ -333,6 +365,48 @@ def test_each_special_candidate_row_names_a_senate_filing_of_a_special_beside_a_
     # 2022 CA and OK, 2024 CA and NE.
     assert {(int(row["cycle"]), row["office"], row["state"]) for row in rows} == beside
     assert len(beside) == 7
+
+
+# FEC's candidate summary (`weball<yy>.zip`) result columns each `senate_filings.csv` row cites
+# (NEU-2607): `SPEC_ELECTION`, `PRIM_ELECTION`, `RUN_ELECTION`, `GEN_ELECTION`, as W, L or R.
+SENATE_FILING_SOURCE = re.compile(
+    r"weball(?P<yy>\d\d)\.zip(?P<results>( (SPEC|PRIM|RUN|GEN)_ELECTION=[WLR])+)"
+)
+
+
+def test_each_senate_filing_row_names_a_filing_cn_files_outside_a_cycle_its_seat_is_up() -> None:
+    rows = seats._read("senate_filings.csv")  # pyright: ignore[reportPrivateUsage]
+    senate = {
+        cycle: {race.state for race in seats.races_for(cycle) if race.office == "S"}
+        for cycle in {int(row["cycle"]) for row in rows}
+    }
+
+    assert len({(row["cycle"], row["candidate_id"]) for row in rows}) == len(rows)
+    for row in rows:
+        cycle = int(row["cycle"])
+        assert row["candidate_id"].startswith("S"), row
+        assert row["candidate_id"][2:4] == row["state"], row
+        assert row["state"] in senate[cycle], row
+        # A filing `stands` already takes needs no row.
+        year = row["cn_election_year"]
+        assert not seats.stands(cycle, year=year, office="S", incumbent_challenger_open="C"), row
+        source = SENATE_FILING_SOURCE.fullmatch(row["source"])
+        assert source is not None and source["yy"] == row["cycle"][2:], row
+
+
+def test_read_filings_stands_a_listed_senate_filing_for_another_year() -> None:
+    # 1998's `cn` files Mark Neumann, who lost to Feingold that year, for 2000, as it does Herb
+    # Kohl, the senator whose seat was up in 2000. Only Neumann is listed (NEU-2607).
+    cn = (
+        "S8WI00026|FEINGOLD, RUSSELL D|DEM|1998|WI|S|00|I|C||1 MAIN ST||MIDDLETON|WI|53562\n"
+        "S8WI00158|NEUMANN, MARK W|REP|2000|WI|S|00|C|C||2 MAIN ST||JANESVILLE|WI|53545\n"
+        "S8WI00034|KOHL, HERBERT H|DEM|2000|WI|S|00|I|C||3 MAIN ST||MILWAUKEE|WI|53202\n"
+    )
+
+    filings = seats.read_filings(zipped("cn.txt", cn), 1998)
+
+    assert [filing.candidate_id for filing in filings] == ["S8WI00026", "S8WI00158"]
+    assert "S8WI00158" not in seats.senate_filings(2000)
 
 
 def test_special_candidates_reads_a_cycles_rows() -> None:

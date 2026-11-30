@@ -21,6 +21,8 @@ Plain SQL over DuckDB, no dbt. The runner gives the SQL these tables and views t
 - `special_candidate`, the cycle's filings FEC's results list in a Senate special held beside a
   regular race, and which of the two each stands in (`fec/seats/special_candidates.csv`,
   NEU-2319);
+- `senate_filing`, the cycle's Senate filings that ran in its race though `cn` files them for
+  another election year (`fec/seats/senate_filings.csv`, NEU-2607);
 - `conduit`, the vendored conduit committees (`fec/conduits.csv`);
 - `handoff`, the vendored handoffs whose date falls in the cycle (`fec/handoffs.csv`): a committee
   handed from one candidate to another, whose money is the first's before the date and the
@@ -448,6 +450,14 @@ def _register_special_candidates(con: duckdb.DuckDBPyConnection, cycle: int) -> 
         con.executemany("INSERT INTO special_candidate VALUES (?, ?, ?, ?)", rows)
 
 
+def _register_senate_filings(con: duckdb.DuckDBPyConnection, cycle: int) -> None:
+    rows = [(candidate_id,) for candidate_id in sorted(seats.senate_filings(cycle))]
+    con.execute("CREATE TABLE senate_filing (candidate_id VARCHAR)")
+    # DuckDB's executemany refuses an empty list, and most cycles list no filing.
+    if rows:
+        con.executemany("INSERT INTO senate_filing VALUES (?)", rows)
+
+
 def _register_ie_candidate_corrections(con: duckdb.DuckDBPyConnection) -> None:
     # Keyed by SUB_ID, unique across FEC's files, so every cycle can load the whole list: a row of
     # another cycle matches nothing.
@@ -778,6 +788,7 @@ def transform(
             _register_handoffs(con, cycle)
             _register_house_districts(con, cycle)
             _register_special_candidates(con, cycle)
+            _register_senate_filings(con, cycle)
             _register_ie_candidate_corrections(con)
             _register_leadership_sponsors(con, cycle)
             _register_unmatched(con, conn, cycle)

@@ -10,10 +10,19 @@ no seat is reported (`--report`) and recorded in `app.unmatched_filing`; it neve
 - `senate_classes.csv` (state, class): the two Senate classes each state elects, from senate.gov.
 - `delegates.csv` (state, first_cycle, term_years): the non-voting House seats. Puerto Rico's
   resident commissioner serves four years, so is up only in presidential cycles.
-- `specials.csv` (cycle, office, state, district, note): hand-maintained, seeded with the Senate
-  specials of 2018 to 2026. `cn` does not mark a filing as for a special, so `--report` catches
-  a missing one only when it is a Senate special in a state with no regular race that cycle; a
-  House special, or one beside a regular race, matches the regular seat and must be added by hand.
+- `specials.csv` (cycle, office, state, district, note): hand-maintained. It holds the Senate
+  specials of 2018 to 2026, and the ten of 1980 to 2016 held in a state with no regular Senate
+  race that cycle (NEU-2607: 1983's Washington special, under 1984, then 1990 HI and IN, 1994
+  OK, 2000 GA, 2002 MO, 2010 DE, MA and WV, 2014 HI). `cn` does not mark a filing as for a
+  special, so `--report` catches a missing one only when it is a Senate special in a state with
+  no regular race that cycle; a House special, or one beside a regular race, matches the regular
+  seat and must be added by hand (the pre-2018 ones beside a regular race are NEU-2608's).
+- `senate_filings.csv` (cycle, candidate_id, state, cn_election_year, source): the Senate filings
+  that ran in a cycle's race but that `cn` files for another election year, so `stands` leaves
+  them out (NEU-2607: Mark Neumann, `S8WI00158`, Feingold's 1998 opponent, is filed for 2000;
+  1986's open-seat winners for 1992). `source` is the FEC candidate summary (`weball`) of the
+  cycle and its result columns for the filing;
+  `docs/measurements/senate-filings-outside-their-cycle.md` says how the rows were chosen.
 - `special_candidates.csv` (cycle, office, state, candidate_id, race, note): the filings FEC's
   election results list in a Senate special held beside a regular race for the same seat
   (NEU-2319). `race` is `special` for a filing that stands in the special, and `regular` for one
@@ -146,8 +155,9 @@ def _delegates() -> list[tuple[str, int, int]]:
     ]
 
 
-def _specials() -> list[dict[str, str]]:
-    return _read("specials.csv")
+@cache
+def _specials() -> tuple[dict[str, str], ...]:
+    return tuple(_read("specials.csv"))
 
 
 @cache
@@ -158,6 +168,14 @@ def house_districts(cycle: int) -> dict[str, str]:
         for row in _read("house_districts.csv")
         if int(row["cycle"]) == cycle
     }
+
+
+@cache
+def senate_filings(cycle: int) -> frozenset[str]:
+    """The Senate filings `senate_filings.csv` stands in `cycle`'s race for their state, by id."""
+    return frozenset(
+        row["candidate_id"] for row in _read("senate_filings.csv") if int(row["cycle"]) == cycle
+    )
 
 
 @dataclass(frozen=True)
@@ -291,7 +309,8 @@ def read_filings(cn_zip: bytes, cycle: int) -> list[Filing]:
     before it for a special held then, is a filing for one of its seats. `cn` gives each candidate
     only their latest year, so a House incumbent's filing for the next election, or the odd year
     after this cycle's, stands too (NEU-2283, NEU-2287): the rule `sql/silver/02_candidate.sql`
-    joins a filing to its race by. A House filing `house_districts.csv` corrects takes the
+    joins a filing to its race by. So does a Senate filing `senate_filings.csv` lists for the
+    cycle, whatever its year (NEU-2607). A House filing `house_districts.csv` corrects takes the
     district it ran in (NEU-2293), as that file does too.
     """
     columns = CATALOGUE["cn"].header()
@@ -304,6 +323,7 @@ def read_filings(cn_zip: bytes, cycle: int) -> list[Filing]:
             # Pipe-delimited and unquoted: a quote in a name is just a character.
             rows = list(csv.reader(text, delimiter="|", quoting=csv.QUOTE_NONE))
     corrected = house_districts(cycle)
+    listed = senate_filings(cycle)
     return [
         Filing(
             candidate_id=row[at["CAND_ID"]],
@@ -317,11 +337,14 @@ def read_filings(cn_zip: bytes, cycle: int) -> list[Filing]:
         )
         for row in rows
         if row
-        and stands(
-            cycle,
-            year=row[at["CAND_ELECTION_YR"]],
-            office=row[at["CAND_OFFICE"]],
-            incumbent_challenger_open=row[at["CAND_ICI"]],
+        and (
+            stands(
+                cycle,
+                year=row[at["CAND_ELECTION_YR"]],
+                office=row[at["CAND_OFFICE"]],
+                incumbent_challenger_open=row[at["CAND_ICI"]],
+            )
+            or (row[at["CAND_OFFICE"]] == "S" and row[at["CAND_ID"]] in listed)
         )
     ]
 
