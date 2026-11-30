@@ -534,10 +534,11 @@ df -h /
 docker exec "$(fl pipeline)" sh -c 'du -sh /data/fundlens/* 2>/dev/null'
 pg -Atc "select pg_size_pretty(pg_database_size('fundlens'))"
 docker exec "$CH" du -sh /var/lib/clickhouse
+docker system df
 ```
 
-**Expected:** the free disk, the four `/data/fundlens` directories, the database and ClickHouse. Compare each with
-`disk-before.txt` and `clickhouse-before.txt`:
+**Expected:** the free disk, the four `/data/fundlens` directories, the database, ClickHouse and Docker's images
+and build cache. Compare each with `disk-before.txt` and `clickhouse-before.txt`:
 
 - **ClickHouse grew by more than 10 GB since step 1.3:** SigNoz → *Settings* → *General* → lower the retention
   period of logs and traces, e.g. to 7 days. *Save*. ClickHouse drops expired data in the background. Run the
@@ -545,6 +546,11 @@ docker exec "$CH" du -sh /var/lib/clickhouse
   old and new retention in the Log, and set it back in step 8.
 - **`/data/fundlens/scratch` is above 1 GB:** a killed step left DuckDB spill behind. Remove it, with no step
   running: `docker exec "$(fl pipeline)" sh -c 'rm -rf /data/fundlens/scratch/*'`.
+- **Docker's *Images* line has 10 GB or more *RECLAIMABLE*:** Coolify builds every deploy on the box and keeps
+  the old images, so each merge during the run leaves a few GB behind. Remove those older than a day, with no
+  step running: `docker image prune -a --filter "until=24h"`, answering `y`. It keeps every image a container
+  uses and today's builds, so Coolify can still roll back to today's deploy without a rebuild. Write the reclaimed
+  space in the Log.
 - **Otherwise the growth is fundlens's own:** silver, or Postgres's gold, beyond the spec's budget. Stop. File a
   ticket with the sizes, linked from NEU-2060. It is the steady-state disk trigger (step 9).
 
