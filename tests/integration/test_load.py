@@ -430,6 +430,32 @@ def test_load_builds_every_gold_table_to_the_expected_totals(
         }
     assert payees == spending["payees"]
     assert not payee_cycles and not payers
+    # Every key with no page, by paying committee (§5.5, ADR-0013): MORRISON AVERY, a person paid
+    # by two committees, is two rows, each with its committee's amount and city; PETTY CASH, which
+    # `fec/payee_no_page.csv` names, is there; no key with a page is.
+    lookup: dict[str, list[list[str | int | None]]] = defaultdict(list)
+    for row in sorted(
+        rows(migrated_db, "payee_lookup"), key=lambda row: (row["payee_key"], row["committee_id"])
+    ):
+        assert row["cycle"] == 2024
+        lookup[row["payee_key"]].append(
+            [
+                row["committee_id"],
+                row["candidate_id"],
+                row["name"],
+                row["city"],
+                row["state"],
+                f"{row['amount']:.2f}",
+                row["payment_count"],
+            ]
+        )
+    assert lookup == spending["payee_lookup"]
+    assert [(row[0], row[5]) for row in lookup["MORRISON AVERY"]] == [
+        ("C00800103", "750.00"),
+        ("C00800106", "2500.00"),
+    ]
+    assert "PETTY CASH" in lookup
+    assert not set(lookup) & set(payees)
 
     [cycle] = rows(migrated_db, "cycle")
     assert cycle["cycle"] == 2024

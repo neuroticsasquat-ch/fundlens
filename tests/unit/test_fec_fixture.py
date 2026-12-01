@@ -1572,6 +1572,52 @@ def test_the_expected_gold_payee_tables_match_the_fixture() -> None:
     assert len(blue_harbor["payers"]) == 2
 
 
+def test_the_expected_gold_payee_lookup_matches_the_fixture() -> None:
+    """payee_lookup (spec §5.5, ADR-0013), derived from oppexp.csv: every key with no page, its
+    payee rows grouped by paying committee, a group netting above $0 only, each display column the
+    group's value with the most payee dollars, then the first in order."""
+    groups: defaultdict[tuple[str, str], list[tuple[Row, Decimal]]] = defaultdict(list)
+    for row, key, amount in payee_rows():
+        if not has_page(key):
+            groups[(key, row["CMTE_ID"])].append((row, amount))
+
+    def display(rows_: list[tuple[Row, Decimal]], column: str) -> str | None:
+        amounts: defaultdict[str, Decimal] = defaultdict(Decimal)
+        for row, amount in rows_:
+            if row[column]:
+                amounts[row[column]] += amount
+        return min(amounts, key=lambda value: (-amounts[value], value)) if amounts else None
+
+    def credited(rows_: list[tuple[Row, Decimal]]) -> str | None:
+        amounts: defaultdict[str, Decimal] = defaultdict(Decimal)
+        for row, amount in rows_:
+            if candidate := spending_candidate(row):
+                amounts[candidate] += amount
+        return min(amounts, key=lambda c: (-amounts[c], c)) if amounts else None
+
+    lookup: defaultdict[str, list[list[str | int | None]]] = defaultdict(list)
+    for (key, committee_id), rows_ in sorted(groups.items()):
+        amount = sum((amount for _, amount in rows_), Decimal(0))
+        if amount > 0:
+            lookup[key].append(
+                [
+                    committee_id,
+                    credited(rows_),
+                    display(rows_, "NAME"),
+                    display(rows_, "CITY"),
+                    display(rows_, "STATE"),
+                    f"{amount:.2f}",
+                    len(rows_),
+                ]
+            )
+    assert EXPECTED["operating_expenditures"]["payee_lookup"] == lookup
+    # The planted cases: a person paid by two committees, a key the hand-kept list names, and no
+    # key with a page.
+    assert len(lookup["MORRISON AVERY"]) == 2
+    assert "PETTY CASH" in lookup
+    assert not set(lookup) & set(EXPECTED["operating_expenditures"]["payees"])
+
+
 def test_every_key_the_no_page_list_names_is_a_payee_key_with_a_reason() -> None:
     """`fec/payee_no_page.csv` (spec §5.4) lists keys as organization_key writes them, each once,
     each with why it names nobody."""
