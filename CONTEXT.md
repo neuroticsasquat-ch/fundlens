@@ -150,7 +150,7 @@ A giver that is neither an individual nor a committee: a corporation, union, tra
 _Avoid_: corporate donor, entity (that is FEC's word for every giver type), business, non-individual
 
 **Payee**:
-Whoever an operating expenditure names as paid: a firm, a person, a card issuer or another committee, identified only by the name it is reported under. It carries no regulator ID and is never resolved; its operating expenditures are grouped by payee key. A payee that is a person, or a name that names nobody (petty cash), is listed under the committee that paid it and has no page of its own.
+Whoever an operating expenditure names as paid: a firm, a person, a card issuer or another committee, identified only by the name it is reported under. It carries no regulator ID and is never resolved; its operating expenditures are grouped by payee key. A payee whose key is mostly a person's payments, or a name that names nobody (petty cash), is listed under the committee that paid it and has no page of its own; the payee lookup finds it by name across committees.
 _Avoid_: vendor (staff and card issuers are payees too), recipient (that is the committee a contribution goes to), contractor
 
 **Spender**:
