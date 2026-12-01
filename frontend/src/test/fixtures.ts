@@ -12,6 +12,7 @@ import type {
   OperatingExpenditure,
   OutsideSpending,
   Payee,
+  PayeeLookupResult,
   Problem,
   Race,
   RaceCandidate,
@@ -464,6 +465,43 @@ export const SEARCH_HARBOR: SearchResult[] = [
     name: "BLUE HARBOR STRATEGIES LLC",
     aliases: "BLUE HARBOR STRATEGIES L.L.C.",
     score: 0.74,
+  },
+];
+
+/**
+ * `/v1/payee-lookup?q=morrison`: MORRISON AVERY, a person with no page, as expected.yaml's
+ * `payee_lookup` has him: paid by two committees in 2024, most first, each with its own city.
+ */
+export const PAYEE_LOOKUP_MORRISON: PayeeLookupResult[] = [
+  {
+    payee_key: "MORRISON AVERY",
+    score: 1,
+    total: 3250,
+    group_count: 2,
+    groups: [
+      {
+        cycle: 2024,
+        committee_id: "C00800106",
+        committee_name: "CALLOWAY FOR CONGRESS",
+        candidate_id: "H4MD05106",
+        name: "MORRISON, AVERY",
+        city: "UPPER MARLBORO",
+        state: "MD",
+        amount: 2500,
+        payment_count: 1,
+      },
+      {
+        cycle: 2024,
+        committee_id: "C00800103",
+        committee_name: "OKAFOR FOR MARYLAND",
+        candidate_id: "S4MD00103",
+        name: "MORRISON, AVERY",
+        city: "ANNAPOLIS",
+        state: "MD",
+        amount: 750,
+        payment_count: 1,
+      },
+    ],
   },
 ];
 

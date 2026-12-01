@@ -20,6 +20,7 @@ import {
   META,
   OPERATING_EXPENDITURES,
   PAYEE_BLUE_HARBOR,
+  PAYEE_LOOKUP_MORRISON,
   problem,
   RACE_PAGES,
   RACES,
@@ -32,7 +33,8 @@ import {
  * committees' pages, their 2024 contributions, independent expenditures and operating
  * expenditures on one page each, MARLOWE's donor page and his contributions on one page (the id a
  * merge retired redirecting to his), BLUE HARBOR STRATEGIES's payee page, two dataset snapshots,
- * and hits for any query containing "calloway" or "harbor".
+ * hits for any query containing "calloway" or "harbor", and MORRISON AVERY's lookup for any
+ * containing "morrison".
  */
 export const fixtureApi = (): HttpHandler[] => [
   http.get("/v1/cycles", ({ response }) => response(200).json(CYCLES)),
@@ -130,6 +132,10 @@ export const fixtureApi = (): HttpHandler[] => [
     const lower = q.toLowerCase();
     if (lower.includes("calloway")) return response(200).json(SEARCH_CALLOWAY);
     return response(200).json(lower.includes("harbor") ? SEARCH_HARBOR : []);
+  }),
+  http.get("/v1/payee-lookup", ({ request, response }) => {
+    const q = new URL(request.url).searchParams.get("q") ?? "";
+    return response(200).json(q.toLowerCase().includes("morrison") ? PAYEE_LOOKUP_MORRISON : []);
   }),
 ];
 
