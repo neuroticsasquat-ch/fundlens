@@ -295,6 +295,9 @@ class OperatingExpenditures(TypedDict):
     # By payee key, every key with a page: its display columns, payee dollars, how many committees
     # paid it, and those committees by rank, [committee_id, candidate_id, amount].
     payees: dict[str, dict[str, Any]]
+    # By payee key, every key with no page (ADR-0013): one row per paying committee,
+    # [committee_id, candidate_id, name, city, state, amount, payment_count].
+    payee_lookup: dict[str, list[list[str | int | None]]]
 
 
 class GoldReported(TypedDict):

@@ -89,6 +89,7 @@ GoldTable = Literal[
     "payee",
     "payee_cycle",
     "payee_top_payer",
+    "payee_lookup",
 ]
 
 # `meta`'s one row is inserted from Python; `donor_redirect` is copied from `app`, which only

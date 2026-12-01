@@ -215,7 +215,7 @@ operating_expenditures:
   # The rows whose payee is a person: typed IND or CAN, and DELGADO, MARIA filed with no type.
   # ANNAPOLIS OFFICE PARK LLC (…043) is typed IND but ends in a strict legal suffix: no person
   # (NEU-2580).
-  persons: [4240400000000000009, 4240400000000000015, 4240400000000000016, 4240400000000000037, 4240400000000000038, 4240400000000000039]
+  persons: [4240400000000000009, 4240400000000000015, 4240400000000000016, 4240400000000000037, 4240400000000000038, 4240400000000000039, 4240400000000000052]
   # FEC's category code, padded to three digits, on every row that has one.
   fec_categories:
     4240400000000000001: "006"
@@ -332,7 +332,7 @@ operating_expenditures:
       - [BLUE HARBOR STRATEGIES, BLUE HARBOR STRATEGIES LLC, "7500.00", true]
       - [AMERICAN EXPRESS, AMERICAN EXPRESS, "1250.00", true]
       - [FIRST MARINER CARD SERVICES, FIRST MARINER CARD SERVICES, "1250.00", true]
-      - [CAPITOL COMPLIANCE GROUP, CAPITOL COMPLIANCE GROUP, "750.00", true]
+      - [MORRISON AVERY, "MORRISON, AVERY", "750.00", false]
       - [ACTBLUE, ACTBLUE, "123.45", true]
     C00800104:
       - [BLUE HARBOR STRATEGIES, BLUE HARBOR STRATEGIES LLC, "3000.00", true]
@@ -377,7 +377,6 @@ operating_expenditures:
     BAYSIDE CATERING: {name: BAYSIDE CATERING, city: WALDORF, state: MD, total: "275.00", committees: 1, payers: [[C00800107, H4MD05107, "275.00"]]}
     BGE: {name: BGE, city: BALTIMORE, state: MD, total: "210.00", committees: 1, payers: [[C00800203, null, "210.00"]]}
     BLUE HARBOR STRATEGIES: {name: BLUE HARBOR STRATEGIES LLC, city: BALTIMORE, state: MD, total: "10500.00", committees: 2, payers: [[C00800103, S4MD00103, "7500.00"], [C00800104, S4MD00104, "3000.00"]]}
-    CAPITOL COMPLIANCE GROUP: {name: CAPITOL COMPLIANCE GROUP, city: ARLINGTON, state: VA, total: "750.00", committees: 1, payers: [[C00800103, S4MD00103, "750.00"]]}
     CHESAPEAKE MAJORITY PAC: {name: CHESAPEAKE MAJORITY PAC, city: ANNAPOLIS, state: MD, total: "5390.00", committees: 1, payers: [[C00800205, null, "5390.00"]]}
     CHESAPEAKE PRINT WORKS: {name: CHESAPEAKE PRINT WORKS INC, city: BALTIMORE, state: MD, total: "3500.00", committees: 1, payers: [[C00800106, H4MD05106, "3500.00"]]}
     CHESAPEAKE PRINTWORKS: {name: CHESAPEAKE PRINTWORKS, city: BALTIMORE, state: MD, total: "2200.00", committees: 1, payers: [[C00800107, H4MD05107, "2200.00"]]}
@@ -388,6 +387,16 @@ operating_expenditures:
     SKYLINE AIR: {name: SKYLINE AIR, city: ARLINGTON, state: VA, total: "1250.00", committees: 1, payers: [[C00703975, P00009423, "1250.00"]]}
     STERLING PAGE LLP: {name: "STERLING & PAGE LLP", city: WASHINGTON, state: DC, total: "4500.00", committees: 1, payers: [[C00800101, P40000101, "4500.00"]]}
     TIDEMARK MEDIA GROUP: {name: TIDEMARK MEDIA GROUP, city: WASHINGTON, state: DC, total: "80000.00", committees: 4, payers: [[C00703975, P80000722, "50000.00"], [C00800101, P40000101, "15000.00"], [C00800201, null, "10000.00"], [C00800205, null, "5000.00"]]}
+  # Gold's payee_lookup (§5.4, §5.5, ADR-0013): every key with no page, each with one row per
+  # paying committee, all 2024's: [committee_id, candidate_id, name, city, state, amount,
+  # payment_count]. The people and PETTY CASH, and no key with a page. MORRISON AVERY is paid by
+  # two committees, so it has two rows, each with the city that committee wrote.
+  payee_lookup:
+    BENNETT LOGAN: [[C00800101, P40000101, "BENNETT, LOGAN", WILMINGTON, DE, "600.00", 1]]
+    CALLOWAY RUTH: [[C00800106, H4MD05106, "CALLOWAY, RUTH", UPPER MARLBORO, MD, "312.40", 1]]
+    DELGADO MARIA: [[C00800106, H4MD05106, "DELGADO, MARIA", BOWIE, MD, "400.00", 1]]
+    MORRISON AVERY: [[C00800103, S4MD00103, "MORRISON, AVERY", ANNAPOLIS, MD, "750.00", 1], [C00800106, H4MD05106, "MORRISON, AVERY", UPPER MARLBORO, MD, "2500.00", 1]]
+    PETTY CASH: [[C00800101, P40000101, PETTY CASH, WILMINGTON, DE, "200.00", 1]]
 
 contributions:
   # Twelve earmark triples (two planted, ten ordinary): each drops its memo line and its 24T. And
