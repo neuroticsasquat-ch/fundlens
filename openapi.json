@@ -2061,6 +2061,125 @@
         "title": "PayeeCycle",
         "type": "object"
       },
+      "PayeeLookupGroup": {
+        "description": "`gold.payee_lookup`: what one committee paid a payee key in one cycle.",
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "number"
+          },
+          "candidate_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate Id"
+          },
+          "city": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "City"
+          },
+          "committee_id": {
+            "title": "Committee Id",
+            "type": "string"
+          },
+          "committee_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Committee Name"
+          },
+          "cycle": {
+            "title": "Cycle",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "payment_count": {
+            "title": "Payment Count",
+            "type": "integer"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State"
+          }
+        },
+        "required": [
+          "cycle",
+          "committee_id",
+          "committee_name",
+          "candidate_id",
+          "name",
+          "city",
+          "state",
+          "amount",
+          "payment_count"
+        ],
+        "title": "PayeeLookupGroup",
+        "type": "object"
+      },
+      "PayeeLookupResult": {
+        "description": "A payee key with no page, found by name (ADR-0013): a person paid by committees, or a name\nthat names nobody, such as PETTY CASH.\n\nA key is a name, not a person. One key can be two people of the same name, and one person\nwhose name was spelled two ways is two keys. The reader judges whether two groups are one\nperson, as on FEC's own search of committee spending.",
+        "properties": {
+          "group_count": {
+            "title": "Group Count",
+            "type": "integer"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/PayeeLookupGroup"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "payee_key": {
+            "title": "Payee Key",
+            "type": "string"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          },
+          "total": {
+            "title": "Total",
+            "type": "number"
+          }
+        },
+        "required": [
+          "payee_key",
+          "score",
+          "total",
+          "group_count",
+          "groups"
+        ],
+        "title": "PayeeLookupResult",
+        "type": "object"
+      },
       "PayeeTopPayer": {
         "description": "`gold.payee_top_payer`: one of the 100 committees that paid a payee most in a cycle.",
         "properties": {
@@ -4693,6 +4812,71 @@
           }
         },
         "summary": "Get Meta"
+      }
+    },
+    "/v1/payee-lookup": {
+      "get": {
+        "operationId": "payee_lookup_v1_payee_lookup_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 2,
+              "title": "Q",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PayeeLookupResult"
+                  },
+                  "title": "Response Payee Lookup V1 Payee Lookup Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Payee Lookup"
       }
     },
     "/v1/payees/{payee_id}": {
