@@ -117,6 +117,21 @@ opposite ways, and an electioneering communication points neither. A race's top 
 lists each spender's spending of one kind on one candidate, on one side. A spender that is not a
 committee still has a page.
 
+## Payees
+
+A committee reports whom it paid by name alone: FEC gives a payee no id. fundlens groups payments
+by the payee's name, cleaned up the way an employer's is (legal forms such as LLC dropped, known
+variant spellings joined), and does not resolve payees the way it resolves donors. A firm gets a
+page that lists the committees that paid it. A person gets no page: one name can belong to several
+people, and a page would present them as one. Neither does a name that names nobody, such as PETTY
+CASH.
+
+People are found through search instead, not on a page of their own. Searching a name lists, under
+"Paid by committees", the names with no page that match it, and under each the committees that
+paid it in each cycle, with the amount, the number of payments, and the city and state the
+committee reported. One name there can be two people, and one person written two ways is two
+names: the reader judges which rows are one person. That list is not indexed by search engines.
+
 ## Known limitations
 
 - **Resolution errs in both directions.** Several people sharing a common name in one area can be

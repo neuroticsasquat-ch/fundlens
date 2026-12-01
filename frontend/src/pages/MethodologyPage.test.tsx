@@ -12,6 +12,7 @@ const SECTIONS = [
   "The seat calendar",
   "How donors are resolved",
   "How well it scores",
+  "Payees",
   "Known limitations",
   "Using the data",
 ];

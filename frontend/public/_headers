@@ -1,0 +1,4 @@
+# Cloudflare Workers static-asset headers (ADR-0013). /search lists people by name, so it is not
+# indexed. Not a Disallow in robots.txt: a crawler that cannot fetch the page never sees this.
+/search*
+  X-Robots-Tag: noindex
