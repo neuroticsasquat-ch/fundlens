@@ -796,6 +796,45 @@ class Payee(BaseModel):
     top_payers: list[PayeeTopPayer]
 
 
+class PayeeLookupGroup(BaseModel):
+    """`gold.payee_lookup`: what one committee paid a payee key in one cycle."""
+
+    cycle: int
+    committee_id: str
+    committee_name: str | None
+    # As on a payee page's payers: the candidate the committee's payments to the key are credited
+    # to, None for a committee raising for no candidate.
+    candidate_id: str | None
+    # Each the group's value with the most payee dollars: the name as the committee wrote it, and
+    # the city and state, never a ZIP or a street.
+    name: str
+    city: str | None
+    state: str | None
+    amount: float
+    payment_count: int
+
+
+class PayeeLookupResult(BaseModel):
+    """A payee key with no page, found by name (ADR-0013): a person paid by committees, or a name
+    that names nobody, such as PETTY CASH.
+
+    A key is a name, not a person. One key can be two people of the same name, and one person
+    whose name was spelled two ways is two keys. The reader judges whether two groups are one
+    person, as on FEC's own search of committee spending.
+    """
+
+    # The normalized name the payments are grouped by.
+    payee_key: str
+    # pg_trgm word similarity of the query to the key, 0 to 1.
+    score: float
+    # Every group's amount, over every cycle.
+    total: float
+    # Every group, before `groups` is capped.
+    group_count: int
+    # One per committee and cycle, newest cycle first, then most first; at most 100 of them.
+    groups: list[PayeeLookupGroup]
+
+
 class ContributionPage(BaseModel):
     """A page of contributions, newest first; `next_cursor` fetches the next, None on the last."""
 

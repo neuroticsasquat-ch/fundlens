@@ -22,7 +22,7 @@ from fundlens.api.app import create_app
 from fundlens.api.cache import CACHE_CONTROL
 from fundlens.api.deps import get_page_size
 from fundlens.api.problems import NO_GOLD
-from fundlens.api.routers import search
+from fundlens.api.routers import payee_lookup, search
 from fundlens.fec.files import files_for
 from fundlens.publish import gold as gold_publish
 from fundlens.settings import get_settings
@@ -1071,6 +1071,79 @@ def test_search_needs_a_query(client: TestClient) -> None:
     assert client.get("/v1/search", params={"q": "calloway", "kind": "pac"}).status_code == 422
 
 
+LOOKUP = SPENDING["payee_lookup"]
+
+
+def lookup_groups(payee_key: str) -> list[list[Any]]:
+    """`expected.yaml`'s groups for a key with no page, as the route orders them: newest cycle
+    first (all the fixture's are 2024's), then most first."""
+    groups = [
+        [CYCLE, committee, candidate, name, city, state, dollars(cast(str, amount)), count]
+        for committee, candidate, name, city, state, amount, count in LOOKUP[payee_key]
+    ]
+    return sorted(groups, key=lambda group: (-group[0], -group[6], group[1]))
+
+
+def test_payee_lookup_finds_a_person_by_name_in_either_order(client: TestClient) -> None:
+    # MORRISON AVERY, a person paid by two committees (ADR-0013), found with the words swapped:
+    # one key, one group per committee, the bigger first, each under its committee's name.
+    response = client.get("/v1/payee-lookup", params={"q": "avery morrison"})
+    results = ok(response)
+
+    assert response.headers["x-robots-tag"] == "noindex"
+    assert response.headers["cache-control"] == CACHE_CONTROL
+    first = results[0]
+    assert (first["payee_key"], first["total"], first["group_count"]) == (
+        "MORRISON AVERY",
+        3250.0,
+        2,
+    )
+    assert [
+        [g[field] for field in ("cycle", "committee_id", "candidate_id", "name", "city", "state")]
+        + [g["amount"], g["payment_count"]]
+        for g in first["groups"]
+    ] == lookup_groups("MORRISON AVERY")
+    assert [g["committee_name"] for g in first["groups"]] == [
+        ok(client.get(f"/v1/committees/{g['committee_id']}"))["name"] for g in first["groups"]
+    ]
+
+
+def test_payee_lookup_returns_no_key_with_a_page(client: TestClient, gold_db: str) -> None:
+    # `harbor` finds payees with a page in `/v1/search`, and the lookup lists none of them; the
+    # lookup does answer, with the key with no page that `petty cash` names.
+    with psycopg.connect(gold_db) as conn:
+        paged = {key for (key,) in conn.execute("SELECT payee_key FROM gold.payee")}
+    searched = ok(client.get("/v1/search", params={"q": "harbor", "kind": "payee"}))
+    found = {
+        q: [r["payee_key"] for r in ok(client.get("/v1/payee-lookup", params={"q": q}))]
+        for q in ("harbor", "blue harbor strategies", "petty cash")
+    }
+
+    assert searched
+    assert found["petty cash"] == ["PETTY CASH"]
+    assert not {key for keys in found.values() for key in keys} & paged
+
+
+def test_payee_lookup_caps_each_keys_groups(gold_db: str) -> None:
+    # Capped at one, MORRISON AVERY keeps its biggest group and still counts both.
+    with psycopg.connect(gold_db) as conn:
+        [result] = [
+            r
+            for r in payee_lookup.look_up(conn, "avery morrison", groups=1)
+            if r.payee_key == "MORRISON AVERY"
+        ]
+
+    assert result.group_count == 2
+    assert [(g.committee_id, g.amount) for g in result.groups] == [("C00800106", 2500.0)]
+    assert payee_lookup.GROUP_CAP == 100
+
+
+def test_payee_lookup_needs_a_query(client: TestClient) -> None:
+    assert client.get("/v1/payee-lookup").status_code == 422
+    assert client.get("/v1/payee-lookup", params={"q": "m"}).status_code == 422
+    assert client.get("/v1/payee-lookup", params={"q": "m" * 101}).status_code == 422
+
+
 def test_meta_names_the_build_and_its_source_dates(client: TestClient) -> None:
     meta = ok(client.get("/v1/meta"))
 
@@ -1097,6 +1170,7 @@ def test_routes_are_cached_under_the_build(client: TestClient) -> None:
         f"/v1/payees/{payee_id('BLUE HARBOR STRATEGIES')}",
         f"/v1/reconciliation?cycle={CYCLE}",
         "/v1/search?q=calloway",
+        "/v1/payee-lookup?q=morrison",
     ],
 )
 def test_every_route_is_a_503_before_any_gold_exists(

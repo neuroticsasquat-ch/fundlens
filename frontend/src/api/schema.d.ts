@@ -252,6 +252,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payee-lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Payee Lookup */
+        get: operations["payee_lookup_v1_payee_lookup_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payees/{payee_id}": {
         parameters: {
             query?: never;
@@ -956,6 +973,51 @@ export interface components {
             total: number;
         };
         /**
+         * PayeeLookupGroup
+         * @description `gold.payee_lookup`: what one committee paid a payee key in one cycle.
+         */
+        PayeeLookupGroup: {
+            /** Amount */
+            amount: number;
+            /** Candidate Id */
+            candidate_id: string | null;
+            /** City */
+            city: string | null;
+            /** Committee Id */
+            committee_id: string;
+            /** Committee Name */
+            committee_name: string | null;
+            /** Cycle */
+            cycle: number;
+            /** Name */
+            name: string;
+            /** Payment Count */
+            payment_count: number;
+            /** State */
+            state: string | null;
+        };
+        /**
+         * PayeeLookupResult
+         * @description A payee key with no page, found by name (ADR-0013): a person paid by committees, or a name
+         *     that names nobody, such as PETTY CASH.
+         *
+         *     A key is a name, not a person. One key can be two people of the same name, and one person
+         *     whose name was spelled two ways is two keys. The reader judges whether two groups are one
+         *     person, as on FEC's own search of committee spending.
+         */
+        PayeeLookupResult: {
+            /** Group Count */
+            group_count: number;
+            /** Groups */
+            groups: components["schemas"]["PayeeLookupGroup"][];
+            /** Payee Key */
+            payee_key: string;
+            /** Score */
+            score: number;
+            /** Total */
+            total: number;
+        };
+        /**
          * PayeeTopPayer
          * @description `gold.payee_top_payer`: one of the 100 committees that paid a payee most in a cycle.
          */
@@ -1451,6 +1513,8 @@ export type OutsideSpending = components['schemas']['OutsideSpending'];
 export type OutsideSpendingKind = components['schemas']['OutsideSpendingKind'];
 export type Payee = components['schemas']['Payee'];
 export type PayeeCycle = components['schemas']['PayeeCycle'];
+export type PayeeLookupGroup = components['schemas']['PayeeLookupGroup'];
+export type PayeeLookupResult = components['schemas']['PayeeLookupResult'];
 export type PayeeTopPayer = components['schemas']['PayeeTopPayer'];
 export type Problem = components['schemas']['Problem'];
 export type Race = components['schemas']['Race'];
@@ -2201,6 +2265,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Meta"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    payee_lookup_v1_payee_lookup_get: {
+        parameters: {
+            query: {
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayeeLookupResult"][];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
                 };
             };
             /** @description Service Unavailable */
