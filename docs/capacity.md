@@ -393,6 +393,18 @@ retention included.
 | 2026-11-29 | `20261129T030021Z` | `c2440f1` | 16 | 6,508 | — | — | 14m40.762s | The every-FEC-dollar backfill's snapshot with every table required (NEU-2180), the first with all seven of its tables for all 24 cycles. The Sunday weekly had already taken 2026-11-29's at 04:46 UTC, before 2004, 2006 and 2008 were rebuilt, and it listed 21 cycles per table; by Tom's call its 6,487 objects under `v1/2026-11-29/` were deleted and the snapshot retaken by hand. Objects are counted after it, in `v1/2026-11-29/` and again in `v1/latest/`. The two passes' seconds were not kept: their log lines are JSON, which the saved output filtered out. |
 | 2026-12-02 | `20261202T193339Z` | `9692f44` | 16 | 6,504 + 6,508 | 328 | 411 | — | Taken in three tries (NEU-2063). The hand run's, on `6c884d0`, copied 6,504 objects in 349 s and was killed while hashing the crosswalk, before its manifest, by the redeploy of PR #287's merge at 20:38:04 UTC. A resume (`run --build-id 20261202T193339Z --scheduled --dataset`) cleared it, took it again in 328 s, then failed in the latest pass at 21:25:37 UTC: one server-side copy, `v1/latest/contribution/cycle=2016/bucket-1b-part-0000.parquet`, hit botocore's 60 s read timeout. A second resume found the snapshot taken and copied `latest/` in 411 s, `real` 7m14.384s. No wall time: three processes. |
 
+## Database move
+
+One row per full dump of the `fundlens` database from `fundlens-postgres` and restore into `fundlens-db`
+([database-move.md](runbooks/database-move.md), deploy-hardening spec §4.2): the rehearsal (step 2, NEU-2710) and
+the switch (step 5, NEU-2711). The dump is `pg_dump -Fc` of every schema, gold included, written to the VM's disk;
+the restore is one `pg_restore --exit-on-error` reading that file on stdin, a single stream with no `-j`. Dump s
+and Restore s are `time`'s `real`. Sizes are decimal GB: the database's is `pg_database_size`, before the dump and
+after the restore. Nothing may run during the switch for about the dump and restore together.
+
+| Date | SHA | Database GB | Dump GB | Dump s | Restore s | Restored GB | Notes |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+
 ## Triggers
 
 The handover's triggers for moving the pipeline to an ephemeral runner (spec §10.6, §13): a weekly run over 6–8 h,
