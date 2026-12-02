@@ -503,12 +503,12 @@ Filled in by step 8. IDs and names only: **no token value or secret goes in this
 | CORS policy | As §5.2: any origin, `GET` and `HEAD`, `Range` allowed, `Content-Length`, `Content-Range`, `Accept-Ranges`, `ETag` exposed, max age 86400 |
 | CORS without `Origin` | R2 sends `access-control-allow-origin: *` and the exposed headers on requests with no `Origin` too. Preflight `OPTIONS` returns `204` |
 | `cf-cache-status` (manifest, Parquet) | `DYNAMIC` for both: nothing cached at the edge. No cache rule added |
-| `manifest.json` type | Served with no `Content-Type`: the publisher puts the manifest untyped (the docs are typed). DuckDB and `fetch().json()` read it regardless |
+| `manifest.json` type | `application/json` since PR #183 (`0a26a24`), checked 2026-12-02 on `v1/latest/`. Until then the publisher put the manifest untyped |
 | Rate-limit rule's count | **100** per 10 s, unchanged: the one-liner passed twice in a row with no 429 |
 | One-liner (DuckDB version, rows, dollars, time) | DuckDB v2.0.0 (d54cbbe3df): 50,104,322 contributions, $9,973,281,141.00, in 1:48.98 then 1:27.42 |
 | `/v1/cycles` 2024 | `contribution_count` 50,104,322, `total_amount` 9,973,281,141.0: equal to the one-liner |
 | `/dataset` | `latest` 2026-11-18, one snapshot (2026-11-18, `20261117T030329Z`, 11 tables); a file downloaded from the page |
-| First Sunday with the snapshot | Pending (2026-11-22), step 9 |
+| First Sunday with the snapshot | The 2026-12-02 hand run, `run --scheduled --dataset`, build `20261202T193339Z`, stands in by Tom's call: the Sundays of 2026-11-22 and 2026-11-29 stopped in `transform` (NEU-2454, NEU-2572). No Sunday has yet finished one unattended |
 
 ## Log
 
@@ -545,3 +545,19 @@ Steps 1–7 walked from the laptop and `music-box-dancer`, release `6bd0db0` (PR
 - **Step 7.** `/v1/cycles` 2024 and the one-liner agree exactly; `/dataset` lists the snapshot.
 
 **Pending:** step 9, the first Sunday.
+
+### 2026-12-02 — Step 9 closed by a hand run (NEU-2067)
+
+- **Neither Sunday counted.** 2026-11-22 (execution 4544) and 2026-11-29 (execution 4864) each stopped in
+  `transform` on that week's FEC files, before the snapshot (weekly.md Log, NEU-2454, NEU-2572). Both builds were
+  finished by hand.
+- **The 2026-12-02 hand run stands in, by Tom's call**, as it does for NEU-2063: `run --scheduled --dataset` on
+  `6c884d0`, build `20261202T193339Z`, published 20:29:24 UTC. Its snapshot took three tries: a merge's redeploy
+  killed the first, a 60 s read timeout failed the second in the latest pass, and the third copied `latest/`
+  (`capacity.md`, *Dataset snapshot*; weekly.md Log).
+- **Step 9's checks, from the laptop:** `/v1/meta` names `20261202T193339Z`; `v1/2026-12-02/manifest.json` reads
+  `2026-12-02 20261202T193339Z 1980 2026 24`, 18 tables, every one with rows; `v1/latest/manifest.json` is
+  byte-for-byte the same; it is served as `application/json` (PR #183); `/v1/dataset` has `latest` 2026-12-02 and
+  four snapshots (2026-12-02, 2026-11-29, 2026-11-22, 2026-11-18).
+- **Not shown:** a Sunday finishing the snapshot unattended. A failed one is weekly.md's
+  [A run missed](weekly.md#a-run-missed); the read timeout coming back is a ticket.
