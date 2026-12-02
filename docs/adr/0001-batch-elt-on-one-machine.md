@@ -9,4 +9,4 @@ The ~2025 attempt ran a claim-ticket microservice pipeline on Azure (Functions, 
 ## Consequences
 
 - The CPU ceiling (2015 quad-core) is the real limit, not disk. Full-rebuild wall time is measured in v1 and is the trigger for moving the job to an ephemeral cloud runner (ADR-0002).
-- Dagster/Prefect are not required; a single CLI with per-step completion markers is the orchestrator.
+- Dagster/Prefect are not required; a single CLI with per-step completion markers is the orchestrator. Amended 2026-12-02 by [ADR-0014](0014-prefect-schedules-the-weekly-run-from-a-gated-worker.md): the shared Prefect server starts that CLI on its schedule, and the CLI is still the orchestrator.

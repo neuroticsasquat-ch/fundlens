@@ -326,3 +326,21 @@ _Avoid_: optional table, absent table (the state is temporary, and ends with the
 
 **Snapshot**:
 One dated release of the public dataset: the resolved silver tables, crosswalk and overrides as published to data.fundlens.org. `latest` always points at the newest snapshot.
+
+### Operations
+
+**Scheduled run**:
+The weekly run of the pipeline that the schedule starts, with nobody at the keyboard. It is the only run that reports to the weekly monitor.
+_Avoid_: cron run, Sunday job, automatic run
+
+**Hand run**:
+Any run of the pipeline, or of one of its steps, that a person starts: a backfill, a resume of a failed scheduled run, a measurement.
+_Avoid_: manual run, ad hoc run
+
+**Worker**:
+The container the pipeline runs in: every scheduled run and every hand run. The program that serves the web app from Cloudflare is never "the worker"; it is always written "the Cloudflare Worker".
+_Avoid_: pipeline container, runner, job container
+
+**Deploy gate**:
+The check that refuses a deploy of the worker while anything is running in it, so a deploy cannot end a scheduled run or a hand run.
+_Avoid_: deploy lock, deploy guard, merge freeze
