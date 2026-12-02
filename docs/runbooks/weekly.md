@@ -39,7 +39,7 @@ current one are built once, by [backfill.md](backfill.md), and rebuilt only by
 | Why 7 d + 12 h for both | A Sunday's push lands when the run ends, and that varies. A 7 d interval would alert on any Sunday that ended later than the one before. The 12 h grace means a Sunday that never finished alerts at about 15:00 UTC the same day |
 | A run's output | In Coolify's own database, `coolify-db`, table `scheduled_task_executions`, column `message`. Not in `docker logs`: a scheduled task is a `docker exec`, not the container's main process ([Reading a run's output](#reading-a-runs-output)) |
 | How long a run takes | About 45 min plus the incremental resolution: 2026's extract, seats and transform (7 + 5 + 981 s) and the load and publish of every cycle (1,402 + 157 s), `capacity.md`. Step 2 measures the incremental resolution for the first time. Then about 16 minutes for the dataset snapshot, `--dataset` (16m26s by hand on 2026-11-18, `capacity.md` → *Dataset snapshot*) |
-| What a merge does | Every merge to `main` makes Coolify recreate the whole fundlens stack, `fundlens-postgres` included. It kills a running `docker exec` in `pipeline`, the scheduled task's included, and a running dump of the database (NEU-2405, Log). Don't merge between 02:00 and 02:30 UTC on any day (the nightly dump), or on Sunday between 03:00 UTC and the run's end. `/doit` merges as soon as CI passes, so check the clock before starting one near 02:00 UTC. Dependabot's auto-merge runs daily at 11:00 UTC and on Saturdays from 13:00 to 23:30 UTC (`.github/workflows/dependencies.yml`), so it never overlaps |
+| What a merge does | Every merge to `main` makes Coolify recreate the whole fundlens stack, `fundlens-postgres` included. It kills a running `docker exec` in `pipeline`, the scheduled task's included, and a running dump of the database (NEU-2405, Log). Don't merge between 02:00 and 02:30 UTC on any day (the nightly dump), on Sunday between 03:00 UTC and the run's end, or while a hand run or resume is going (2026-12-02, Log). `/doit` merges as soon as CI passes, so check the clock before starting one near 02:00 UTC. Dependabot's auto-merge runs daily at 11:00 UTC and on Saturdays from 13:00 to 23:30 UTC (`.github/workflows/dependencies.yml`), so it never overlaps |
 | The nightly backup | `backup-postgres.sh` runs at 03:00 on the VM's clock, 02:00 UTC, and dumps the fundlens database without its `gold*` schemas (`--exclude-schema='gold*'`, spec §10.4: only `app` needs keeping; gold is rebuilt from silver), about 0.7 GB. A failed dump is retried once, 10 minutes later, before the night is marked failed (ops `backups/postgres.md`, NEU-2405). It takes no lock on a gold table, so it cannot hold up `publish`'s swap, which gives up after about 40 s of waiting for its locks (`SWAP_ATTEMPTS`, `LOCK_TIMEOUT`, `SWAP_RETRY_SECONDS`, `src/fundlens/publish/gold.py`). A script installed before NEU-2405 still dumps `gold*` and holds those locks until it ends. Step 1.3 checks which script is installed, and that it ran |
 
 ## 0. Session setup
@@ -709,3 +709,34 @@ Written from `main` at `be3084f` (NEU-2062 merged). Found while writing, against
 - **Resumed by hand** with `run --build-id 20261122T030019Z --scheduled --dataset` once `pipeline` ran `fc14e04`:
   `real 71m19s`, published 04:49:49 UTC, snapshot `v1/2026-11-22/` (6,345 objects in 449 s). The snapshot's
   `Connection pool is full` warnings are its 16 copies at a time on a 16-connection pool, and harmless.
+
+### 2026-11-29 — A Sunday stopped at transform (NEU-2572)
+
+- **Build `20261129T030021Z` stopped at `transform`** after 18m01s (execution 4864):
+  `silver_leadership_pac_committee.sql: ('C00908145', 'NEZARUS, NEZARUS')`, nothing uploaded. FEC's 2026 leadership
+  file listed a committee that neither that week's `cm` nor the week before's held. In the open cycle FEC refreshes
+  the two files apart, so this recurs.
+- **Fixed by NEU-2572 (`8206ec2`, merged 03:33 UTC):** `14_leadership_pac.sql` keeps only the rows whose committee is
+  a committee of the cycle and logs the ones it drops; the check stays as the model's guard.
+- **The build went on by hand** the same morning: its snapshot `v1/2026-11-29/` was taken at 04:46 UTC, then retaken
+  by the every-FEC-dollar backfill, whose load and publish of every cycle took it live (`capacity.md`, *Per cycle*
+  and *Dataset snapshot*, NEU-2180).
+
+### 2026-12-02 — Neither Sunday counted; a hand run stands in (NEU-2063)
+
+- **Step 8 found both Sundays `failed`:** execution 4544 (2026-11-22) and 4864 (2026-11-29), each stopped in
+  `transform` on that week's FEC files (the two entries above). The task itself started on time both Sundays, at
+  03:00:14 and 03:00:15 UTC, with nobody there.
+- **A hand run on that week's files passed:** `run --scheduled --dataset` on `6c884d0`, build `20261202T193339Z`:
+  0 new contributor keys of 2,912,654, 0 keys re-pointed, no `warning:`, published 20:29:24 UTC, and `/v1/meta` on
+  it. Step times are in `capacity.md`, *Per cycle*.
+- **By Tom's call it stands in for step 8's two unattended Sundays,** and NEU-2063's Definition of done says so. The
+  task keeps running every Sunday; a failure is [A run missed](#a-run-missed).
+- **A merge killed its snapshot.** PR #287 merged at 20:38:04 UTC, during the snapshot, and the redeploy killed the
+  run before the snapshot's manifest and before its `fundlens/weekly` push. Facts now name hand runs and resumes in
+  the merge rule. The first resume, `run --build-id 20261202T193339Z --scheduled --dataset`, took the snapshot again
+  and failed in the latest pass: one server-side copy hit botocore's 60 s read timeout, so `fundlens/weekly` went
+  down. The second copied `latest/` and finished (`capacity.md`, *Dataset snapshot*). If the read timeout comes
+  back, it is a ticket: the bulk copies need a longer one.
+- **Free disk is 136 GB** after the run, so step 1.2's 130 GB stands. The 115 GB found on 2026-11-17 was before
+  NEU-2405 compacted the working file.
