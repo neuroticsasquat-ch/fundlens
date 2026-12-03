@@ -1067,3 +1067,22 @@ Step 6.1's first run, at 22:12 UTC before the merge, was in a shell without step
 and `$D`.
 
 **Pending:** step 6, after that PR is merged.
+
+### 2026-12-03 — Steps 6.1 to 6.3 run: the old service is gone (NEU-2713)
+
+Run from 22:14 UTC on Thursday 2026-12-03. PR #294 merged at 22:18:28 UTC, as `5d2c3e6`. Each step's output is in
+a reply to NEU-2713's checklist comment.
+
+- **6.1, before the merge:** at 22:14:40 UTC nothing was running in `pipeline`, and `api`, `pipeline` and
+  `fundlens-postgres` were up on deploy `20261203T024210`. Both services named `oyz6158qcyhfzgb2masioluy`, and the
+  old database had 0 clients. The old container's one mount was `lvch8zyndujjzkz16ksys8im_postgres` at
+  `/var/lib/postgresql`: **the volume's name is the one this runbook assumed.** `fundlens-db`'s container
+  `6e4392a5f936` had started at `2026-12-02T23:20:14.085142653Z`. The installed backup script names its UUID twice.
+- **6.2, after the deploy** (`20261203T221839`): **Coolify removed the old container by itself** when the service
+  left the compose file, so spec §3.6's row holds for this resource and nothing was stopped by hand. `docker ps -a`
+  listed `api` and `pipeline` only. `fundlens health` gave `postgres: ok`, `r2: ok`, `exit=0`, on
+  `service.version=5d2c3e6`. **`fundlens-db` kept its id and start time** across a merge that deployed the API. The
+  old volume was still listed.
+- **6.3:** the `POSTGRES_PASSWORD` entry was deleted from the resource in Coolify, with no redeploy.
+
+**Pending:** step 6.4, across the merge of this entry's PR; then step 6.5.
