@@ -10,8 +10,14 @@ which no merge redeploys (deploy-hardening spec §4.2, ADR-0014). This runbook h
    both, then empty `fundlens-db` again.
 3. **Add the `DATABASE_URL` entry** to the API's resource, with today's value. Nothing reads it yet.
 
-Steps 4 and 5, the compose file reading the entry and the switch, are NEU-2711's. Step 6, removing
-`fundlens-postgres`, is NEU-2713's. Each ticket appends its steps here.
+Steps 4 and 5 are NEU-2711's:
+
+4. **The compose file reads the entry.** Its deploy changes nothing that runs: both services still reach
+   `fundlens-postgres`.
+5. **Switch:** dump the whole database again, restore it into `fundlens-db`, compare the two, point the entry at
+   `fundlens-db` and redeploy.
+
+Step 6, removing `fundlens-postgres`, is NEU-2713's. Each ticket appends its steps here.
 
 Run each step once, top to bottom, on `music-box-dancer`. Append to the [Log](#log) at the bottom; never rewrite it.
 
@@ -25,7 +31,7 @@ backup (ops, NEU-2712).
 ## Before you start
 
 - This runbook is merged.
-- You can sign in to Coolify as the admin, `ssh hetzner-01` works, and the laptop has `gh`.
+- You can sign in to Coolify as the admin, `ssh hetzner-01` works, and the laptop has `gh` and `jq`.
 - **Nothing runs in `pipeline` during step 2, and nothing merges to `main`.** These are the hard rules. A merge
   recreates `fundlens-postgres` and ends the dump (NEU-2405). A `publish` would wait on the dump's locks on gold and
   give up. Step 2.1 checks `pipeline` and turns Dependabot's auto-merge off; step 2.6 turns it back on.
@@ -46,7 +52,8 @@ backup (ops, NEU-2712).
 | The new database | Coolify PostgreSQL resource `fundlens-db`, same project and environment, UUID `oyz6158qcyhfzgb2masioluy` (Log, 2026-12-02). Its container's name is the UUID, on the `coolify` network. Its data is on the named volume `postgres-data-oyz6158qcyhfzgb2masioluy` at `/var/lib/postgresql` |
 | Its password | Coolify's generated one, letters and digits only. Vault item `fundlens-db`, in the business vault beside `fundlens Postgres` |
 | Its URL, from step 5 | `postgresql://fundlens:<fundlens-db password>@<fundlens-db UUID>:5432/fundlens` |
-| Today's `DATABASE_URL` | `postgresql://fundlens:<POSTGRES_PASSWORD>@fundlens-postgres:5432/fundlens`, built in `docker-compose.prod.yml` for `api` and `pipeline` |
+| Today's `DATABASE_URL` | `postgresql://fundlens:<POSTGRES_PASSWORD>@fundlens-postgres:5432/fundlens`. Until step 4 it is built in `docker-compose.prod.yml`. From step 4, `api` and `pipeline` read the Coolify entry of step 3, which holds the same value until step 5 changes it |
+| The switch's dump | Kept on the VM until the project's last ticket closes: the only way back once step 6 deletes the old volume. Step 5.8 writes its path here and in the Log |
 
 **The tuning.** The same as `fundlens-postgres`'s (v1 spec §10.1). From this resource on, it lives in the Coolify
 UI, not in git, and this table is where it is written down. Step 1.2 corrects the *Where* column if Coolify puts a
@@ -433,6 +440,292 @@ done | diff - database-url-before.txt && echo "unchanged"
 still `unchanged`, since the compose file's literal is what reaches the containers until step 4. Write both results
 in the Log, with the masked line.
 
+## 4. The compose file reads the entry
+
+NEU-2711's PR changes `api` and `pipeline` to `DATABASE_URL: "${DATABASE_URL}"`, the entry of step 3. Merging it
+deploys it. The entry still holds today's value, so the deploy changes nothing that runs.
+
+### 4.1 Unchanged, after the deploy
+
+When the PR's deployment has finished, in the tmux session of step 0 (paste the helpers again if it is gone):
+
+```bash
+# VM, in tmux
+docker ps --filter name=lvch8zyndujjzkz16ksys8im --format '{{.Names}}\t{{.Status}}'
+for s in api pipeline; do
+  printf '%s: ' "$s"; docker exec "$(fl "$s")" printenv DATABASE_URL | sed -E 's#(://[^:]+:)[^@]+@#\1***@#'
+  printf '%s sha256: ' "$s"; docker exec "$(fl "$s")" printenv DATABASE_URL | sha256sum | cut -c1-16
+done | diff - database-url-before.txt && echo "unchanged"
+docker exec "$(fl api)" fundlens health; echo "exit=$?"
+```
+
+**Expected:** `api`, `pipeline` and `fundlens-postgres` are all `Up`, and those with a healthcheck show `(healthy)`.
+Then `unchanged`: both services still name `fundlens-postgres`, with the same hash as step 3.1's. Then `exit=0`.
+Write the result in the Log.
+
+If `diff` prints lines with an empty URL instead, Coolify seeded the entry empty: the entry of step 3.2 is missing
+from this resource. Add it now as step 3.2 says and redeploy; until then `api` cannot reach a database. If it prints
+another host, someone changed the entry: set it back to today's value and redeploy.
+
+## 5. Switch
+
+**When.** Start Monday to Friday, between 06:00 and 21:30 UTC. Then the whole step, step 5.7's `publish
+--rollback` included, ends the same weekday and well before the nightly backup at 02:00 UTC: on 2026-12-02 the dump
+and the restore alone took 43 minutes, and step 5.5's counts add some more. Nothing may run in `pipeline` from step 5.1 to the end of step 5.6, and nothing
+merges to `main`, for the reasons of [Before you start](#before-you-start). A `run` or `publish` that wrote to the
+old database after step 5.3's dump would be lost.
+
+**The same weekday, after this step**, ops's NEU-2712 points the nightly backup at `fundlens-db`. Until it does,
+the backup's dump of `fundlens-postgres` holds the old copy of `app`, not the live one.
+
+**Revert the entry**, any time before step 6: do step 5.6 with the old value on the clipboard instead, and redeploy. This
+copies it, built from the old container's password as the compose file built it before step 4:
+
+```bash
+# laptop
+ssh hetzner-01 'printf "postgresql://fundlens:%s@fundlens-postgres:5432/fundlens" "$(docker exec "$(docker ps --format "{{.Names}}" | grep "^fundlens-postgres-lvch8zyndujjzkz16ksys8im" | head -1)" printenv POSTGRES_PASSWORD)"' | pbcopy
+{ pbpaste; echo; } | shasum -a 256 | cut -c1-16
+```
+
+**Expected:** `22cf022ee72accea`, step 3.1's hash, which was taken over `printenv`'s line, newline included. Nothing was written to either database in between unless a run
+was started, which this step forbids: from step 5.1 to step 5.8 only step 5.7's `publish --rollback` writes, and it
+ends where it began. After a run has written to `fundlens-db`, reverting the entry loses what it wrote.
+
+### 5.1 Preflight, and the merge freeze
+
+```bash
+# VM, in tmux
+date -u
+docker top "$(fl pipeline)" | grep -E 'fundlens (run|transform|resolve|load|publish|adjudicate|dataset)' || echo "nothing running"
+pgold -Atc "select round(pg_database_size('fundlens') / 1e9, 2) || ' GB'"
+pgold -c '\dn'
+pgnew -c '\dn'
+pgnew -c "select pid, application_name, backend_start, state, left(query, 60) as query from pg_stat_activity where datname = 'fundlens' and pid <> pg_backend_pid()"
+echo "free: $(free_gb) GB"
+```
+
+```bash
+# laptop
+gh workflow disable dependencies --repo neuroticsasquat-ch/fundlens
+gh pr list --repo neuroticsasquat-ch/fundlens --state open
+```
+
+**Expected:** Monday to Friday, between 06:00 and 21:30 UTC; `nothing running`; the old database's size in decimal GB, about
+35 (write it in the Log); the old database's `\dn` lists `app`, `gold`, `gold_prev` and `public`; the new one's lists
+`public` alone, as step 2.5 left it; `(0 rows)` from `pg_stat_activity`, or an `autovacuum` row; and at least 60 GB
+free. On the laptop, no output from `gh workflow disable`, and the open PRs: none of them merges until step 5.8.
+
+If `fundlens-db`'s `\dn` lists more than `public`, something was restored into it since step 2.5: empty it as step
+2.5 does, without its `rm`, before going on.
+
+### 5.2 Record what the API returns now
+
+One race, one donor and one committee, read from the origin: the `nocache` parameter makes each a new cache key, so
+Cloudflare passes it through. Keep this shell open until step 5.7, which uses the same helpers and files.
+
+```bash
+# laptop
+mkdir -p ~/fundlens-db-move && cd ~/fundlens-db-move
+# GET a /v1 path, with a cache key of its own, keys sorted so two reads compare byte for byte.
+api_get() {
+  local sep='?'; [[ $1 == *\?* ]] && sep='&'
+  curl -sSL --fail "https://api.fundlens.org/v1/$1${sep}nocache=$(date +%s)$RANDOM" | jq -S .
+}
+RACE=races/2024/senate/MD
+DONOR=donors/$(api_get 'search?q=musk%20elon&kind=donor' | jq -r '.[0].id')
+COMMITTEE=committees/$(api_get "$RACE" | jq -r '.candidates | sort_by(-.total_individual) | .[0].principal_committee_id')
+printf '%s\n' "$RACE" "$DONOR" "$COMMITTEE" | tee api-urls.txt
+while read -r u; do api_get "$u" > "before-${u//\//_}.json"; done < api-urls.txt
+wc -c before-*.json
+api_get meta | jq '{build_id, published_at}'
+```
+
+**Expected:** three paths, `races/2024/senate/MD`, `donors/<id>` and `committees/C…`, neither of the last two ending
+in `null`; three files of some kilobytes each, none empty; and the live build, which step 5.5's `gold.meta` matches.
+
+### 5.3 Dump the old database
+
+As step 2.2, into a file that stays on the VM. From here until step 5.6 the old database must not change.
+
+**Ctrl-C does not stop it.** Ctrl-C on a `docker exec` ends the client, not the `pg_dump` or `pg_restore` inside
+the container. To stop one, find it with `docker top` on that container and `docker exec <container> kill <pid>`.
+
+```bash
+# VM, in tmux
+docker top "$(fl pipeline)" | grep -E 'fundlens (run|transform|resolve|load|publish|adjudicate|dataset)' || echo "nothing running"
+DUMP="$PWD/fundlens-switch-$(date -u +%Y%m%d).dump"; echo "$DUMP" | tee dump-path.txt
+time (docker exec "$(fl fundlens-postgres)" pg_dump -U fundlens -d fundlens -Fc > "$DUMP"); echo "exit=$?"
+stat -c %s "$DUMP" | awk '{printf "%.2f GB\n", $1/1e9}'
+docker exec -i "$D" pg_restore -l < "$DUMP" | grep -c 'TABLE DATA'
+```
+
+**Expected:** `nothing running`, the dump's path, then `time`'s three lines and `exit=0`, then its size, about 4.10 GB, then the
+number of tables with data, 64 on 2026-12-02. Write the path, `real`, the size and the count in the Log. A non-zero
+exit or a `pg_dump: error` means the dump is not usable: find out why before going on.
+
+### 5.4 Restore it into `fundlens-db`
+
+```bash
+# VM, in tmux
+DUMP="$(cat dump-path.txt)"
+time (docker exec -i "$D" pg_restore -U fundlens -d fundlens --exit-on-error < "$DUMP"); echo "exit=$?"
+```
+
+**Expected:** `time`'s three lines, then `exit=0`, and nothing else. Write `real` in the Log.
+
+On an error, stop: nothing points at `fundlens-db` yet, so stopping here changes nothing that runs. Empty
+`fundlens-db` again, keeping the dump, then end the freeze (step 5.8) and bring the error to the ticket:
+
+```bash
+# VM, in tmux
+docker exec "$D" dropdb -U fundlens --force fundlens
+docker exec "$D" createdb -U fundlens -O fundlens fundlens
+pgnew -c '\dn'
+```
+
+**Expected:** nothing from `dropdb` and `createdb`, then `\dn` lists `public` alone.
+
+### 5.5 Compare
+
+Every table's row count in `app`, `gold` and `gold_prev`, in both databases, then the two queries spec §4.2 names.
+
+```bash
+# VM, in tmux
+# One `select '<schema.table>', count(*)` per table, generated from the catalogue and run in the same database.
+counts() {
+  "$1" -Atc "select format('select %L, count(*) from %I.%I;', table_schema || '.' || table_name, table_schema, table_name) from information_schema.tables where table_schema in ('app', 'gold', 'gold_prev') and table_type = 'BASE TABLE' order by table_schema, table_name" \
+    | "$1" -At -F ' '
+}
+time counts pgold > counts-old.txt; time counts pgnew > counts-new.txt
+wc -l < counts-old.txt; wc -l < counts-new.txt
+diff counts-old.txt counts-new.txt && echo "no line differs"
+for q in "select version_num from app.alembic_version" "select * from gold.meta" "select build_id from gold_prev.meta"; do
+  echo "== $q"; pgold -Atc "$q" > old.txt; pgnew -Atc "$q" > new.txt; cat new.txt
+  diff old.txt new.txt && echo "equal"
+done
+```
+
+**Expected:** two `time`s; the same number of tables twice, 64 or near it; `no line differs`; then each query's
+line and `equal`, three times. `gold.meta`'s `build_id` is the one step 5.2 read from `/v1/meta`. Paste into the
+ticket: `counts-new.txt`, the `no line differs` line, and the three queries' output.
+
+Any `diff` output means the copies differ. Stop, empty `fundlens-db` and end the freeze, as step 5.4 says for an
+error.
+
+### 5.6 Point the entry at `fundlens-db`, and redeploy
+
+Copy the new URL onto the laptop's clipboard without printing it. The password is the one `fundlens-db` was
+initialised with, read from its container as step 1.6 does:
+
+```bash
+# laptop
+ssh hetzner-01 'D=oyz6158qcyhfzgb2masioluy; printf "postgresql://fundlens:%s@%s:5432/fundlens" "$(docker exec "$D" printenv POSTGRES_PASSWORD)" "$D"' | pbcopy
+pbpaste | sed -E 's#(://[^:]+:)[^@]+@#\1***@#'; echo
+```
+
+**Expected:** `postgresql://fundlens:***@oyz6158qcyhfzgb2masioluy:5432/fundlens`.
+
+To time how long the API is down, start a probe in a second laptop terminal. `/healthz` is never cached
+(`no-store`) and fails when `api` cannot reach Postgres:
+
+```bash
+# laptop, a second terminal
+cd ~/fundlens-db-move && while :; do printf '%s %s\n' "$(date -u +%T)" "$(curl -s -m 5 -o /dev/null -w '%{http_code}' https://api.fundlens.org/healthz)"; sleep 1; done | tee api-probe.txt
+```
+
+**Expected:** a line a second, each ending `200`.
+
+In Coolify: the `fundlens` resource (`lvch8zyndujjzkz16ksys8im`) → *Environment Variables* (production) →
+`DATABASE_URL`. Replace the value with the clipboard's, keep its checkboxes as they are, and *Save*. Then
+**Redeploy** the resource. First check the clock (not from 02:00 to 02:30 UTC) and that `pipeline` is still idle:
+
+```bash
+# VM, in tmux
+date -u; docker top "$(fl pipeline)" | grep -E 'fundlens (run|transform|resolve|load|publish|adjudicate|dataset)' || echo "nothing running"
+```
+
+**Expected:** `nothing running`.
+
+When the deployment has finished and the probe has printed `200` for a minute, stop it with Ctrl-C, then:
+
+```bash
+# laptop, the second terminal
+grep -v ' 200$' api-probe.txt
+```
+
+**Expected:** a run of consecutive lines whose code is not `200` (`000`, `502`, `503` or `504`), the seconds the
+redeploy took, and nothing before or after it. Write the first and last of those times, and the seconds between,
+in the Log. No lines at all means the API was never down; say so in the Log.
+
+### 5.7 After the switch
+
+```bash
+# VM, in tmux
+docker ps --filter name=lvch8zyndujjzkz16ksys8im --format '{{.Names}}\t{{.Status}}'
+for s in api pipeline; do
+  printf '%s: ' "$s"; docker exec "$(fl "$s")" printenv DATABASE_URL | sed -E 's#(://[^:]+:)[^@]+@#\1***@#'
+done
+docker exec "$(fl api)" fundlens health; echo "exit=$?"
+echo "old: $(pgold -Atc "select count(*) from pg_stat_activity where datname = 'fundlens' and backend_type = 'client backend' and pid <> pg_backend_pid()") clients"
+echo "new: $(pgnew -Atc "select count(*) from pg_stat_activity where datname = 'fundlens' and backend_type = 'client backend' and pid <> pg_backend_pid()") clients"
+```
+
+**Expected:** `api`, `pipeline` and `fundlens-postgres` `Up`, `api` and `fundlens-postgres` `(healthy)`. Both
+services print `postgresql://fundlens:***@oyz6158qcyhfzgb2masioluy:5432/fundlens`. `exit=0`. The old database has
+`0 clients`, the new one at least one: the API's pool. Paste the two masked `DATABASE_URL` lines and the exit code into the
+ticket.
+
+The same three API reads as step 5.2, in its shell:
+
+```bash
+# laptop, step 5.2's shell
+cd ~/fundlens-db-move
+while read -r u; do
+  f="${u//\//_}.json"; api_get "$u" > "after-$f"
+  cmp -s "before-$f" "after-$f" && echo "same: $u" || echo "DIFFERS: $u"
+done < api-urls.txt
+```
+
+**Expected:** three `same:` lines. Paste them into the ticket. On a `DIFFERS`, `diff before-<file> after-<file>`
+shows what. Anything but a difference you can explain from a deploy (a new field in the response, say) is a reason
+to revert the entry (the top of step 5) and bring it to the ticket.
+
+Then prove `gold_prev` came across: roll back to the previous build, and forward again.
+
+```bash
+# VM, in tmux
+pgnew -Atc "select 'gold ' || build_id from gold.meta union all select 'gold_prev ' || build_id from gold_prev.meta order by 1" | tee meta-before-rollback.txt
+docker exec "$(fl pipeline)" fundlens publish --rollback; echo "exit=$?"
+docker exec "$(fl pipeline)" fundlens publish --rollback; echo "exit=$?"
+pgnew -Atc "select 'gold ' || build_id from gold.meta union all select 'gold_prev ' || build_id from gold_prev.meta order by 1" | diff - meta-before-rollback.txt && echo "gold.meta as before"
+```
+
+**Expected:** the two builds of step 5.5. Then `rolled back: build <gold_prev's> is live`, `build <gold's> is now
+gold_prev` and `exit=0`; then the same two lines the other way round and `exit=0`; then `gold.meta as before`. A log line may
+come with each, `rolled back to build …`, saying the same thing.
+Paste it into the ticket. Each rollback purges the Cloudflare zone and rewrites `markers/live.json` in R2, so for
+the seconds between the two the site serves the previous build. Each pushes `ok` to the `fundlens/publish` monitor.
+
+### 5.8 End the merge freeze, and keep the dump
+
+```bash
+# laptop
+gh workflow enable dependencies --repo neuroticsasquat-ch/fundlens
+```
+
+```bash
+# VM
+cat ~/fundlens-db-move/dump-path.txt; ls -l "$(cat ~/fundlens-db-move/dump-path.txt)"
+echo "free: $(free_gb) GB"
+```
+
+**Expected:** no output from `gh`. The dump's path and its file, about 4.10 GB. **Do not delete it**: once step 6
+deletes the old volume, it is the only way back, and it stays until the project's last ticket closes. Write the
+path in the Log, and in the PR that logs the switch, in the Facts table's *The switch's dump* row.
+
+Then append the Log entry: the date, each step's results as above, the dump's path, and how long the API was down
+(step 5.6).
+
 ## Log
 
 <!-- Append entries below; never rewrite one. -->
@@ -487,3 +780,12 @@ is in a reply to NEU-2710's checklist comment.
 The capacity row is under [capacity.md](../capacity.md) → *Database move*.
 
 **Pending:** step 3.3 again after this entry's PR deploys.
+
+### 2026-12-03 — Steps 4 and 5 written (NEU-2711)
+
+Written from `main` at `2f8e75d`, from spec §4.2. The PR that adds them is step 4's: it changes `api` and
+`pipeline` to read `${DATABASE_URL}`. Step 5's commands are what the spec expects, not yet what was seen.
+
+**Pending:** step 4.1, after that PR deploys; then step 5. Step 3.3's second run, owed since NEU-2710's Log PR
+deployed, compares the same hash as step 4.1: if it was not run before this PR deployed, step 4.1's `unchanged`
+stands for both.
