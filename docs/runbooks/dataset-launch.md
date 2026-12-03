@@ -1,5 +1,9 @@
 # Runbook: the dataset launch
 
+> **2026-12-03 (NEU-2713):** this runbook is the record of a run that happened, and it is not kept current. Its
+> commands name `fundlens-postgres`, the compose service that held the database until 2026-12-03. The database is
+> now the Coolify resource `fundlens-db`: [weekly.md](weekly.md) → *Facts* says where things run now.
+
 How the public dataset goes live on `data.fundlens.org` (NEU-2067; spec §9, §10.2, §5.6;
 `docs/specs/NEU-2067-dataset-launch.md`). The steps are done once, top to bottom: re-time a full snapshot with the
 copies running several at a time, put `--dataset` on the Sunday task, delete the trial snapshot, make

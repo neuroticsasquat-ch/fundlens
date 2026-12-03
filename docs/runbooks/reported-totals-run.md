@@ -1,5 +1,9 @@
 # Runbook: the 2024 production run with reported totals
 
+> **2026-12-03 (NEU-2713):** this runbook is the record of a run that happened, and it is not kept current. Its
+> commands name `fundlens-postgres`, the compose service that held the database until 2026-12-03. The database is
+> now the Coolify resource `fundlens-db`: [weekly.md](weekly.md) → *Facts* says where things run now.
+
 How to put reported totals live on real data (NEU-2147; every-FEC-dollar spec §4). Extract FEC's three summary
 files for 2024, transform a new 2024 build with `reported_total`, load gold with its reported fields, coverage,
 `reconciliation` and `candidate_gift_size`, and publish it. Check fifteen figures against FEC's

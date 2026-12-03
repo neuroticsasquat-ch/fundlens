@@ -1,5 +1,9 @@
 # Runbook: the 2024 production run with spending and payees
 
+> **2026-12-03 (NEU-2713):** this runbook is the record of a run that happened, and it is not kept current. Its
+> commands name `fundlens-postgres`, the compose service that held the database until 2026-12-03. The database is
+> now the Coolify resource `fundlens-db`: [weekly.md](weekly.md) → *Facts* says where things run now.
+
 How to put spending and payees live for 2024 on real data (NEU-2160; every-FEC-dollar spec §5). Extract FEC's
 2024 `oppexp` and `committee_summary` files, then transform a new 2024 build with `operating_expenditure` and
 record its memory against NEU-2149's estimate. Load gold with the build's spending totals, categories and top

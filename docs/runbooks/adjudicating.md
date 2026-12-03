@@ -43,7 +43,9 @@ ssh hetzner-01
 ```bash
 # VM
 fl() { docker ps --format '{{.Names}}' | grep "^$1-lvch8zyndujjzkz16ksys8im" | head -1; }
-pg() { docker exec "$(fl fundlens-postgres)" psql -U fundlens -d fundlens "$@"; }
+# psql in the fundlens database: the Coolify resource `fundlens-db`, whose container is named by its UUID
+# (database-move.md Facts). `-i`, so a query can come from stdin (`pg < file.sql`).
+pg() { docker exec -i oyz6158qcyhfzgb2masioluy psql -U fundlens -d fundlens "$@"; }
 PIPE=$(fl pipeline); echo "$PIPE"
 ```
 

@@ -121,8 +121,9 @@ In the tmux session, define the helpers. Paste the whole block:
 mkdir -p ~/fundlens-efd-backfill && cd ~/fundlens-efd-backfill
 # Container names change on every deploy: look each one up when it is used (coolify-setup Log).
 fl() { docker ps --format '{{.Names}}' | grep "^$1-lvch8zyndujjzkz16ksys8im" | head -1; }
-# psql in the fundlens database. `-i`, so a query can come from stdin (`pg < file.sql`).
-pg() { docker exec -i "$(fl fundlens-postgres)" psql -U fundlens -d fundlens "$@"; }
+# psql in the fundlens database: the Coolify resource `fundlens-db`, whose container is named by its UUID
+# (database-move.md Facts). `-i`, so a query can come from stdin (`pg < file.sql`).
+pg() { docker exec -i oyz6158qcyhfzgb2masioluy psql -U fundlens -d fundlens "$@"; }
 # A step's completion marker, or MISSING: `mk <step> <cycle> <build>`.
 mk() { docker exec "$(fl pipeline)" python -c 'import sys; from fundlens import markers; from fundlens.r2 import R2; from fundlens.settings import get_settings; m = markers.read(sys.argv[1], R2.from_settings(get_settings()), cycle=int(sys.argv[2]), build_id=sys.argv[3]); print(m.model_dump_json(indent=2) if m else "MISSING")' "$1" "$2" "$3"; }
 # Each cycle's live build, from markers/live.json.
@@ -486,7 +487,7 @@ Open a second tmux window (`Ctrl-b c`) and leave a sampler running there until s
 cd ~/fundlens-efd-backfill
 while true; do
   t=$(date -u +%FT%TZ); f=$(df -BGB --output=avail / | tail -1 | tr -dc '0-9')
-  docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | grep -E '^(pipeline|fundlens-postgres)-lvch8zyndujjzkz16ksys8im' | sed "s/^/$t /; s/\$/ free=${f}G/"
+  docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | grep -E '^(pipeline-lvch8zyndujjzkz16ksys8im|oyz6158qcyhfzgb2masioluy)' | sed "s/^/$t /; s/\$/ free=${f}G/"
   sleep 10
 done | tee -a mem.txt
 ```
@@ -919,7 +920,9 @@ Write what each page showed in the Log. A figure shown as $0 where the cycle has
 
 Only once step 6 printed `0`. With the list empty, a live build lacking any table fails the load and the snapshot,
 as v1 has it for its own tables. Merging redeploys `pipeline`, so nothing may be running: `docker top` as in
-step 2.1, and not between 02:00 and 02:30 UTC, nor Sunday from 03:00 UTC to the weekly's end.
+step 2.1, and not on Sunday from 03:00 UTC to the weekly's end. (Until 2026-12-03 a merge also recreated the
+database, so the nightly backup's 02:00 to 02:30 UTC was closed too. The database is now `fundlens-db`, which no
+merge touches: [weekly.md](weekly.md) Facts.)
 
 ```bash
 # laptop

@@ -29,7 +29,8 @@ current one are built once, by [backfill.md](backfill.md), and rebuilt only by
 | What | Value |
 | --- | --- |
 | Host | `music-box-dancer` (tailnet `hetzner-01`) |
-| Resource UUID | `lvch8zyndujjzkz16ksys8im` ([coolify-setup.md](coolify-setup.md) Log) |
+| Resource UUID | `lvch8zyndujjzkz16ksys8im` ([coolify-setup.md](coolify-setup.md) Log): the compose resource, `api` and `pipeline` |
+| The database | `fundlens-db`, a Coolify PostgreSQL resource of its own since 2026-12-03, `postgres:18`. Its container is named by its UUID, `oyz6158qcyhfzgb2masioluy`, with no deploy timestamp, so `pg()` below names it as a literal. Its tuning (`shared_buffers` and three more, and a 1 GB `/dev/shm`) is set in the Coolify UI, not in git: [database-move.md](database-move.md) Facts is where it is written down |
 | Scheduled task | `fundlens weekly` on the `pipeline` service: `opentelemetry-instrument fundlens run --scheduled --dataset` (`--dataset` since 2026-11-18, NEU-2067), `0 3 * * 0` |
 | Schedule's timezone | Coolify's, **UTC**: Sunday 03:00 UTC, 04:00 on the VM's own clock (CET) or 05:00 in CEST (ops `docs/runbooks/uptime-kuma-monitors.md`, *Schedules*) |
 | The cycle it builds | `run` picks it: the next even year from today's, 2026 until 2027-01-01, then 2028 (spec §5.6). From the first Sunday of 2027 the task builds 2028 and 2026 is no longer rebuilt |
@@ -39,8 +40,8 @@ current one are built once, by [backfill.md](backfill.md), and rebuilt only by
 | Why 7 d + 12 h for both | A Sunday's push lands when the run ends, and that varies. A 7 d interval would alert on any Sunday that ended later than the one before. The 12 h grace means a Sunday that never finished alerts at about 15:00 UTC the same day |
 | A run's output | In Coolify's own database, `coolify-db`, table `scheduled_task_executions`, column `message`. Not in `docker logs`: a scheduled task is a `docker exec`, not the container's main process ([Reading a run's output](#reading-a-runs-output)) |
 | How long a run takes | About 45 min plus the incremental resolution: 2026's extract, seats and transform (7 + 5 + 981 s) and the load and publish of every cycle (1,402 + 157 s), `capacity.md`. Step 2 measures the incremental resolution for the first time. Then about 16 minutes for the dataset snapshot, `--dataset` (16m26s by hand on 2026-11-18, `capacity.md` → *Dataset snapshot*) |
-| What a merge does | Every merge to `main` makes Coolify recreate the whole fundlens stack, `fundlens-postgres` included. It kills a running `docker exec` in `pipeline`, the scheduled task's included, and a running dump of the database (NEU-2405, Log). Don't merge between 02:00 and 02:30 UTC on any day (the nightly dump), on Sunday between 03:00 UTC and the run's end, or while a hand run or resume is going (2026-12-02, Log). `/doit` merges as soon as CI passes, so check the clock before starting one near 02:00 UTC. Dependabot's auto-merge runs daily at 11:00 UTC and on Saturdays from 13:00 to 23:30 UTC (`.github/workflows/dependencies.yml`), so it never overlaps |
-| The nightly backup | `backup-postgres.sh` runs at 03:00 on the VM's clock, 02:00 UTC, and dumps the fundlens database without its `gold*` schemas (`--exclude-schema='gold*'`, spec §10.4: only `app` needs keeping; gold is rebuilt from silver), about 0.7 GB. A failed dump is retried once, 10 minutes later, before the night is marked failed (ops `backups/postgres.md`, NEU-2405). It takes no lock on a gold table, so it cannot hold up `publish`'s swap, which gives up after about 40 s of waiting for its locks (`SWAP_ATTEMPTS`, `LOCK_TIMEOUT`, `SWAP_RETRY_SECONDS`, `src/fundlens/publish/gold.py`). A script installed before NEU-2405 still dumps `gold*` and holds those locks until it ends. Step 1.3 checks which script is installed, and that it ran |
+| What a merge does | Every merge to `main` makes Coolify recreate the compose resource's two containers, `api` and `pipeline`. It does not touch the database, which is a resource of its own (2026-12-03, Log). It kills a running `docker exec` in `pipeline`, the scheduled task's included. Don't merge on Sunday between 03:00 UTC and the run's end, or while a hand run or resume is going (2026-12-02, Log). `/doit` merges as soon as CI passes, so check both before starting one. Dependabot's auto-merge runs daily at 11:00 UTC and on Saturdays from 13:00 to 23:30 UTC (`.github/workflows/dependencies.yml`), so it never overlaps the Sunday run |
+| The nightly backup | `backup-postgres.sh` runs at 03:00 on the VM's clock, 02:00 UTC, and dumps `fundlens-db` (container `oyz6158qcyhfzgb2masioluy`, the script's `FUNDLENS_DB_CONTAINER` since NEU-2712) without its `gold*` schemas (`--exclude-schema='gold*'`, spec §10.4: only `app` needs keeping; gold is rebuilt from silver). That dump was about 0.7 GB when NEU-2405 measured it, on the old container. A merge no longer ends it. A failed dump is retried once, 10 minutes later, before the night is marked failed (ops `backups/postgres.md`, NEU-2405). It takes no lock on a gold table, so it cannot hold up `publish`'s swap, which gives up after about 40 s of waiting for its locks (`SWAP_ATTEMPTS`, `LOCK_TIMEOUT`, `SWAP_RETRY_SECONDS`, `src/fundlens/publish/gold.py`). A script installed before NEU-2405 still dumps `gold*` and holds those locks until it ends. Step 1.3 checks which script is installed, and that it ran |
 
 ## 0. Session setup
 
@@ -63,8 +64,9 @@ In the tmux session, define the helpers. Paste the whole block:
 mkdir -p ~/fundlens-weekly && cd ~/fundlens-weekly
 # Container names change on every deploy: look each one up when it is used (coolify-setup Log).
 fl() { docker ps --format '{{.Names}}' | grep "^$1-lvch8zyndujjzkz16ksys8im" | head -1; }
-# psql in the fundlens database.
-pg() { docker exec "$(fl fundlens-postgres)" psql -U fundlens -d fundlens "$@"; }
+# psql in the fundlens database: the Coolify resource `fundlens-db`, whose container is named by its UUID
+# (database-move.md Facts). `-i`, so a query can come from stdin (`pg < file.sql`).
+pg() { docker exec -i oyz6158qcyhfzgb2masioluy psql -U fundlens -d fundlens "$@"; }
 # psql in Coolify's own database.
 cdb() { docker exec -i coolify-db psql -U coolify -d coolify -P pager=off "$@"; }
 # A step's completion marker, or MISSING: `mk <step> <cycle> <build>`.
@@ -144,18 +146,20 @@ before step 2, because `run` refuses a build older than its cycle's newest trans
 ```bash
 # VM
 grep -c "exclude-schema='gold\*'" /usr/local/bin/backup-postgres.sh
-ls -l --time-style=+%FT%T%z /var/backups/postgres/ | grep 'fundlens-postgres-' | tail -3
+sudo ls -l --time-style=+%FT%T%z /var/backups/postgres/staging/oyz6158qcyhfzgb2masioluy.sql
 sudo tail -20 /var/log/postgres-backup.log
 ```
 
-**Expected:** `1` or more from the `grep`; a dump a night, each file named for the script's start, about 03:00 on
-the VM's clock (`+0100`); and `Backup complete` in the log. `0` from the `grep` means the installed script
+**Expected:** `1` or more from the `grep`; last night's dump of `fundlens-db`, written after 03:00 on the VM's
+clock (`+0100`); and `Backup complete` in the log. Since ops's move to Borg, the script keeps one night's dumps
+in its staging directory, each named for its container, and the earlier nights as archives (ops
+`backups/postgres.md`). `0` from the `grep` means the installed script
 predates NEU-2405: it still dumps `gold*`, and a dump still running when the Sunday run reaches `publish` can fail
 it with `LockNotAvailable` (Facts). Stop, and install the script from the ops repo's `main` (ops
 `backups/postgres.md`, *Install on the VM*). With the script installed, the dump's finish time no longer matters
-to `publish`. A night with no fundlens dump means `app` has no backup for that day. If one is missing, stop: read the
-log's error for that night, and compare its time with the merges' (`gh pr list --state merged`). A merge during
-the dump is the known cause (Facts, *What a merge does*). Write the latest finish time in the Log.
+to `publish`. A night with no fundlens dump means `app` has no backup for that day. If it is missing, stop and
+read the log's error for that night. Until 2026-12-03 a merge during the dump was the known cause (Log,
+2026-11-20); a merge no longer recreates the database. Write the latest finish time in the Log.
 
 ## 2. A hand run of the current cycle
 
@@ -740,3 +744,18 @@ Written from `main` at `be3084f` (NEU-2062 merged). Found while writing, against
   back, it is a ticket: the bulk copies need a longer one.
 - **Free disk is 136 GB** after the run, so step 1.2's 130 GB stands. The 115 GB found on 2026-11-17 was before
   NEU-2405 compacted the working file.
+
+### 2026-12-03 — The database is `fundlens-db`, and a merge no longer touches it (NEU-2713)
+
+- **The database left the compose resource.** Since the switch of 2026-12-03 ([database-move.md](database-move.md),
+  step 5) it is the Coolify PostgreSQL resource `fundlens-db`, container `oyz6158qcyhfzgb2masioluy`. NEU-2713's PR
+  removes the `fundlens-postgres` service from `docker-compose.prod.yml`, so from its deploy a merge recreates `api`
+  and `pipeline` only (database-move.md, step 6.2, checks that on the box).
+- **Facts lose the 02:00 to 02:30 UTC no-merge window,** which existed because a merge ended the nightly dump
+  (2026-11-20, above). The other two rules stand until the worker and the cutover (deploy-hardening spec §4.1): no
+  merge on Sunday from 03:00 UTC until the run ends, and none during a hand run or resume.
+- **`pg()` names the container by its UUID,** a literal, and takes `-i`. Facts gain a row for the database, which
+  points at database-move.md for the tuning: it is set in the Coolify UI now, not in git.
+- **The nightly backup dumps `fundlens-db`** (ops NEU-2712). Step 1.3 now lists last night's dump in the script's
+  staging directory, where ops's Borg backup keeps it. That path is from ops `backups/postgres.md`; it has not
+  been run from this runbook yet.

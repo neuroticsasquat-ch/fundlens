@@ -9,6 +9,12 @@
 #
 # Coolify names each container `<service>-<resource uuid>`, plus a `-<deploy timestamp>` that is
 # new on every deploy, so find one with `docker ps --format '{{.Names}}' | grep '^<service>-<uuid>'`.
+#
+# The database is not in this file. It is the Coolify PostgreSQL resource `fundlens-db`, a resource
+# of its own in the same project, so no deploy of this one recreates it (ADR-0014). Its tuning lives
+# in the Coolify UI and is written down in docs/runbooks/database-move.md (Facts). Neither service
+# waits for it to start: `fundlens health` below reports whether it answers, and the API's pool
+# replaces a connection that a restart of it has severed (`fundlens.load.db.create_pool`).
 services:
   api:
     build:
@@ -59,9 +65,6 @@ services:
     volumes:
       # Itemized rows are read from silver Parquet by DuckDB (ADR-0006); the API never writes.
       - silver:/data/fundlens/silver:ro
-    depends_on:
-      fundlens-postgres:
-        condition: service_healthy
     healthcheck:
       # Postgres and R2 reachable (spec §10.3). Two 5 s probes, hence the timeout.
       test: ["CMD", "fundlens", "health"]
@@ -122,46 +125,9 @@ services:
       - silver:/data/fundlens/silver
       - scratch:/data/fundlens/scratch
       - resolution:/data/fundlens/resolution
-    depends_on:
-      fundlens-postgres:
-        condition: service_healthy
-
-  # Schemas `app` (Alembic), `gold`, `gold_prev`, `gold_build` (spec §3.2). Only `app` needs the
-  # nightly backup; gold is rebuilt from silver.
-  fundlens-postgres:
-    image: postgres:18
-    environment:
-      POSTGRES_USER: fundlens
-      POSTGRES_DB: fundlens
-      # Read only when the volume is first initialised: changing it afterwards does not change
-      # the role's password (see the runbook). The services no longer read it: their
-      # `DATABASE_URL` is a UI entry of its own.
-      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}"
-    # Spec §10.1 tuning.
-    command:
-      - postgres
-      - -c
-      - shared_buffers=4GB
-      - -c
-      - work_mem=256MB
-      - -c
-      - maintenance_work_mem=2GB
-      - -c
-      - max_wal_size=4GB
-    # Parallel query workers share memory through /dev/shm, which Docker caps at 64 MB.
-    shm_size: 1g
-    # Postgres 18's image keeps PGDATA in a versioned subdirectory under /var/lib/postgresql.
-    volumes:
-      - postgres:/var/lib/postgresql
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U fundlens -d fundlens"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
 
 volumes:
   bronze:
   silver:
   scratch:
   resolution:
-  postgres:

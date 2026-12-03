@@ -110,7 +110,7 @@ frontend/
 |---|---|---|
 | `api` | fundlens (prod target) | `fundlens api`: uvicorn serving the `fundlens.api.app:create_app` factory with `--proxy-headers --forwarded-allow-ips="*"`. Mounts the silver volume read-only. |
 | `pipeline` | fundlens (prod target) | Idle (`sleep infinity`). Coolify scheduled tasks `docker exec` the CLI in it. Mounts silver + scratch + bronze volumes read-write. Memory limit 40 GB; DuckDB `memory_limit` 32 GB (28 GB until NEU-2060's backfill). |
-| `postgres` | postgres:18 | Schemas `app` (authored, migrated), `gold` (live, rebuilt), `gold_prev` (rollback), `gold_build` (in progress). |
+| `fundlens-db` | postgres:18 | Schemas `app` (authored, migrated), `gold` (live, rebuilt), `gold_prev` (rollback), `gold_build` (in progress). Amended by NEU-2713 (2026-12-03): a standalone Coolify PostgreSQL resource, not a service of the compose resource as `postgres` (deployed as `fundlens-postgres`) was until then, so a deploy of `api` and `pipeline` never recreates it (deploy-hardening spec §4.2, ADR-0014). |
 | Worker | Cloudflare | Serves the SPA at `fundlens.org`. |
 | R2 | Cloudflare | `fundlens-data` (private): bronze, silver, resolution snapshots, markers. `fundlens-public` (public, custom domain `data.fundlens.org`): dataset snapshots. |
 
@@ -375,6 +375,8 @@ Amended by NEU-2067. Every silver partition of the snapshot, each table's for ev
 
 One Coolify project `fundlens` on `music-box-dancer`, compose resource from `neuroticsasquat-ch/fundlens` `main`, `docker-compose.prod.yml` (port from upmovies: `build: {context: ., target: prod}`, `${VAR:-default}` fallbacks seeded once — see `reference_coolify_compose_env_seed`), "Source commit availability: available during build" on, domain `api.fundlens.org` on `api`. Env: `DATABASE_URL`, `R2_ENDPOINT`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_PUBLIC_BUCKET`, `CLOUDFLARE_ZONE_ID`, `CLOUDFLARE_API_TOKEN` (purge only), `DEEPINFRA_API_KEY`, `ADJUDICATE_MODEL`, `SENTRY_DSN` (Bugsink), `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_RESOURCE_ATTRIBUTES` (literal, `service.name=fundlens-api` / `fundlens-pipeline`), `KUMA_PUSH_WEEKLY`, `KUMA_PUSH_PUBLISH`, `DUCKDB_MEMORY_LIMIT`, `DUCKDB_THREADS`, `DATASET_COPY_WORKERS` (the snapshot's copies at once, NEU-2067), `DATA_DIR`. Postgres: `shared_buffers=4GB`, `work_mem=256MB`, `maintenance_work_mem=2GB`, `max_wal_size=4GB` via `command:` flags.
 
+Amended by NEU-2713 (2026-12-03). The compose resource holds `api` and `pipeline` only. Postgres is `fundlens-db`, a Coolify PostgreSQL resource in the same project and environment, which no merge deploys (deploy-hardening spec §4.1, §4.2; ADR-0014). `DATABASE_URL` is a Coolify UI entry on the compose resource that names it by its UUID, its hostname on the `coolify` network; the compose file reads it as a bare `${DATABASE_URL}` and no longer has a `POSTGRES_PASSWORD`. The four settings above are unchanged but no longer `command:` flags in git: they are the resource's *Custom PostgreSQL Configuration*, with a 1 GB `/dev/shm` as a custom Docker option, and `docs/runbooks/database-move.md` → *Facts* is where they are written down.
+
 ### 10.2 Cloudflare
 
 DNS: apex → Worker custom domain; `api` → Hetzner IP, proxied; `data` → R2 custom domain. Cache rule on `api.fundlens.org`: cache everything, respect origin TTL. Rate-limit rule on `/v1/*`. R2 buckets `fundlens-data` (private) and `fundlens-public` (public access on, custom domain). API token scoped to zone purge; a second scoped to R2.
@@ -388,6 +390,8 @@ Amended by NEU-2067. `fundlens-public` is public through its custom domain `data
 ### 10.4 Backups
 
 Postgres: the ops `backup-postgres.sh` loop picks up the new container (`REQUIRED_CONTAINERS` updated in the ops repo) → Storage Box, nightly 03:00; a Kuma push per iteration already exists. Only `app.*` matters (crosswalk, adjudication, redirects); gold is reproducible. R2 holds everything else. No separate silver backup: R2 is the copy.
+
+Amended by NEU-2713 (2026-12-03). The container the script dumps is `fundlens-db`'s, which ops names by the resource's UUID in `REQUIRED_CONTAINERS` and `FUNDLENS_DB_CONTAINER` (ops NEU-2712), without its `gold*` schemas (NEU-2405). The nightly 03:00 is the VM's clock, 02:00 UTC. A merge no longer recreates the database, so it no longer ends a running dump, and `docs/runbooks/weekly.md` → *Facts* has no no-merge window for the backup.
 
 ### 10.5 Runbooks (in `docs/runbooks/`, written by their tickets)
 

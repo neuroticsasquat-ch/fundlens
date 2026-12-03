@@ -1,5 +1,9 @@
 # Runbook: the 2024 production run with all outside spending
 
+> **2026-12-03 (NEU-2713):** this runbook is the record of a run that happened, and it is not kept current. Its
+> commands name `fundlens-postgres`, the compose service that held the database until 2026-12-03. The database is
+> now the Coolify resource `fundlens-db`: [weekly.md](weekly.md) → *Facts* says where things run now.
+
 How to put all of 2024's outside spending live on real data (NEU-2171; every-FEC-dollar spec §6). Transform a new
 2024 build with the 24/48-hour file's rows in `independent_expenditure` and the new `electioneering_communication`,
 then resolve, load and publish it. Before publishing, check it against FEC three ways:
