@@ -745,13 +745,16 @@ night (ops `backups/postgres.md`). Once it is gone the script no longer finds it
 `REQUIRED_CONTAINERS` names `fundlens-db` alone.
 
 Every step is in the tmux session of step 0. If the session is gone, paste step 0's helpers again: `fl`, `pgold`,
-`pgnew`, `free_gb` and `$D` are all used here.
+`pgnew`, `free_gb` and `$D` are all used here. Steps 6.1 and 6.5 begin by checking for them, because without them
+two of step 6.1's checks pass falsely: `docker top` fails and the line prints `nothing running`, and `grep -c ""`
+counts every line of the backup script (2026-12-03, Log).
 
 ### 6.1 Before the merge
 
 ```bash
 # VM, in tmux
 cd ~/fundlens-db-move
+type fl pgold pgnew free_gb > /dev/null && [ -n "$D" ] && echo "helpers ok, D=$D" || echo "STOP: paste step 0's helpers"
 date -u
 docker top "$(fl pipeline)" | grep -E 'fundlens (run|transform|resolve|load|publish|adjudicate|dataset)' || echo "nothing running"
 docker ps --filter name=lvch8zyndujjzkz16ksys8im --format '{{.Names}}\t{{.Status}}'
@@ -764,8 +767,9 @@ docker inspect -f '{{.Id}} {{.State.StartedAt}}' "$D" | tee db-before-step6.txt
 grep -c "$D" /usr/local/bin/backup-postgres.sh
 ```
 
-**Expected:** not 02:00 to 02:30 UTC, and not Sunday after 03:00 UTC; `nothing running`; `api`, `pipeline` and
-`fundlens-postgres` `Up`. Both services print `postgresql://fundlens:***@oyz6158qcyhfzgb2masioluy:5432/fundlens`,
+**Expected:** `helpers ok, D=oyz6158qcyhfzgb2masioluy`: on `STOP`, nothing below it counts, so paste step 0's
+helpers and run the block again. Not 02:00 to 02:30 UTC, and not Sunday after 03:00 UTC; `nothing running`, with no
+`command not found` above it; `api`, `pipeline` and `fundlens-postgres` `Up`. Both services print `postgresql://fundlens:***@oyz6158qcyhfzgb2masioluy:5432/fundlens`,
 and the old database has `0 clients`: nothing has read it since the switch. Then the old container's one mount,
 `volume lvch8zyndujjzkz16ksys8im_postgres -> /var/lib/postgresql`, and `fundlens-db`'s container id and start time.
 Paste the start time into the ticket. Last, `2` or more: the installed backup script names `fundlens-db`'s UUID, in
@@ -890,6 +894,8 @@ Then confirm the volume by name, and that nothing uses it:
 
 ```bash
 # VM, in tmux
+cd ~/fundlens-db-move
+type fl pgold pgnew free_gb > /dev/null && [ -n "$D" ] && echo "helpers ok, D=$D" || echo "STOP: paste step 0's helpers"
 V=lvch8zyndujjzkz16ksys8im_postgres
 cat old-mounts.txt
 docker volume inspect -f '{{.Name}} {{.CreatedAt}} {{.Mountpoint}}' "$V"
@@ -905,6 +911,7 @@ echo "free: $(free_gb) GB"
 
 **Expected, each one:**
 
+- `helpers ok, D=oyz6158qcyhfzgb2masioluy`. On `STOP`, paste step 0's helpers and run the block again.
 - `old-mounts.txt` names the same volume as `$V`: the one the old container mounted in step 6.1.
 - `docker volume inspect` prints that name, a creation date of 2026-10-30 or near it, the day of the first
   deploy ([coolify-setup.md](coolify-setup.md) Log), and a mountpoint ending
@@ -1053,5 +1060,10 @@ Written from `main` at `cc0870e`, from spec §4.2 step 6 and §3.6. The PR that 
 seen: whether Coolify removes the old container by itself, and the old volume's name, are read from the box in
 steps 6.1 and 6.2. The same PR points `pg()` at `fundlens-db` in the runbooks that are still run, and marks the
 others as records.
+
+Step 6.1's first run, at 22:12 UTC before the merge, was in a shell without step 0's helpers. Every `fl` and
+`pgold` line failed, yet two checks read as passes: `nothing running`, printed because `docker top` failed, and
+`286` from `grep -c ""`, the backup script's line count. Steps 6.1 and 6.5 now begin with a check for the helpers
+and `$D`.
 
 **Pending:** step 6, after that PR is merged.
