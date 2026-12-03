@@ -53,7 +53,7 @@ backup (ops, NEU-2712).
 | Its password | Coolify's generated one, letters and digits only. Vault item `fundlens-db`, in the business vault beside `fundlens Postgres` |
 | Its URL, from step 5 | `postgresql://fundlens:<fundlens-db password>@<fundlens-db UUID>:5432/fundlens` |
 | Today's `DATABASE_URL` | `postgresql://fundlens:<POSTGRES_PASSWORD>@fundlens-postgres:5432/fundlens`. Until step 4 it is built in `docker-compose.prod.yml`. From step 4, `api` and `pipeline` read the Coolify entry of step 3, which holds the same value until step 5 changes it |
-| The switch's dump | Kept on the VM until the project's last ticket closes: the only way back once step 6 deletes the old volume. Step 5.8 writes its path here and in the Log |
+| The switch's dump | `/home/tom/fundlens-db-move/fundlens-switch-20261203.dump` on the VM, 4.10 GB (Log, 2026-12-03). Kept until the project's last ticket closes: the only way back once step 6 deletes the old volume |
 
 **The tuning.** The same as `fundlens-postgres`'s (v1 spec §10.1). From this resource on, it lives in the Coolify
 UI, not in git, and this table is where it is written down. Step 1.2 corrects the *Where* column if Coolify puts a
@@ -789,3 +789,38 @@ Written from `main` at `2f8e75d`, from spec §4.2. The PR that adds them is step
 **Pending:** step 4.1, after that PR deploys; then step 5. Step 3.3's second run, owed since NEU-2710's Log PR
 deployed, compares the same hash as step 4.1: if it was not run before this PR deployed, step 4.1's `unchanged`
 stands for both.
+
+### 2026-12-03 — Steps 4 and 5 run: the switch (NEU-2711)
+
+Run from 01:22 to 02:33 UTC on Thursday 2026-12-03, on `main` at `652e9de` (PR #292). Each step's output is in a reply
+to NEU-2711's checklist comment.
+
+**A hard cutover, on purpose.** Step 5 ran at night, ahead of its 06:00 to 21:30 UTC window, and ran across the nightly
+backup at 02:00 UTC. What was kept: the idle checks, the merge freeze, the dump, the restore, the full comparison,
+and no redeploy from 02:00 to 02:30 UTC. **What was not run:** step 5.2's snapshot of the API and step 5.7's
+comparison against it, and step 5.7's two `publish --rollback`s. So `gold_prev`'s restore is proven by the row counts
+and `gold_prev.meta`, not by swapping it in.
+
+- **4.1:** the deploy of `652e9de` changed nothing that runs: `unchanged`, the same hash as step 3.1, health `exit=0`.
+  This stands for step 3.3's second run too.
+- **5.1:** at 01:27:50 UTC nothing was running in `pipeline`, `fundlens-db` held `public` alone, and 124 GB was free.
+  The old database was **35.12 GB**. Dependabot was off.
+- **5.3:** the dump took `real 8m29.020s` (**509.0 s**), `exit=0`. It is **4.10 GB** (4,101,306,814 bytes) with 64
+  `TABLE DATA` entries, at **`/home/tom/fundlens-db-move/fundlens-switch-20261203.dump`**, which stays.
+- **5.4:** the restore took `real 45m25.455s` (**2,725.5 s**), `exit=0`. That is 11 minutes over the rehearsal's,
+  most likely because the nightly backup ran against both databases from 02:00 UTC.
+- **5.5:** 64 tables in each database and `no line differs`. `app.alembic_version` `a3c51f0e7d2b`, `gold.meta`
+  `20261202T193339Z` published 2026-12-02 20:29:24 UTC, and `gold_prev.meta` `20261130T093124Z`, each equal.
+- **5.6:** at 02:30:17 UTC nothing was running in `pipeline` and no backup was running. The entry was set to
+  `postgresql://fundlens:***@oyz6158qcyhfzgb2masioluy:5432/fundlens` and the resource redeployed (`20261203T023048`).
+  **The API was down for about 27 s:** `/healthz`'s last `200` was at 02:31:29 UTC and its first after that at
+  02:31:56, with a timeout and then `503`s in between. The probe ran from the laptop, not the step's second terminal.
+- **5.7, as run:** `api` and `pipeline` both name `oyz6158qcyhfzgb2masioluy`. `fundlens health` gave `postgres: ok`,
+  `r2: ok`, `exit=0`. `fundlens-postgres` had 0 client backends and `fundlens-db` had 1. `/v1/races/2024/senate/MD`
+  and `/v1/meta` answered `200`, the latter with `20261202T193339Z`.
+- **5.8:** `✓ Enabled dependencies`. The restored database is **31.78 GB**, and 173 GB was free with the dump kept.
+
+From here `fundlens-postgres` is idle, and reverting the entry loses whatever a run writes to `fundlens-db`. The
+capacity row is under [capacity.md](../capacity.md) → *Database move*.
+
+**Pending:** NEU-2712 (the nightly backup names `fundlens-db`), then NEU-2713 (step 6).
