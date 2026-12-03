@@ -28,10 +28,11 @@ services:
         soft: 65536
         hard: 524288
     environment:
-      # Built from the one password the database is initialised with, so the two cannot
-      # disagree. The host is the service name below, which is unique on Coolify's shared
-      # `coolify` network (a bare `postgres` there could resolve to another stack's database).
-      DATABASE_URL: "postgresql://fundlens:${POSTGRES_PASSWORD}@fundlens-postgres:5432/fundlens"
+      # The Coolify UI entry, set by hand (docs/runbooks/database-move.md, step 3): the whole URL,
+      # so the database moves without a merge. From the switch (step 5) on, it names the Coolify
+      # PostgreSQL resource `fundlens-db`, whose host is its UUID on the `coolify` network. A bare
+      # `${NAME}` Coolify has never seen is seeded empty, so the entry must exist before a deploy.
+      DATABASE_URL: "${DATABASE_URL}"
       # `fundlens health`, the healthcheck below, reaches R2 too.
       R2_ENDPOINT: "${R2_ENDPOINT}"
       R2_ACCESS_KEY_ID: "${R2_ACCESS_KEY_ID}"
@@ -88,7 +89,8 @@ services:
         soft: 65536
         hard: 524288
     environment:
-      DATABASE_URL: "postgresql://fundlens:${POSTGRES_PASSWORD}@fundlens-postgres:5432/fundlens"
+      # The same UI entry as `api`'s: one value, so the two cannot point at different databases.
+      DATABASE_URL: "${DATABASE_URL}"
       R2_ENDPOINT: "${R2_ENDPOINT}"
       R2_ACCESS_KEY_ID: "${R2_ACCESS_KEY_ID}"
       R2_SECRET_ACCESS_KEY: "${R2_SECRET_ACCESS_KEY}"
@@ -131,8 +133,9 @@ services:
     environment:
       POSTGRES_USER: fundlens
       POSTGRES_DB: fundlens
-      # Read only when the volume is first initialised: changing it afterwards changes the
-      # services' DATABASE_URL but not the role's password (see the runbook).
+      # Read only when the volume is first initialised: changing it afterwards does not change
+      # the role's password (see the runbook). The services no longer read it: their
+      # `DATABASE_URL` is a UI entry of its own.
       POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}"
     # Spec §10.1 tuning.
     command:
