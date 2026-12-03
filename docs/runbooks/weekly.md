@@ -40,7 +40,7 @@ current one are built once, by [backfill.md](backfill.md), and rebuilt only by
 | Why 7 d + 12 h for both | A Sunday's push lands when the run ends, and that varies. A 7 d interval would alert on any Sunday that ended later than the one before. The 12 h grace means a Sunday that never finished alerts at about 15:00 UTC the same day |
 | A run's output | In Coolify's own database, `coolify-db`, table `scheduled_task_executions`, column `message`. Not in `docker logs`: a scheduled task is a `docker exec`, not the container's main process ([Reading a run's output](#reading-a-runs-output)) |
 | How long a run takes | About 45 min plus the incremental resolution: 2026's extract, seats and transform (7 + 5 + 981 s) and the load and publish of every cycle (1,402 + 157 s), `capacity.md`. Step 2 measures the incremental resolution for the first time. Then about 16 minutes for the dataset snapshot, `--dataset` (16m26s by hand on 2026-11-18, `capacity.md` → *Dataset snapshot*) |
-| What a merge does | Every merge to `main` makes Coolify recreate the compose resource's two containers, `api` and `pipeline`. It does not touch the database, which is a resource of its own (2026-12-03, Log). It kills a running `docker exec` in `pipeline`, the scheduled task's included. Don't merge on Sunday between 03:00 UTC and the run's end, or while a hand run or resume is going (2026-12-02, Log). `/doit` merges as soon as CI passes, so check both before starting one. Dependabot's auto-merge runs daily at 11:00 UTC and on Saturdays from 13:00 to 23:30 UTC (`.github/workflows/dependencies.yml`), so it never overlaps the Sunday run |
+| What a merge does | A merge to `main` that changes a path in `deploy/watch-paths.txt` makes Coolify recreate the compose resource's two containers, `api` and `pipeline`. One that changes none of them (runbooks, specs, `frontend/`, `tests/`) deploys nothing, from when the list is in the resource's *Watch Paths* (NEU-2715, [coolify-setup.md](coolify-setup.md) Log). A merge does not touch the database, which is a resource of its own (2026-12-03, Log). It kills a running `docker exec` in `pipeline`, the scheduled task's included. Don't merge on Sunday between 03:00 UTC and the run's end, or while a hand run or resume is going (2026-12-02, Log). `/doit` merges as soon as CI passes, so check both before starting one. Dependabot's auto-merge runs daily at 11:00 UTC and on Saturdays from 13:00 to 23:30 UTC (`.github/workflows/dependencies.yml`), so it never overlaps the Sunday run |
 | The nightly backup | `backup-postgres.sh` runs at 03:00 on the VM's clock, 02:00 UTC, and dumps `fundlens-db` (container `oyz6158qcyhfzgb2masioluy`, the script's `FUNDLENS_DB_CONTAINER` since NEU-2712) without its `gold*` schemas (`--exclude-schema='gold*'`, spec §10.4: only `app` needs keeping; gold is rebuilt from silver). That dump was about 0.7 GB when NEU-2405 measured it, on the old container. A merge no longer ends it. A failed dump is retried once, 10 minutes later, before the night is marked failed (ops `backups/postgres.md`, NEU-2405). It takes no lock on a gold table, so it cannot hold up `publish`'s swap, which gives up after about 40 s of waiting for its locks (`SWAP_ATTEMPTS`, `LOCK_TIMEOUT`, `SWAP_RETRY_SECONDS`, `src/fundlens/publish/gold.py`). A script installed before NEU-2405 still dumps `gold*` and holds those locks until it ends. Step 1.3 checks which script is installed, and that it ran |
 
 ## 0. Session setup
@@ -118,6 +118,11 @@ git merge-base --is-ancestor 99029ab "$SHA" && echo "incremental resolution depl
 **Expected:** `service.version=<sha>` and `32GB`; `postgres: ok`, `r2: ok`, `exit=0`; then the SHA and
 `incremental resolution deployed` (`99029ab` is NEU-2062). If the line is missing: Coolify → the `fundlens`
 resource → *Deploy*, wait for it to finish, and run this step again. Write the SHA in the Log.
+
+Once the resource has its watch paths (NEU-2715, Facts → *What a merge does*), the SHA is the last commit that
+changed the image, not `main`'s tip: Coolify deploys only a merge that changes a path in `deploy/watch-paths.txt`,
+so one that touched only docs, `frontend/` or tests leaves the running SHA behind `main`, and `SOURCE_COMMIT`,
+`service.version` and the Bugsink release with it.
 
 ### 1.2 What the next run resolves against
 
@@ -759,3 +764,11 @@ Written from `main` at `be3084f` (NEU-2062 merged). Found while writing, against
 - **The nightly backup dumps `fundlens-db`** (ops NEU-2712). Step 1.3 now lists last night's dump in the script's
   staging directory, where ops's Borg backup keeps it. That path is from ops `backups/postgres.md`; it has not
   been run from this runbook yet.
+
+### 2026-12-03 — A merge deploys only when it changes the image (NEU-2715)
+
+- **The resource gets watch paths,** the lines of `deploy/watch-paths.txt` (deploy-hardening spec §4.5), pasted by
+  hand after NEU-2715 merges; a test holds the file to the Dockerfile's `COPY` sources. From then a merge of only
+  runbooks, specs, `frontend/` or tests no longer recreates `api` and `pipeline`; Facts → *What a merge does* says
+  so. The setting is recorded in [coolify-setup.md](coolify-setup.md) Log.
+- **Step 1.1's SHA is then the last deployed commit,** which can be behind `main`'s tip.

@@ -353,3 +353,19 @@ deviations, each now folded into the steps above:
 - **Step 13:** ops PR #84 (`neuroticsasquat-ch/ops`) switched `REQUIRED_CONTAINERS` to prefix matching
   and added `fundlens-postgres-lvch8zyndujjzkz16ksys8im`.
 
+### 2026-12-03 — Watch paths (NEU-2715)
+
+The setting: the resource's *Watch Paths* (its *General* page) take the lines of `deploy/watch-paths.txt`, pasted
+as they are, one pattern to a line (deploy-hardening spec §4.5). It is pasted by hand after NEU-2715 merges. From
+then Coolify deploys a merge only when one of its changed files matches a line, so a merge of only runbooks, specs,
+`frontend/`, `tests/` or `.github/` deploys nothing, and `SOURCE_COMMIT`, with it `service.version` and the Bugsink
+release, names the last commit that deployed, not `main`'s tip ([weekly.md](weekly.md) step 1.1).
+
+- **A positive list, not a list of negations:** `docs/dataset/` is copied into the image and must deploy, while
+  the rest of `docs/` must not, and a `*.md` rule cannot tell them apart.
+- **The file is the source, the field a copy.** `tests/unit/test_watch_paths.py` fails when a `COPY` in the
+  Dockerfile's `base` or `prod` stage has no line in the file. A change to the file is pasted into the field again
+  after its merge, and the worker's resource takes the same list when it is stood up (NEU-2720).
+- **Not yet proven on the box.** That Coolify reads a list of plain patterns as "deploy when any changed file
+  matches one" is spec §3.6's open check. The paste and the two merges that prove it, one docs-only and one
+  through `src/`, go on NEU-2715; a later entry here records the outcome if the list had to change.
