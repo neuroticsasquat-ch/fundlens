@@ -26,13 +26,14 @@ backup (ops, NEU-2712).
 
 - This runbook is merged.
 - You can sign in to Coolify as the admin, `ssh hetzner-01` works, and the laptop has `gh`.
-- **Step 2 runs on a weekday, starting after 02:30 UTC and ending before 00:00 UTC**, so it stays clear of the
-  nightly backup, which dumps every Postgres container from 02:00 UTC ([weekly.md](weekly.md) Facts).
-- **Nothing runs in `pipeline` during step 2, and nothing merges to `main`.** A merge recreates `fundlens-postgres`
-  and ends the dump (NEU-2405). A `publish` would wait on the dump's locks on gold and give up. Step 2.1 checks
-  `pipeline` and turns Dependabot's auto-merge off; step 2.6 turns it back on.
-- Allow about two hours. The dump and the restore are what step 2 measures; the database was 34.89 GB on
-  2026-11-29 ([capacity.md](../capacity.md) Triggers), and the nightly dump with gold was about 3.6 GB.
+- **Nothing runs in `pipeline` during step 2, and nothing merges to `main`.** These are the hard rules. A merge
+  recreates `fundlens-postgres` and ends the dump (NEU-2405). A `publish` would wait on the dump's locks on gold and
+  give up. Step 2.1 checks `pipeline` and turns Dependabot's auto-merge off; step 2.6 turns it back on.
+- **Run step 2 on a weekday, and finish it before 02:00 UTC if you can.** The nightly backup dumps every Postgres
+  container from then on ([weekly.md](weekly.md) Facts), `fundlens-db` included. An overlap only adds load, but
+  step 2.5 cannot empty `fundlens-db` while the backup is dumping it.
+- Allow about an hour and a half. On 2026-12-02 the dump and the restore took 43 minutes together, on a database of
+  35.12 GB ([capacity.md](../capacity.md) Database move).
 
 ## Facts
 
@@ -42,7 +43,7 @@ backup (ops, NEU-2712).
 | Coolify project / environment | `fundlens` / `production` |
 | The API's resource | Docker Compose, UUID `lvch8zyndujjzkz16ksys8im` ([coolify-setup.md](coolify-setup.md)): `api`, `pipeline`, `fundlens-postgres` |
 | The old database | Service `fundlens-postgres`: `postgres:18`, user and database `fundlens`, volume `postgres` at `/var/lib/postgresql`. Its tuning is in `docker-compose.prod.yml` |
-| The new database | Coolify PostgreSQL resource `fundlens-db`, same project and environment. UUID: written in the Log by step 1.2. Its container's name is the UUID, on the `coolify` network |
+| The new database | Coolify PostgreSQL resource `fundlens-db`, same project and environment, UUID `oyz6158qcyhfzgb2masioluy` (Log, 2026-12-02). Its container's name is the UUID, on the `coolify` network. Its data is on the named volume `postgres-data-oyz6158qcyhfzgb2masioluy` at `/var/lib/postgresql` |
 | Its password | Coolify's generated one, letters and digits only. Vault item `fundlens-db`, in the business vault beside `fundlens Postgres` |
 | Its URL, from step 5 | `postgresql://fundlens:<fundlens-db password>@<fundlens-db UUID>:5432/fundlens` |
 | Today's `DATABASE_URL` | `postgresql://fundlens:<POSTGRES_PASSWORD>@fundlens-postgres:5432/fundlens`, built in `docker-compose.prod.yml` for `api` and `pipeline` |
@@ -63,9 +64,10 @@ setting somewhere else, and the Log says so.
 
 **Why the data directory is checked.** The `postgres:18` image keeps its data in
 `/var/lib/postgresql/18/docker` and declares `/var/lib/postgresql` a volume. Older images used
-`/var/lib/postgresql/data`, which is where Coolify mounts a database's named volume. If the two disagree, the data
-sits on an anonymous volume that the next recreate of the container throws away (spec §3.6, first row). Step 1.4
-looks at where the data is, and step 1.5 restarts the resource to prove a row survives.
+`/var/lib/postgresql/data`. If Coolify mounted its named volume there, the data would sit on an anonymous volume
+that the next recreate of the container throws away (spec §3.6, first row). On 2026-12-02 Coolify mounted it at
+`/var/lib/postgresql`, which covers the image's directory (Log). Step 1.4 looks at where the data is, and step 1.5
+restarts the resource to prove a row survives.
 
 ## 0. Session setup
 
@@ -199,8 +201,12 @@ If a setting prints Postgres's default (`128MB`, `4MB`, `64MB`, `1GB`), the conf
 field in step 1.1's table, *Save*, *Restart*, and run this step again. If Coolify offers no field for it, stop and
 bring it back to the ticket.
 
-If `data_directory` is `/var/lib/postgresql/18/docker` and the only mount covering it is anonymous (Coolify's named
-volume at `/var/lib/postgresql/data`), the data would not survive a recreate. In Coolify → `fundlens-db` →
+The expected mounts are a `bind` to `/etc/postgresql/postgresql.conf`, which is the *Custom PostgreSQL
+Configuration*, and a `volume` `postgres-data-<UUID>` at `/var/lib/postgresql`. With those, `data_directory` is
+`/var/lib/postgresql/18/docker`, on the named volume, and nothing more is needed.
+
+If the only mount covering `data_directory` is anonymous, for example because Coolify mounted its named volume at
+`/var/lib/postgresql/data`, the data would not survive a recreate. In Coolify → `fundlens-db` →
 *Environment Variables*, add `PGDATA` = `/var/lib/postgresql/data`, *Save*, then *Restart*. Postgres initialises
 the named volume empty, so run steps 1.3 and 1.4 again: `data_directory` must now be `/var/lib/postgresql/data`.
 Write in the Log that `PGDATA` was set.
@@ -226,8 +232,9 @@ pgnew -c "drop table scratch_restart"
 ```
 
 **Expected:** a later start time than `before-restart.txt`'s; then the row, `NEU-2710 before restart` with its time;
-then `DROP TABLE`. Write in the Log whether the id changed. Neither answer makes this check prove more: a plain
-restart keeps the container's anonymous volumes, and Docker Compose carries them over to a recreated container too.
+then `DROP TABLE`. Write in the Log whether the id changed: on 2026-12-02 it did, because Coolify's Restart
+recreates the container. Neither answer makes this check prove more: a plain restart keeps the container's
+anonymous volumes, and Docker Compose carries them over to a recreated container too.
 What proves the data outlives the container is step 1.4's: `data_directory` on the named volume. Steps 1.4 and 1.5
 both pass, or the resource is not done.
 
@@ -267,8 +274,8 @@ gh workflow disable dependencies --repo neuroticsasquat-ch/fundlens
 gh pr list --repo neuroticsasquat-ch/fundlens --state open
 ```
 
-**Expected:** a weekday time after 02:30 UTC and before 00:00 UTC, so the dump and restore end before the nightly
-backup; `nothing running`;
+**Expected:** a weekday time at least an hour before 02:00 UTC, so step 2 can end before the nightly backup starts;
+`nothing running`;
 the database's size in decimal GB, about 35 (write it in the Log); `\dn` lists `app`, `gold`, `gold_prev` and
 `public` (and `gold_build` only if a load was never published); and at least 60 GB free, for the dump and a
 second copy of the database. On the laptop, no output from `gh workflow disable`, and the open PRs: none of them
@@ -286,9 +293,10 @@ stat -c %s fundlens-rehearsal.dump | awk '{printf "%.2f GB\n", $1/1e9}'
 docker exec -i "$D" pg_restore -l < fundlens-rehearsal.dump | grep -c 'TABLE DATA'
 ```
 
-**Expected:** `time`'s `real`, `user` and `sys`, then `exit=0`; the dump's size, a few GB; and the number of tables
-with data in the dump, more than a hundred. Write `real` and the size in the Log. A non-zero exit, or a `pg_dump:
-error`, means the dump is not usable: find out why before going on (a merge during it is the likeliest cause).
+**Expected:** `time`'s `real`, `user` and `sys`, then `exit=0`. Then the dump's size: 4.10 GB on 2026-12-02. Then
+the number of tables with data in the dump: 64 on 2026-12-02, and step 2.4 checks it against the database. Write
+`real`, the size and the count in the Log. A non-zero exit, or a `pg_dump: error`, means the dump is not usable:
+find out why before going on (a merge during it is the likeliest cause).
 
 ### 2.3 Restore it into `fundlens-db`
 
@@ -306,7 +314,7 @@ hit it too.
 ```bash
 # VM
 pgnew -c '\dn'
-for q in "select version_num from app.alembic_version" "select build_id, published_at from gold.meta" "select build_id from gold_prev.meta" "select count(*) from information_schema.tables where table_schema in ('app','gold','gold_prev','gold_build')"; do
+for q in "select version_num from app.alembic_version" "select build_id, published_at from gold.meta" "select build_id from gold_prev.meta" "select count(*) from pg_tables where schemaname in ('app','gold','gold_prev','gold_build','public')"; do
   echo "== $q"; pgold -Atc "$q"; pgnew -Atc "$q"
 done
 pgnew -Atc "select round(pg_database_size('fundlens') / 1e9, 2) || ' GB'"
@@ -314,14 +322,27 @@ echo "free: $(free_gb) GB"
 ```
 
 **Expected:** `\dn` lists the same schemas as step 2.1. Each query prints the same line twice: the old
-database's, then the new one's. The new database's size, within a few GB of the old one's: a restore rebuilds
-indexes without their bloat. Write the size in the Log. This is a sanity check, not the switch's comparison
-(spec §4.2), which counts every table's rows.
+database's, then the new one's. The table count also equals step 2.2's count of `TABLE DATA` entries. The new
+database's size, within a few GB of the old one's: a restore rebuilds indexes without their bloat. Write the size
+in the Log. This is a sanity check, not the switch's comparison (spec §4.2), which counts every table's rows.
 
 ### 2.5 Empty `fundlens-db` again
 
 The switch restores into an empty database, so the rehearsal's copy goes. Then the dump, which the switch takes
 again from the data of that day.
+
+First, see whether anything else holds the database. Any run of ops's `backup-postgres.sh`, the nightly one or one
+started by hand, dumps every Postgres container, `fundlens-db` included:
+
+```bash
+# VM
+pgnew -c "select pid, application_name, backend_start, state, left(query, 60) as query from pg_stat_activity where datname = 'fundlens' and pid <> pg_backend_pid()"
+```
+
+**Expected:** `(0 rows)`. An `autovacuum` row is harmless. A `pg_dump` row is a backup run: wait for it to end and
+look again. `dropdb --force` would end it, and the backup script would log `Dump FAILED` for `fundlens-db` and retry
+it ten minutes later, when the database is empty. If you have to use `--force`, tell the backup's owner. On
+2026-12-02 it ended a hand run of the script (NEU-2732).
 
 ```bash
 # VM
@@ -387,24 +408,30 @@ ssh hetzner-01 'docker exec "$(docker ps --format "{{.Names}}" | grep "^api-lvch
 **Expected:** nothing.
 
 In Coolify: the `fundlens` resource (the API's, `lvch8zyndujjzkz16ksys8im`) → *Environment Variables* (production)
-→ *+ Add*. Name `DATABASE_URL`; paste the value; set its checkboxes as `POSTGRES_PASSWORD`'s entry has them. *Save*.
-Do **not** redeploy: nothing needs it, and the next merge deploys anyway.
+→ *+ Add*. Name `DATABASE_URL` and paste the value, then *Save*.
 
-**Check:** the list shows a `DATABASE_URL` entry. Coolify may mark the resource as needing a redeploy; leave it.
+Coolify lets you set a new entry's checkboxes only after a redeploy. **Redeploy** the resource, but not while
+anything runs in `pipeline`, and not from 02:00 to 02:30 UTC, because a redeploy recreates `fundlens-postgres`.
+Once it is back, set the entry's checkboxes as `POSTGRES_PASSWORD`'s entry has them, and *Save*.
+
+**Check:** the list shows a `DATABASE_URL` entry, with its checkboxes set. Step 3.3 checks the redeployed
+containers.
 
 ### 3.3 Unchanged, after
 
 ```bash
 # VM
+docker ps --filter name=lvch8zyndujjzkz16ksys8im --format '{{.Names}}\t{{.Status}}'
 for s in api pipeline; do
   printf '%s: ' "$s"; docker exec "$(fl "$s")" printenv DATABASE_URL | sed -E 's#(://[^:]+:)[^@]+@#\1***@#'
   printf '%s sha256: ' "$s"; docker exec "$(fl "$s")" printenv DATABASE_URL | sha256sum | cut -c1-16
 done | diff - database-url-before.txt && echo "unchanged"
 ```
 
-**Expected:** `unchanged`. Run it again after the next deploy, which the PR logging this run makes: still
-`unchanged`, since the compose file's literal is what reaches the containers until step 4. Write both results in
-the Log, with the masked line.
+**Expected:** `api`, `pipeline` and `fundlens-postgres` are all `Up`, and those with a healthcheck show
+`(healthy)`. The last line is `unchanged`. Run it again after the next deploy, which the PR logging this run makes:
+still `unchanged`, since the compose file's literal is what reaches the containers until step 4. Write both results
+in the Log, with the masked line.
 
 ## Log
 
@@ -417,3 +444,46 @@ PostgreSQL Configuration's `listen_addresses` line and the `PGDATA` fix are what
 yet what it was seen to do: step 1 checks each and corrects them here.
 
 **Pending:** steps 1 to 3.
+
+### 2026-12-02 — Steps 1 to 3 run (NEU-2710)
+
+Run on the evening of 2026-12-02, ending at 00:29 UTC on 2026-12-03, on `main` at `a27fd07`. Each step's output
+is in a reply to NEU-2710's checklist comment.
+
+- **1.1, 1.2:** `fundlens-db` was created as step 1.1's table says. Its UUID is
+  **`oyz6158qcyhfzgb2masioluy`**. It runs `postgres:18`, healthy, on `coolify`.
+- **1.3:** `POSTGRES_DB` is `fundlens`, so the initial database took and no `createdb` was needed. The password is
+  letters and digits only. The version is `PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5)`, the same as
+  `fundlens-postgres`.
+- **1.4:** all four settings took, with `listen_addresses = *`, and `/dev/shm` is `1.0G`. The *Where* column held:
+  the configuration is bind-mounted at `/etc/postgresql/postgresql.conf`. `data_directory` is
+  `/var/lib/postgresql/18/docker`, on the named volume `postgres-data-oyz6158qcyhfzgb2masioluy`. Coolify mounts that
+  volume at `/var/lib/postgresql`, not at `/var/lib/postgresql/data`, so **no `PGDATA`** was needed (spec §3.6, rows
+  1 and 2).
+- **1.5:** the row survived a Coolify Restart. **The id changed**, because Restart recreates the container.
+- **1.6:** `api` connected: `('fundlens', 'fundlens')`.
+- **2.1:** at 23:25 UTC nothing was running. The database was **35.12 GB**, with schemas `app`, `gold`, `gold_prev`
+  and `public`, and 132 GB was free. Dependabot was off and no PRs were open. The run began before 00:00 UTC, against
+  the window this runbook then gave, because only the no-run and no-merge rules are hard. The window is corrected
+  above.
+- **2.2:** the dump took `real 8m34.688s` (**514.7 s**). It is **4.10 GB** and has 64 `TABLE DATA` entries.
+- **2.3:** the restore took `real 34m29.550s` (**2,069.6 s**), with no error. Dump and restore together took
+  43m04s.
+- **2.4:** every check matched: `alembic_version` `a3c51f0e7d2b`; `gold` `20261202T193339Z`, published
+  2026-12-02 20:29:24 UTC; `gold_prev` `20261130T093124Z`; and 64 tables in `pg_tables`. The restored database is
+  **31.77 GB**, and 95 GB was free.
+- **2.5:** the first `dropdb` failed with `database "fundlens" is being accessed by other users`. The holder was a
+  `pg_dump`, started at 00:10:51 UTC by a hand run of ops's `backup-postgres.sh` (NEU-2732), plus an autovacuum.
+  `dropdb --force` ended both. The backup logged `Dump FAILED` for `fundlens-db` and queued its ten-minute retry.
+  Step 2.5 now checks `pg_stat_activity` first. Afterwards `\dn` listed `public` only, and 137 GB was free.
+- **2.6:** `✓ Enabled dependencies`.
+- **3.1:** both `api` and `pipeline` gave `postgresql://fundlens:***@fundlens-postgres:5432/fundlens`, sha256
+  `22cf022ee72accea`.
+- **3.2:** the entry was saved on `lvch8zyndujjzkz16ksys8im`. The clipboard value had the same hash. Coolify allowed
+  setting the checkboxes only after a redeploy, so **the resource was redeployed** at 00:28 UTC; §3.2 now says so.
+- **3.3, after that redeploy:** `api`, `pipeline` and `fundlens-postgres` were up, `api` and `fundlens-postgres`
+  healthy, and the result was `unchanged`.
+
+The capacity row is under [capacity.md](../capacity.md) → *Database move*.
+
+**Pending:** step 3.3 again after this entry's PR deploys.

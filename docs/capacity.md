@@ -404,6 +404,7 @@ after the restore. Nothing may run during the switch for about the dump and rest
 
 | Date | SHA | Database GB | Dump GB | Dump s | Restore s | Restored GB | Notes |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-02 | `a27fd07` | 35.12 | 4.10 | 514.7 | 2,069.6 | 31.77 | The rehearsal (NEU-2710), 23:26 to 00:13 UTC: `gold` `20261202T193339Z`, `gold_prev` `20261130T093124Z`, 64 tables with data. Dump and restore together 43m04s. Free disk 132 GB before, 95 GB with the dump and both copies, 137 GB after emptying `fundlens-db`. |
 
 ## Triggers
 
