@@ -52,12 +52,12 @@ backup (ops, NEU-2712).
 | Host | `music-box-dancer` (tailnet `hetzner-01`) |
 | Coolify project / environment | `fundlens` / `production` |
 | The API's resource | Docker Compose, UUID `lvch8zyndujjzkz16ksys8im` ([coolify-setup.md](coolify-setup.md)): `api`, `pipeline`, and until step 6 `fundlens-postgres` |
-| The old database | Until step 6. Service `fundlens-postgres`: `postgres:18`, user and database `fundlens`, volume `postgres` at `/var/lib/postgresql`, which Docker names `lvch8zyndujjzkz16ksys8im_postgres` (step 6.1 reads the name from the box). Its tuning was in `docker-compose.prod.yml` |
+| The old database | Until step 6. Service `fundlens-postgres`: `postgres:18`, user and database `fundlens`, volume `postgres` at `/var/lib/postgresql`, which Docker names `lvch8zyndujjzkz16ksys8im_postgres` (step 6.1 reads the name from the box). Its tuning was in `docker-compose.prod.yml`. **Gone since 2026-12-03:** the service with PR #294, the volume in step 6.5 (Log) |
 | The new database | Coolify PostgreSQL resource `fundlens-db`, same project and environment, UUID `oyz6158qcyhfzgb2masioluy` (Log, 2026-12-02). Its container's name is the UUID, on the `coolify` network. Its data is on the named volume `postgres-data-oyz6158qcyhfzgb2masioluy` at `/var/lib/postgresql` |
 | Its password | Coolify's generated one, letters and digits only. Vault item `fundlens-db`, in the business vault beside `fundlens Postgres` |
 | Its URL, from step 5 | `postgresql://fundlens:<fundlens-db password>@<fundlens-db UUID>:5432/fundlens` |
 | Today's `DATABASE_URL` | `postgresql://fundlens:<POSTGRES_PASSWORD>@fundlens-postgres:5432/fundlens`. Until step 4 it is built in `docker-compose.prod.yml`. From step 4, `api` and `pipeline` read the Coolify entry of step 3, which holds the same value until step 5 changes it |
-| The switch's dump | `/home/tom/fundlens-db-move/fundlens-switch-20261203.dump` on the VM, 4.10 GB (Log, 2026-12-03). Kept until the project's last ticket closes: the only way back once step 6 deletes the old volume |
+| The switch's dump | `/home/tom/fundlens-db-move/fundlens-switch-20261203.dump` on the VM, 4.10 GB (Log, 2026-12-03). Kept until the project's last ticket closes: the only way back, now that step 6 has deleted the old volume (2026-12-03) |
 
 **The tuning.** The same as `fundlens-postgres`'s (v1 spec §10.1). From this resource on, it lives in the Coolify
 UI, not in git, and this table is where it is written down. Step 1.2 corrects the *Where* column if Coolify puts a
@@ -927,6 +927,12 @@ echo "free: $(free_gb) GB"
   kilobytes holds only the roles. The log's last run ends in `Backup complete`, and names no failed container.
 - The live build and the rollback target, read from `fundlens-db`.
 
+> 2026-12-03, after the run (NEU-2713): the date floor above compares the wrong time. A dump's file is dated when
+> the dump ended, but the dump holds the database as it was when the dump began. So what must come after the switch
+> is the run's `Starting backup` line in the log, which `tail -20` does not reach. On the day, the file passed the
+> floor although its run had begun at 02:00 UTC, and a fresh dump was taken by a hand run of ops's
+> `backup-postgres.sh` (Log). The size to expect is 2.81 GB, not spec §4.9's 0.7 GB.
+
 Any line that differs is a reason to stop and bring it to the ticket. A container still using the volume is the
 old one, stopped: remove it as step 6.2 does.
 
@@ -1086,3 +1092,39 @@ a reply to NEU-2713's checklist comment.
 - **6.3:** the `POSTGRES_PASSWORD` entry was deleted from the resource in Coolify, with no redeploy.
 
 **Pending:** step 6.4, across the merge of this entry's PR; then step 6.5.
+
+### 2026-12-03 — Steps 6.4 and 6.5 run: the old volume is deleted (NEU-2713)
+
+Run across PR #295's merge, at 22:30:04 UTC on Thursday 2026-12-03 as `c80852a`, and until 22:50 UTC. Each step's
+output is in a reply to NEU-2713's checklist comment.
+
+- **6.4, across PR #295's merge:** `fundlens-db`'s start time was `2026-12-02T23:20:14.085142653Z` before the merge
+  and after its deploy. The `api` container went from `…-20261203T221839` to `…-20261203T223016`, and its
+  `service.version` from `5d2c3e6` to `c80852a`. **A second merge deployed the API and left the database running.**
+  No `fundlens-postgres` container came back. The *Environment Variables* list was not looked at again in Coolify
+  after this deploy.
+- **6.5, the two rollbacks: run, not waived.** At 22:32:25 UTC the first `publish --rollback` made
+  `20261130T093124Z` live, and at 22:33:45 UTC the second put `20261202T193339Z` back. Both gave `exit=0` and took
+  about 76 s, nearly all of it the Cloudflare purge. `gold.meta` and `gold_prev.meta` ended as they began. With
+  step 5.5's comparison, the switch's checks are in but for the snapshot of the API, which cannot be taken after
+  the fact.
+- **6.5, the volume confirmed** (22:41 UTC): `old-mounts.txt` and `docker volume inspect` both named
+  `lvch8zyndujjzkz16ksys8im_postgres`, created `2026-10-30T05:18:42+01:00`. No container used it, and
+  `fundlens-db` was on `postgres-data-oyz6158qcyhfzgb2masioluy`. The old volume was **40 GB** (`du --si`). The
+  switch's dump was at its path, 4,101,306,814 bytes. **162 GB** was free.
+- **6.5, the dump from `fundlens-db`:** the file in staging was dated 03:10:23 UTC, after the step's floor, but its
+  run had begun at 02:00 UTC, before the switch ended: the floor compares the wrong time (the note under the step).
+  So ops's `backup-postgres.sh` was run by hand, from 22:44:38 to 22:47:33 UTC: nine containers, no failure or
+  retry, `Backup complete`, `exit=0`. Its dump of `fundlens-db`, written at 22:45:07 UTC, has no `COPY gold…`
+  statement and six `COPY app.…` statements. It is **2.81 GB** (2,811,118,637 bytes), the same size to the byte as
+  the night's. So the night's dump was most likely whole too, and spec §4.9's "about 0.7 GB" is out of date.
+- **6.5, the volume deleted** (22:50 UTC, by Tom): `docker volume rm lvch8zyndujjzkz16ksys8im_postgres`, and then
+  `docker volume ls | grep -c` printed `0`. `fundlens health` gave `postgres: ok`, `r2: ok`, `exit=0`, on
+  `c80852a`. The switch's dump was still at its path. **Free disk went from 162 GB to 214 GB:** the volume's 40 GB,
+  and most of the rest from the hand run of the backup, which replaced the night's 23.4 GB of staging dumps with
+  9.0 GB.
+
+From here the switch's dump, `/home/tom/fundlens-db-move/fundlens-switch-20261203.dump`, is the only way back to
+the database as it was at 01:27 UTC on 2026-12-03. It stays on the VM until the project's last ticket closes.
+
+**Pending:** nothing in this runbook.
