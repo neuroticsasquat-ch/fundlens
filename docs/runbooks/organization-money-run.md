@@ -1,5 +1,9 @@
 # Runbook: the 2024 production run with organization money
 
+> **2026-12-03 (NEU-2713):** this runbook is the record of a run that happened, and it is not kept current. Its
+> commands name `fundlens-postgres`, the compose service that held the database until 2026-12-03. The database is
+> now the Coolify resource `fundlens-db`: [weekly.md](weekly.md) → *Facts* says where things run now.
+
 How to put organization money live on real data (NEU-2136; spec §4, §7.1; ADR-0011). Run 2024's silver again
 with NEU-2131's `organization_receipt` and NEU-2132's blank-entity-type classifier, then resolve, validate, load
 and publish it. Check what moved against what NEU-2132's prod query predicted, then check seven committees against

@@ -17,7 +17,11 @@ Steps 4 and 5 are NEU-2711's:
 5. **Switch:** dump the whole database again, restore it into `fundlens-db`, compare the two, point the entry at
    `fundlens-db` and redeploy.
 
-Step 6, removing `fundlens-postgres`, is NEU-2713's. Each ticket appends its steps here.
+Step 6 is NEU-2713's:
+
+6. **Remove the old service.** The compose file loses `fundlens-postgres`; after its deploy the old container is
+   gone, and the `POSTGRES_PASSWORD` entry is deleted. A later merge is shown to leave `fundlens-db` running. Last,
+   the old volume is deleted, which cannot be undone.
 
 Run each step once, top to bottom, on `music-box-dancer`. Append to the [Log](#log) at the bottom; never rewrite it.
 
@@ -47,8 +51,8 @@ backup (ops, NEU-2712).
 | --- | --- |
 | Host | `music-box-dancer` (tailnet `hetzner-01`) |
 | Coolify project / environment | `fundlens` / `production` |
-| The API's resource | Docker Compose, UUID `lvch8zyndujjzkz16ksys8im` ([coolify-setup.md](coolify-setup.md)): `api`, `pipeline`, `fundlens-postgres` |
-| The old database | Service `fundlens-postgres`: `postgres:18`, user and database `fundlens`, volume `postgres` at `/var/lib/postgresql`. Its tuning is in `docker-compose.prod.yml` |
+| The API's resource | Docker Compose, UUID `lvch8zyndujjzkz16ksys8im` ([coolify-setup.md](coolify-setup.md)): `api`, `pipeline`, and until step 6 `fundlens-postgres` |
+| The old database | Until step 6. Service `fundlens-postgres`: `postgres:18`, user and database `fundlens`, volume `postgres` at `/var/lib/postgresql`, which Docker names `lvch8zyndujjzkz16ksys8im_postgres` (step 6.1 reads the name from the box). Its tuning was in `docker-compose.prod.yml` |
 | The new database | Coolify PostgreSQL resource `fundlens-db`, same project and environment, UUID `oyz6158qcyhfzgb2masioluy` (Log, 2026-12-02). Its container's name is the UUID, on the `coolify` network. Its data is on the named volume `postgres-data-oyz6158qcyhfzgb2masioluy` at `/var/lib/postgresql` |
 | Its password | Coolify's generated one, letters and digits only. Vault item `fundlens-db`, in the business vault beside `fundlens Postgres` |
 | Its URL, from step 5 | `postgresql://fundlens:<fundlens-db password>@<fundlens-db UUID>:5432/fundlens` |
@@ -726,6 +730,230 @@ path in the Log, and in the PR that logs the switch, in the Facts table's *The s
 Then append the Log entry: the date, each step's results as above, the dump's path, and how long the API was down
 (step 5.6).
 
+## 6. Remove the old service
+
+NEU-2713's PR deletes the `fundlens-postgres` service, the `postgres` volume's entry, both `depends_on` blocks and
+`POSTGRES_PASSWORD` from `docker-compose.prod.yml`. Merging it deploys it. Steps 6.1 to 6.4 can be undone: the old
+volume still holds the database as it was at the switch. **Step 6.5 deletes that volume and cannot be undone.**
+
+**When.** After NEU-2712: the nightly backup must already name `fundlens-db`. Step 6.1 checks the installed
+script, and step 6.5 checks that a dump has come from it.
+Merge with nothing running in `pipeline`, as for any merge, and not on Sunday from 03:00 UTC until the weekly run
+ends. For this one merge, stay out of 02:00 to 02:30 UTC too: until the old container is gone the nightly backup
+still dumps it, whole, like any Postgres container it finds, and a merge during that dump ends it and fails the
+night (ops `backups/postgres.md`). Once it is gone the script no longer finds it, and nothing requires it: ops's
+`REQUIRED_CONTAINERS` names `fundlens-db` alone.
+
+Every step is in the tmux session of step 0. If the session is gone, paste step 0's helpers again: `fl`, `pgold`,
+`pgnew`, `free_gb` and `$D` are all used here. Steps 6.1 and 6.5 begin by checking for them, because without them
+two of step 6.1's checks pass falsely: `docker top` fails and the line prints `nothing running`, and `grep -c ""`
+counts every line of the backup script (2026-12-03, Log).
+
+### 6.1 Before the merge
+
+```bash
+# VM, in tmux
+cd ~/fundlens-db-move
+type fl pgold pgnew free_gb > /dev/null && [ -n "$D" ] && echo "helpers ok, D=$D" || echo "STOP: paste step 0's helpers"
+date -u
+docker top "$(fl pipeline)" | grep -E 'fundlens (run|transform|resolve|load|publish|adjudicate|dataset)' || echo "nothing running"
+docker ps --filter name=lvch8zyndujjzkz16ksys8im --format '{{.Names}}\t{{.Status}}'
+for s in api pipeline; do
+  printf '%s: ' "$s"; docker exec "$(fl "$s")" printenv DATABASE_URL | sed -E 's#(://[^:]+:)[^@]+@#\1***@#'
+done
+echo "old: $(pgold -Atc "select count(*) from pg_stat_activity where datname = 'fundlens' and backend_type = 'client backend' and pid <> pg_backend_pid()") clients"
+docker inspect -f '{{range .Mounts}}{{.Type}} {{.Name}} -> {{.Destination}}{{"\n"}}{{end}}' "$(fl fundlens-postgres)" | tee old-mounts.txt
+docker inspect -f '{{.Id}} {{.State.StartedAt}}' "$D" | tee db-before-step6.txt
+grep -c "$D" /usr/local/bin/backup-postgres.sh
+```
+
+**Expected:** `helpers ok, D=oyz6158qcyhfzgb2masioluy`: on `STOP`, nothing below it counts, so paste step 0's
+helpers and run the block again. Not 02:00 to 02:30 UTC, and not Sunday after 03:00 UTC; `nothing running`, with no
+`command not found` above it; `api`, `pipeline` and `fundlens-postgres` `Up`. Both services print `postgresql://fundlens:***@oyz6158qcyhfzgb2masioluy:5432/fundlens`,
+and the old database has `0 clients`: nothing has read it since the switch. Then the old container's one mount,
+`volume lvch8zyndujjzkz16ksys8im_postgres -> /var/lib/postgresql`, and `fundlens-db`'s container id and start time.
+Paste the start time into the ticket. Last, `2` or more: the installed backup script names `fundlens-db`'s UUID, in
+`REQUIRED_CONTAINERS` and in `FUNDLENS_DB_CONTAINER` (ops NEU-2712). `0` means the script still requires the old
+container, and the first night after this merge would fail: install ops's script first (ops `backups/postgres.md`,
+*Install on the VM*).
+
+If the volume has another name, the box's name is the right one: write it in the Log, and use it wherever steps
+6.2 and 6.5 say `lvch8zyndujjzkz16ksys8im_postgres`. If a service names another host, or the old database has a
+client, stop: something still reads `fundlens-postgres`, and the switch (step 5.6) is not what is deployed.
+
+### 6.2 Merge, and check the deploy
+
+Merge NEU-2713's PR. When its deployment has finished in Coolify:
+
+```bash
+# VM, in tmux
+docker ps -a --filter name=lvch8zyndujjzkz16ksys8im --format '{{.Names}}\t{{.Status}}'
+docker ps --format '{{.Names}}' | grep -c '^fundlens-postgres-'
+docker exec "$(fl api)" fundlens health; echo "exit=$?"
+docker exec "$(fl api)" printenv OTEL_RESOURCE_ATTRIBUTES
+docker inspect -f '{{.Id}} {{.State.StartedAt}}' "$D" | diff - db-before-step6.txt && echo "fundlens-db untouched"
+docker volume ls --format '{{.Name}}' | grep -c '^lvch8zyndujjzkz16ksys8im_postgres$'
+```
+
+**Expected:** `api` and `pipeline` `Up`, each under a new deploy timestamp, `api` `(healthy)`, and no
+`fundlens-postgres` line; `0`; `postgres: ok`, `r2: ok`, `exit=0`; `service.version=` the PR's merge commit; then
+`fundlens-db untouched`, which says its container's id and start time are step 6.1's; then `1`, because a deploy
+does not delete a volume. Paste the `0` and the start time into the ticket.
+
+**If the old container is still listed,** Coolify did not remove the service's container when the service left the
+file (spec §3.6). Stop it and remove it by hand. Neither command touches the volume:
+
+```bash
+# VM, in tmux
+OLD=$(docker ps -a --format '{{.Names}}' | grep '^fundlens-postgres-lvch8zyndujjzkz16ksys8im'); echo "$OLD"
+docker stop "$OLD" && docker rm "$OLD"
+docker ps -a --format '{{.Names}}' | grep -c '^fundlens-postgres-'
+```
+
+**Expected:** the old container's name, twice more from `stop` and `rm`, then `0`. Write in the Log which happened:
+Coolify removed it, or it was removed by hand. The cutover's ticket relies on the answer for `pipeline` (spec §4.10).
+
+If the health check fails, or a `diff` line shows `fundlens-db` restarted, bring it to the ticket before going on.
+To go back, revert the PR: the old volume is intact, and the service comes back on it at the next deploy.
+
+### 6.3 Delete the `POSTGRES_PASSWORD` entry
+
+In Coolify: the `fundlens` resource (`lvch8zyndujjzkz16ksys8im`) → *Environment Variables* (production) →
+`POSTGRES_PASSWORD` → delete it, and confirm. Nothing reads it: the compose file no longer names it, and
+`DATABASE_URL` holds `fundlens-db`'s own password. No redeploy is needed.
+
+**Check:** the list has no `POSTGRES_PASSWORD` entry. Step 6.4 looks again after the next deploy, since Coolify
+seeds an entry for every `${NAME}` it finds in the compose file, and the file now has none for it.
+
+### 6.4 The next merge leaves `fundlens-db` running
+
+The project's point: a merge that deploys the API no longer restarts the database (spec §2, *Done when*). Step
+6.2 showed it for NEU-2713's own merge. Show it once more for the next merge that deploys the API. Until the
+watch paths of NEU-2715 are set, every merge deploys, so any PR will do: a PR that logs steps 6.1 to 6.3 is one.
+
+Before that merge:
+
+```bash
+# VM, in tmux
+docker inspect -f '{{.State.StartedAt}}' "$D" | tee db-started-before.txt
+{ fl api; docker exec "$(fl api)" printenv OTEL_RESOURCE_ATTRIBUTES; } | tee api-before.txt
+```
+
+**Expected:** `fundlens-db`'s start time, the `api` container's name and its `service.version=<sha>`.
+
+After the merge, when its deployment has finished:
+
+```bash
+# VM, in tmux
+docker inspect -f '{{.State.StartedAt}}' "$D" | tee db-started-after.txt
+diff db-started-before.txt db-started-after.txt && echo "same start time"
+{ fl api; docker exec "$(fl api)" printenv OTEL_RESOURCE_ATTRIBUTES; } | diff - api-before.txt
+docker ps --format '{{.Names}}' | grep -c '^fundlens-postgres-'
+```
+
+**Expected:** the same start time twice over, and `same start time`. Then `diff` prints both lines changed: a new
+`api` container name and a new `service.version`, which is what shows the merge deployed the API. Then `0`. Paste
+the two start times and the two `service.version` values into the ticket. In Coolify, the resource's
+*Environment Variables* still has no `POSTGRES_PASSWORD` entry.
+
+If `diff` prints nothing for `api`, that merge did not deploy it: wait for one that does, and run the second
+block again.
+
+### 6.5 Delete the old volume
+
+**This cannot be undone.** Do it last, and only when all of these hold: the switch's checks passed (below), steps
+6.2 and 6.4 passed, a dump has come from `fundlens-db` since the switch, and the switch's dump is still on the VM.
+From here the switch's dump is the only way back.
+
+**The switch's checks are not all in.** Spec §4.2 lets the volume go "once step 5's checks have passed". Step 5.5's
+comparison passed, but the switch was a hard cutover and left two checks out (Log, 2026-12-03): step 5.2's
+snapshot of the API with step 5.7's comparison against it, and step 5.7's two `publish --rollback`s. The snapshot
+cannot be taken after the fact: the API has answered from `fundlens-db` since the switch. The rollbacks can still
+be run, and they are what proves `gold_prev` came across by swapping it in. Run them now, on a weekday, with nothing
+running in `pipeline`:
+
+```bash
+# VM, in tmux
+docker top "$(fl pipeline)" | grep -E 'fundlens (run|transform|resolve|load|publish|adjudicate|dataset)' || echo "nothing running"
+pgnew -Atc "select 'gold ' || build_id from gold.meta union all select 'gold_prev ' || build_id from gold_prev.meta order by 1" | tee meta-before-rollback.txt
+docker exec "$(fl pipeline)" fundlens publish --rollback; echo "exit=$?"
+docker exec "$(fl pipeline)" fundlens publish --rollback; echo "exit=$?"
+pgnew -Atc "select 'gold ' || build_id from gold.meta union all select 'gold_prev ' || build_id from gold_prev.meta order by 1" | diff - meta-before-rollback.txt && echo "gold.meta as before"
+```
+
+**Expected:** `nothing running`; the two builds; then `rolled back: build <gold_prev's> is live`, `build <gold's> is
+now gold_prev` and `exit=0`; then the same two lines the other way round and `exit=0`; then `gold.meta as before`.
+Paste it into the ticket. Each rollback purges the Cloudflare zone and rewrites `markers/live.json`, so for the
+seconds between the two the site serves the previous build. If a rollback fails, stop: the old volume still holds
+`gold_prev` as it was, and that is the reason not to delete it yet.
+
+Leaving the rollbacks out is Tom's call, not this runbook's: if he waives them, the ticket says so, and the Log
+entry records that `gold_prev` is proven by step 5.5's row counts and `gold_prev.meta` alone.
+
+Then confirm the volume by name, and that nothing uses it:
+
+```bash
+# VM, in tmux
+cd ~/fundlens-db-move
+type fl pgold pgnew free_gb > /dev/null && [ -n "$D" ] && echo "helpers ok, D=$D" || echo "STOP: paste step 0's helpers"
+V=lvch8zyndujjzkz16ksys8im_postgres
+cat old-mounts.txt
+docker volume inspect -f '{{.Name}} {{.CreatedAt}} {{.Mountpoint}}' "$V"
+docker ps -a --filter volume="$V" --format '{{.Names}}\t{{.Status}}'
+docker inspect -f '{{range .Mounts}}{{.Type}} {{.Name}} -> {{.Destination}}{{"\n"}}{{end}}' "$D"
+sudo du -sh --si "$(docker volume inspect -f '{{.Mountpoint}}' "$V")"
+ls -l "$(cat dump-path.txt)"
+sudo ls -l --time-style=+%FT%T%z "/var/backups/postgres/staging/$D.sql"
+sudo tail -20 /var/log/postgres-backup.log
+pgnew -Atc "select 'gold ' || build_id from gold.meta union all select 'gold_prev ' || build_id from gold_prev.meta order by 1"
+echo "free: $(free_gb) GB"
+```
+
+**Expected, each one:**
+
+- `helpers ok, D=oyz6158qcyhfzgb2masioluy`. On `STOP`, paste step 0's helpers and run the block again.
+- `old-mounts.txt` names the same volume as `$V`: the one the old container mounted in step 6.1.
+- `docker volume inspect` prints that name, a creation date of 2026-10-30 or near it, the day of the first
+  deploy ([coolify-setup.md](coolify-setup.md) Log), and a mountpoint ending
+  `/lvch8zyndujjzkz16ksys8im_postgres/_data`.
+- **No container uses it:** `docker ps -a --filter volume=` prints nothing.
+- **`fundlens-db` is on another volume:** its mounts are the `bind` of its configuration and
+  `volume postgres-data-oyz6158qcyhfzgb2masioluy -> /var/lib/postgresql`. That name must not be `$V`.
+- The old volume's size, about 35 GB or more.
+- The switch's dump, 4,101,306,814 bytes, at `/home/tom/fundlens-db-move/fundlens-switch-20261203.dump`.
+- The latest dump of `fundlens-db` in the backup's staging directory. It must be dated after the switch ended, at
+  `2026-12-03T03:33+0100` (02:33 UTC): a dump the nightly run began at 02:00 UTC that day was taken mid-restore.
+  It must also be hundreds of megabytes, not kilobytes: spec §4.9 expected about 0.7 GB, and a dump of a few
+  kilobytes holds only the roles. The log's last run ends in `Backup complete`, and names no failed container.
+- The live build and the rollback target, read from `fundlens-db`.
+
+Any line that differs is a reason to stop and bring it to the ticket. A container still using the volume is the
+old one, stopped: remove it as step 6.2 does.
+
+Then delete it. The name is typed out, not `$V`, so that what is deleted is what was read above:
+
+```bash
+# VM, in tmux
+docker volume rm lvch8zyndujjzkz16ksys8im_postgres
+docker volume ls | grep -c 'lvch8zyndujjzkz16ksys8im_postgres'
+docker exec "$(fl api)" fundlens health; echo "exit=$?"
+ls -l "$(cat dump-path.txt)"
+echo "free: $(free_gb) GB"
+```
+
+**Expected:** the volume's name, from `rm`; then `0`; `postgres: ok`, `r2: ok`, `exit=0`; the dump, still there;
+and free disk up by about the volume's size. Paste the `0` and the dump's line into the ticket. `volume is in use`
+from `rm` means a container still holds it: find it with the `docker ps -a --filter volume=` line above.
+
+**The way back, from here.** `pg_restore` the switch's dump into an empty `fundlens` database, as step 5.4 does:
+`fundlens-db` emptied as step 5.4's error path shows, or a new `postgres:18`. It holds the database as it was at
+01:27 UTC on 2026-12-03, so whatever a run has written to `app` since is lost, and gold is rebuilt by a `load` and
+a `publish`. The nightly backup holds `app` as of last night (ops `backups/postgres.md`, *Restore*). **Keep the
+dump** until the project's last ticket closes.
+
+Then append the Log entry: the date, each step's results, whether Coolify removed the old container, whether the
+two rollbacks were run or waived, the volume's name and size, and free disk before and after.
+
 ## Log
 
 <!-- Append entries below; never rewrite one. -->
@@ -824,3 +1052,18 @@ From here `fundlens-postgres` is idle, and reverting the entry loses whatever a 
 capacity row is under [capacity.md](../capacity.md) → *Database move*.
 
 **Pending:** NEU-2712 (the nightly backup names `fundlens-db`), then NEU-2713 (step 6).
+
+### 2026-12-03 — Step 6 written (NEU-2713)
+
+Written from `main` at `cc0870e`, from spec §4.2 step 6 and §3.6. The PR that adds it is step 6.2's: it removes
+`fundlens-postgres` from `docker-compose.prod.yml`. Step 6's commands are what the spec expects, not yet what was
+seen: whether Coolify removes the old container by itself, and the old volume's name, are read from the box in
+steps 6.1 and 6.2. The same PR points `pg()` at `fundlens-db` in the runbooks that are still run, and marks the
+others as records.
+
+Step 6.1's first run, at 22:12 UTC before the merge, was in a shell without step 0's helpers. Every `fl` and
+`pgold` line failed, yet two checks read as passes: `nothing running`, printed because `docker top` failed, and
+`286` from `grep -c ""`, the backup script's line count. Steps 6.1 and 6.5 now begin with a check for the helpers
+and `$D`.
+
+**Pending:** step 6, after that PR is merged.

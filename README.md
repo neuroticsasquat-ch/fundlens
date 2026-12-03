@@ -103,7 +103,9 @@ pre-commit install
 
 ## Production
 
-`docker-compose.prod.yml` is deployed by Coolify (`api`, an idle `pipeline` and Postgres 18); set it up
+`docker-compose.prod.yml` is deployed by Coolify (`api` and an idle `pipeline`). Postgres 18 is a Coolify
+database resource of its own, `fundlens-db`, which no deploy recreates
+([docs/runbooks/database-move.md](docs/runbooks/database-move.md), ADR-0014). The services were set up
 with [docs/runbooks/coolify-setup.md](docs/runbooks/coolify-setup.md), after Part A of
 [docs/runbooks/cloudflare-setup.md](docs/runbooks/cloudflare-setup.md) (DNS, R2, tokens, the SPA's
 Worker). `task prod:check` validates the file, as CI does. The first data run, 2024 end to end, is

@@ -46,8 +46,9 @@ ssh hetzner-01
 fl() { docker ps --format '{{.Names}}' | grep "^$1-lvch8zyndujjzkz16ksys8im" | head -1; }
 # A query from stdin against resolution's working file, read-only; `$surname` in it is the first argument.
 rq() { docker exec -i "$(fl pipeline)" python -c 'import sys, duckdb; duckdb.connect("/data/fundlens/resolution/resolve.duckdb", read_only=True).sql(sys.stdin.read(), params={"surname": sys.argv[1]}).show(max_width=250, max_rows=200)' "$1"; }
-# psql in the fundlens database.
-pg() { docker exec "$(fl fundlens-postgres)" psql -U fundlens -d fundlens "$@"; }
+# psql in the fundlens database: the Coolify resource `fundlens-db`, whose container is named by its UUID
+# (database-move.md Facts). `-i`, so a query can come from stdin (`pg < file.sql`).
+pg() { docker exec -i oyz6158qcyhfzgb2masioluy psql -U fundlens -d fundlens "$@"; }
 ```
 
 **Expected:** no output. `rq` fails with `Could not set lock on file` while a `resolve --full` is running:

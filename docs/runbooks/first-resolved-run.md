@@ -1,5 +1,9 @@
 # Runbook: first resolved production run (2024)
 
+> **2026-12-03 (NEU-2713):** this runbook is the record of a run that happened, and it is not kept current. Its
+> commands name `fundlens-postgres`, the compose service that held the database until 2026-12-03. The database is
+> now the Coolify resource `fundlens-db`: [weekly.md](weekly.md) → *Facts* says where things run now.
+
 How to resolve donors on real data for the first time and put the donor routes live (NEU-2079; spec
 §6.3–§6.6, §5.5, §7.1–§7.2, §10.5, §10.6). It runs on `music-box-dancer`, one step at a time, and
 checks each one: `resolve --full` over the 2024 build NEU-2078 transformed, then `load` and `publish`.

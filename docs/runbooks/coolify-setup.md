@@ -1,5 +1,9 @@
 # Runbook: Coolify project setup
 
+> **2026-12-03 (NEU-2713):** this runbook is the record of a run that happened, and it is not kept current. Its
+> commands name `fundlens-postgres`, the compose service that held the database until 2026-12-03. The database is
+> now the Coolify resource `fundlens-db`: [weekly.md](weekly.md) → *Facts* says where things run now.
+
 How to stand up fundlens's production services on Coolify (NEU-2032; spec §3.2, §10.1, §10.3, §10.4):
 the `api`, the idle `pipeline` and `fundlens-postgres` from `docker-compose.prod.yml`, their environment,
 Bugsink crash reporting, the two Uptime Kuma push monitors and the nightly Postgres backup. Run it once,

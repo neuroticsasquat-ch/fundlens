@@ -1,5 +1,9 @@
 # Runbook: first production run (2024)
 
+> **2026-12-03 (NEU-2713):** this runbook is the record of a run that happened, and it is not kept current. Its
+> commands name `fundlens-postgres`, the compose service that held the database until 2026-12-03. The database is
+> now the Coolify resource `fundlens-db`: [weekly.md](weekly.md) → *Facts* says where things run now.
+
 How to run the pipeline for the first time on real data (NEU-2046; spec §5.1, §5.5, §10.5, §10.6). It runs
 the 2024 cycle on `music-box-dancer`, one step at a time, and checks each step: `extract`, `seats`,
 `transform`, `load`, `publish`. Then it checks the result at `fundlens.org` against FEC.gov, and starts
