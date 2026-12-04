@@ -60,8 +60,8 @@ jobs:
     with:
       working-directory: frontend
 
-  # Coolify deploys docker-compose.prod.yml; a typo in it would otherwise surface only there.
-  # Warnings about its unset secrets are expected.
+  # Coolify deploys docker-compose.prod.yml (the API) and docker-compose.worker.yml (the worker); a
+  # typo in either would otherwise surface only there. Warnings about unset secrets are expected.
   prod-check:
     runs-on: ubuntu-latest
     steps:
@@ -69,6 +69,7 @@ jobs:
         with:
           persist-credentials: false
       - run: docker compose -f docker-compose.prod.yml config --quiet
+      - run: docker compose -f docker-compose.worker.yml config --quiet
 
   # Spec §7.2: the SPA's client types are generated from the API's OpenAPI document, and both
   # are committed. Regenerating them here must change nothing, so a contract change that lands

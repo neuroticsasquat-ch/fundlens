@@ -13,9 +13,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 # resource attributes come from the deploy env (spec §10.1).
 ENV OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 
-# tini: in the worker, `prefect worker start` runs under it as PID 1 (the start script comes with
-# NEU-2719, deploy hardening spec §4.4), so a flow run's child processes are reaped and a stop
-# signal reaches Prefect's process.
+# tini: in the worker, `prefect worker start` runs under it as PID 1 (docker-compose.worker.yml
+# runs scripts/fundlens-worker.sh under it, deploy hardening spec §4.4), so a flow run's child
+# processes are reaped and a stop signal reaches Prefect's process.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends tini \
     && rm -rf /var/lib/apt/lists/*

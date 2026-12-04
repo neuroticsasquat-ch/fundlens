@@ -30,3 +30,10 @@ docker run --rm --entrypoint sh "$1" -c '
   find /app/orchestration /app/scripts ! -readable | { ! grep .; }
   echo "orchestration/ and scripts/ readable by $(id -un)"
 '
+# The worker's command (docker-compose.worker.yml): tini runs the start script by its path.
+docker run --rm --entrypoint sh "$1" -c '
+  set -eu
+  command -v tini
+  test -x /app/scripts/fundlens-worker.sh
+  echo "fundlens-worker.sh executable by $(id -un)"
+'
