@@ -106,9 +106,10 @@ tasks:
       - "{{.EXEC}} python -m fundlens.fec.refresh_headers {{.CLI_ARGS}}"
 
   prod:check:
-    desc: Validate docker-compose.prod.yml (warnings about unset secrets are expected)
+    desc: Validate both production compose files, the API's and the worker's (warnings about unset secrets are expected)
     cmds:
       - "{{.COMPOSE}} -f docker-compose.prod.yml config --quiet"
+      - "{{.COMPOSE}} -f docker-compose.worker.yml config --quiet"
   image:check:
     desc: Build the prod image, check it does not run as root, and run CI's smoke test on it
     # What CI's image job does (.github/workflows/ci.yml `image`), on the host's Docker.

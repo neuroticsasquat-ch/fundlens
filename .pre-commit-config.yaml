@@ -83,7 +83,7 @@ repos:
         entry: task prod:check
         language: system
         pass_filenames: false
-        files: ^docker-compose\.prod\.yml$
+        files: ^docker-compose\.(prod|worker)\.yml$
 
       # CI's image job: the prod image builds, runs as non-root and passes .github/ci/smoke.sh.
       - id: image-check

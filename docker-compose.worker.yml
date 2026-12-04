@@ -1,0 +1,101 @@
+# The worker: the Coolify Docker Compose resource `fundlens-worker` in project `fundlens`, built
+# from `main` (deploy hardening spec §4.1, §4.4, ADR-0014). A resource of its own beside the API's
+# docker-compose.prod.yml, so that its deploys can be gated without gating the API's: its Coolify
+# pre-deployment command, `python -m fundlens.deploy_gate`, exits 1 while anything runs in it, and
+# Coolify then stops the deploy that would end the run.
+#
+# The same `prod` image as the API, running a Prefect process worker on pool `fundlens-jobs` (spec
+# §4.8). Every hand run is a `docker exec` into it, where the gate sees it. No ports, no Traefik
+# labels, no `depends_on`. It reaches the shared Prefect server over the `coolify` network
+# ("Connect to Predefined Network" on in Coolify).
+#
+# docker-compose.prod.yml's header applies here too: Coolify stores each `${NAME:-default}` once
+# as a UI entry, and the UI entry is what reaches the container. This resource's UI environment is
+# `pipeline`'s, copied (spec §4.4), and a value changed in one resource's UI must be changed in
+# the other's.
+#
+# tests/unit/test_worker_compose.py holds this file to `pipeline`'s: the same variables with the
+# same expressions, plus the two Prefect ones; the same mount paths; and the health check the
+# deploy gate allows.
+services:
+  fundlens-worker:
+    build:
+      context: .
+      target: prod
+    # tini as PID 1 (`-g`: a stop signal goes to the whole process group), so a flow run's
+    # children are reaped and a stop reaches Prefect's process. Not `init:`, which would put
+    # Docker's init in front of it.
+    command: ["tini", "-g", "--", "/app/scripts/fundlens-worker.sh", "fundlens-jobs"]
+    # As `pipeline`: 40 GB of the box's 62 GB, with DuckDB held to 32 GB inside it.
+    mem_limit: 40g
+    # As `pipeline` (NEU-2399): a load reads every cycle's silver build plus DuckDB's spill files.
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 524288
+    environment:
+      # Every variable `pipeline` has in docker-compose.prod.yml, with the same expression. The
+      # comments there say what each is for.
+      DATABASE_URL: "${DATABASE_URL}"
+      R2_ENDPOINT: "${R2_ENDPOINT}"
+      R2_ACCESS_KEY_ID: "${R2_ACCESS_KEY_ID}"
+      R2_SECRET_ACCESS_KEY: "${R2_SECRET_ACCESS_KEY}"
+      R2_BUCKET: "${R2_BUCKET:-fundlens-data}"
+      R2_PUBLIC_BUCKET: "${R2_PUBLIC_BUCKET:-fundlens-public}"
+      # A literal: it has to match the volume mount paths below.
+      DATA_DIR: "/data/fundlens"
+      LOG_LEVEL: "${LOG_LEVEL:-INFO}"
+      CLOUDFLARE_ZONE_ID: "${CLOUDFLARE_ZONE_ID:-}"
+      CLOUDFLARE_API_TOKEN: "${CLOUDFLARE_API_TOKEN}"
+      DEEPINFRA_API_KEY: "${DEEPINFRA_API_KEY}"
+      ADJUDICATE_MODEL: "${ADJUDICATE_MODEL:-deepseek-ai/DeepSeek-V4-Flash}"
+      DUCKDB_MEMORY_LIMIT: "${DUCKDB_MEMORY_LIMIT:-32GB}"
+      DUCKDB_THREADS: "${DUCKDB_THREADS:-6}"
+      DATASET_COPY_WORKERS: "${DATASET_COPY_WORKERS:-16}"
+      SENTRY_DSN: "${SENTRY_DSN}"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector-b144lcfm2xe4mxo73dg7b8z9:4318}"
+      # `fundlens-pipeline`, as `pipeline`'s: SigNoz and Bugsink show a run where they show it
+      # today.
+      OTEL_RESOURCE_ATTRIBUTES: "service.name=fundlens-pipeline,deployment.environment=production,service.version=${SOURCE_COMMIT:-unknown}"
+      KUMA_PUSH_WEEKLY: "${KUMA_PUSH_WEEKLY}"
+      KUMA_PUSH_PUBLISH: "${KUMA_PUSH_PUBLISH}"
+      # The shared server (ops docs/runbooks/prefect-server.md): http://prefect-server:4200/api,
+      # and its credential as `prefect:<password>`, the password from the vault item
+      # `prefect-server`. The password alone gets a 401. PREFECT_API_KEY is never set: the server
+      # authenticates with the auth string alone.
+      PREFECT_API_URL: "${PREFECT_API_URL}"
+      PREFECT_API_AUTH_STRING: "${PREFECT_API_AUTH_STRING}"
+    # `pipeline`'s four mounts, at its paths, on the volumes the API's resource created (below).
+    volumes:
+      - bronze:/data/fundlens/bronze
+      - silver:/data/fundlens/silver
+      - scratch:/data/fundlens/scratch
+      - resolution:/data/fundlens/resolution
+    # The worker's own endpoint (`--with-healthcheck`), asked with the image's Python: the image
+    # has no curl. After `CMD`, `HEALTH_PROBE_ARGV` in src/fundlens/deploy_gate.py, argument for
+    # argument: the gate allows a probe only by that exact list. The start period covers the
+    # script's 60 s wait for the server, the version guard and the register.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://localhost:8080/health', timeout=2).status == 200 else 1)"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 120s
+
+# The API's resource (`lvch8zyndujjzkz16ksys8im`) created these; Coolify prefixes a compose
+# volume with its resource's UUID. `external: true` with the full name, so this resource mounts
+# them as they are and creates none of its own: no data is copied, and the API keeps reading the
+# same `silver`. The names are the ones `docker volume ls` gave on the box (spec §3.6).
+volumes:
+  bronze:
+    external: true
+    name: lvch8zyndujjzkz16ksys8im_bronze
+  silver:
+    external: true
+    name: lvch8zyndujjzkz16ksys8im_silver
+  scratch:
+    external: true
+    name: lvch8zyndujjzkz16ksys8im_scratch
+  resolution:
+    external: true
+    name: lvch8zyndujjzkz16ksys8im_resolution
