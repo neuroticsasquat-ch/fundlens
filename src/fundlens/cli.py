@@ -97,9 +97,10 @@ def reporting(name: str, family: JobFamily | None) -> Generator[None]:
 
     Starts the job family's heartbeat, runs the block in an OTel span, and pushes `ok` when it
     finishes. On an exception it pushes `fail`, reports the exception once to Bugsink tagged
-    `pipeline_mode=<name>`, and re-raises, so the scheduled task still fails and Coolify hears
-    it too. A block that ends with `typer.Exit` is not a crash: it pushes by its exit code and
-    reports nothing. With no `family` there is no push monitor, and nothing is pushed.
+    `pipeline_mode=<name>`, and re-raises, so the command still fails and whatever started it
+    (the Prefect flow, or a shell) hears it too. A block that ends with `typer.Exit` is not a
+    crash: it pushes by its exit code and reports nothing. With no `family` there is no push
+    monitor, and nothing is pushed.
 
     Nested, the inner block reports a crash and the outer one does not report it again: the
     SDK's default dedupe integration drops an exception it has just sent, so Bugsink hears it
@@ -1080,7 +1081,8 @@ def run(
         bool,
         typer.Option(
             "--scheduled",
-            help="Push the `fundlens/weekly` monitor. The Coolify scheduled task's flag only.",
+            help="Push the `fundlens/weekly` monitor. Passed only by the Prefect deployment and"
+            " by a hand resume of a failed Sunday build.",
         ),
     ] = False,
     yes: Annotated[

@@ -104,4 +104,5 @@ RUN groupadd --system --gid 10001 fundlens \
 USER fundlens
 
 # No CMD: docker-compose.prod.yml gives each service its own (`api` runs uvicorn, `pipeline`
-# idles for Coolify's scheduled tasks; spec §3.2).
+# idles for the runbooks' `docker exec`; spec §3.2). The weekly run is the Prefect worker's
+# (orchestration/flows/deployments.py).
