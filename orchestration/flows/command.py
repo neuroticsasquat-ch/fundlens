@@ -25,8 +25,8 @@ from prefect.exceptions import MissingContextError
 from prefect.logging import get_run_logger
 from prefect.states import Completed, Failed
 
-# The command Coolify's scheduled task runs, wrapper included (spec §3.2). The wrapper is what
-# gives a run its root span in SigNoz, so it is not optional.
+# The command the flow runs, wrapper included, as Coolify's scheduled task ran it (spec §3.2).
+# The wrapper is what gives a run its root span in SigNoz, so it is not optional.
 WRAPPER = "/usr/local/bin/opentelemetry-instrument"
 # The app's console script, on the image's system Python, never /opt/prefect-venv's.
 FUNDLENS = "/usr/local/bin/fundlens"

@@ -22,9 +22,9 @@ def test_the_table_is_the_one_weekly_row() -> None:
     assert row.job == "weekly"
 
 
-def test_every_row_is_inactive_until_the_cutover() -> None:
-    # Spec §4.10: the cutover ticket sets the weekly row active, and nothing before it.
-    assert [row.flow for row in DEPLOYMENTS if row.active] == []
+def test_the_weekly_row_is_active() -> None:
+    # Spec §4.10: the cutover. Prefect schedules the weekly run; Coolify schedules nothing.
+    assert [row.flow for row in DEPLOYMENTS if row.active] == ["fundlens-weekly"]
 
 
 def test_every_flow_name_starts_with_fundlens() -> None:

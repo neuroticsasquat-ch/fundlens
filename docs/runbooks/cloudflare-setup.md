@@ -1,5 +1,9 @@
 # Runbook: Cloudflare setup
 
+> **2026-12-04 (NEU-2724):** this runbook is the record of a run that happened, and it is not kept current. Its
+> step 10 runs in `pipeline`, which has left the API's resource; hand commands run in the worker,
+> `fundlens-worker`. [weekly.md](weekly.md) → *Facts* says where things run now.
+
 How to put `fundlens.org` on Cloudflare and create everything fundlens needs there (NEU-2033; spec
 §10.2, §8, §3.2; ADR-0002, ADR-0003): the zone and its DNS, the two R2 buckets, the R2 and purge-only
 API tokens, the SPA's Worker with Workers Builds and its custom domain, and the cache and rate-limit

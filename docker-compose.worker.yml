@@ -10,13 +10,14 @@
 # ("Connect to Predefined Network" on in Coolify).
 #
 # docker-compose.prod.yml's header applies here too: Coolify stores each `${NAME:-default}` once
-# as a UI entry, and the UI entry is what reaches the container. This resource's UI environment is
-# `pipeline`'s, copied (spec §4.4), and a value changed in one resource's UI must be changed in
-# the other's.
+# as a UI entry, and the UI entry is what reaches the container. This resource's UI environment was
+# copied from the API resource's `pipeline` service (spec §4.4), which ran every step until it left
+# on 2026-12-04 (NEU-2724). A value the two resources share, changed in one resource's UI, must be
+# changed in the other's (docs/runbooks/weekly.md, Facts).
 #
-# tests/unit/test_worker_compose.py holds this file to `pipeline`'s: the same variables with the
-# same expressions, plus the two Prefect ones; the same mount paths; and the health check the
-# deploy gate allows.
+# tests/unit/test_worker_compose.py holds this file to docker-compose.prod.yml's `api`: every
+# variable the two share has the same expression, except `OTEL_RESOURCE_ATTRIBUTES`; the four mount
+# paths `pipeline` had; and the health check the deploy gate allows.
 services:
   fundlens-worker:
     build:
@@ -26,16 +27,19 @@ services:
     # children are reaped and a stop reaches Prefect's process. Not `init:`, which would put
     # Docker's init in front of it.
     command: ["tini", "-g", "--", "/app/scripts/fundlens-worker.sh", "fundlens-jobs"]
-    # As `pipeline`: 40 GB of the box's 62 GB, with DuckDB held to 32 GB inside it.
+    # Spec §3.2: 40 GB of the box's 62 GB, with DuckDB held to 32 GB inside it (NEU-2060's backfill).
     mem_limit: 40g
-    # As `pipeline` (NEU-2399): a load reads every cycle's silver build plus DuckDB's spill files.
+    # Docker's default soft limit is 1,024 open files. A load reads every cycle's live silver
+    # build plus DuckDB's spill files (the silver cache held 7,062 Parquet files on 2026-11-19).
+    # 2024's load failed with "too many open files" under 1,024 and passed under 65536 (NEU-2399).
+    # The hard limit is the one the box already gives.
     ulimits:
       nofile:
         soft: 65536
         hard: 524288
     environment:
-      # Every variable `pipeline` has in docker-compose.prod.yml, with the same expression. The
-      # comments there say what each is for.
+      # Shared with `api` in docker-compose.prod.yml, with the same expression: the comments there
+      # say what each is for.
       DATABASE_URL: "${DATABASE_URL}"
       R2_ENDPOINT: "${R2_ENDPOINT}"
       R2_ACCESS_KEY_ID: "${R2_ACCESS_KEY_ID}"
@@ -45,18 +49,24 @@ services:
       # A literal: it has to match the volume mount paths below.
       DATA_DIR: "/data/fundlens"
       LOG_LEVEL: "${LOG_LEVEL:-INFO}"
+      # Zone purge on publish (spec §5.5). The token is scoped to purge only.
       CLOUDFLARE_ZONE_ID: "${CLOUDFLARE_ZONE_ID:-}"
       CLOUDFLARE_API_TOKEN: "${CLOUDFLARE_API_TOKEN}"
+      # Batch adjudication (spec §6). Time a model before changing it.
       DEEPINFRA_API_KEY: "${DEEPINFRA_API_KEY}"
       ADJUDICATE_MODEL: "${ADJUDICATE_MODEL:-deepseek-ai/DeepSeek-V4-Flash}"
+      # The worker's alone: the API's in-process DuckDB must not inherit a 32 GB limit.
       DUCKDB_MEMORY_LIMIT: "${DUCKDB_MEMORY_LIMIT:-32GB}"
+      # The box has 8 cores (`nproc`, 2026-10-29); two stay with the API and the other apps.
       DUCKDB_THREADS: "${DUCKDB_THREADS:-6}"
+      # Objects a dataset snapshot copies at once (NEU-2067): set by the prod re-time.
       DATASET_COPY_WORKERS: "${DATASET_COPY_WORKERS:-16}"
       SENTRY_DSN: "${SENTRY_DSN}"
       OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector-b144lcfm2xe4mxo73dg7b8z9:4318}"
-      # `fundlens-pipeline`, as `pipeline`'s: SigNoz and Bugsink show a run where they show it
-      # today.
+      # `fundlens-pipeline`, as the `pipeline` service's was: SigNoz and Bugsink show a run where
+      # they showed it before the worker (deploy hardening spec §7).
       OTEL_RESOURCE_ATTRIBUTES: "service.name=fundlens-pipeline,deployment.environment=production,service.version=${SOURCE_COMMIT:-unknown}"
+      # One Uptime Kuma push monitor per job family: `fundlens/weekly`, `fundlens/publish`.
       KUMA_PUSH_WEEKLY: "${KUMA_PUSH_WEEKLY}"
       KUMA_PUSH_PUBLISH: "${KUMA_PUSH_PUBLISH}"
       # The shared server (ops docs/runbooks/prefect-server.md): http://prefect-server:4200/api,
@@ -65,7 +75,13 @@ services:
       # authenticates with the auth string alone.
       PREFECT_API_URL: "${PREFECT_API_URL}"
       PREFECT_API_AUTH_STRING: "${PREFECT_API_AUTH_STRING}"
-    # `pipeline`'s four mounts, at its paths, on the volumes the API's resource created (below).
+      # The weekly run's off switch (orchestration/flows/register.py): `false` in the Coolify UI,
+      # then a redeploy, registers every schedule inactive whatever the table says. Empty, as
+      # seeded, leaves the table's `active` alone. Coolify passes a UI entry to the container only
+      # when this file names it, so the entry is named here.
+      FUNDLENS_SCHEDULES_ACTIVE: "${FUNDLENS_SCHEDULES_ACTIVE:-}"
+    # The local cache volumes (spec §3.4; R2 is the copy of record, ADR-0002), at the paths
+    # `pipeline` had, on the volumes the API's resource created (below).
     volumes:
       - bronze:/data/fundlens/bronze
       - silver:/data/fundlens/silver

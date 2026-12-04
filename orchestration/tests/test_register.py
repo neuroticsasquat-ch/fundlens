@@ -130,7 +130,7 @@ def pool_twice() -> TwoRegisters:
         )
 
 
-def test_registering_creates_the_pool_and_one_inactive_weekly_deployment(
+def test_registering_creates_the_pool_and_one_active_weekly_deployment(
     pool_twice: TwoRegisters,
 ) -> None:
     assert pool_twice.pool_type == "process"
@@ -140,8 +140,8 @@ def test_registering_creates_the_pool_and_one_inactive_weekly_deployment(
     assert deployment.work_pool_name == POOL
     assert [s.schedule.cron for s in deployment.schedules] == ["0 3 * * 0"]  # type: ignore[union-attr]
     assert [s.schedule.timezone for s in deployment.schedules] == ["UTC"]  # type: ignore[union-attr]
-    # Inactive until the cutover (spec §4.10): Prefect knows the run and starts none.
-    assert [s.active for s in deployment.schedules] == [False]
+    # Active since the cutover (spec §4.10): Prefect starts the Sunday run.
+    assert [s.active for s in deployment.schedules] == [True]
     assert not deployment.paused
 
 

@@ -77,7 +77,7 @@ COPY resolution/ resolution/
 # The README, license, changelog and schemas `fundlens dataset --snapshot` publishes beside the
 # snapshots (`DATASET_DOCS_DIR`, spec §9): the one part of docs/ .dockerignore lets in.
 COPY docs/dataset/ docs/dataset/
-# `alembic upgrade head` runs from /app in the pipeline container (spec §7.3).
+# `alembic upgrade head` runs from /app in the worker's container (spec §7.3).
 COPY alembic.ini ./
 COPY migrations/ migrations/
 # The flows the worker registers and runs on Prefect's interpreter, and the worker's start script
@@ -103,5 +103,7 @@ RUN groupadd --system --gid 10001 fundlens \
 
 USER fundlens
 
-# No CMD: docker-compose.prod.yml gives each service its own (`api` runs uvicorn, `pipeline`
-# idles for Coolify's scheduled tasks; spec §3.2).
+# No CMD: each compose file gives its service its own (spec §3.2, ADR-0014). `api` in
+# docker-compose.prod.yml runs uvicorn; `fundlens-worker` in docker-compose.worker.yml runs the
+# Prefect worker that starts the weekly run (orchestration/flows/deployments.py), and every hand
+# step is a `docker exec` into it.

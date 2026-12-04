@@ -1,12 +1,13 @@
-"""The worker's compose file is `pipeline`'s, plus Prefect (deploy hardening spec §4.4, NEU-2719).
+"""The worker's compose file agrees with the API's (deploy hardening spec §4.4, NEU-2719, NEU-2724).
 
-The worker runs every scheduled and hand run once `pipeline` is gone, from a compose file of its
-own, so a variable added to `pipeline` and not to the worker is a run on the code default,
-silently. Until `pipeline` leaves `docker-compose.prod.yml`: the worker's variable names are
-`pipeline`'s plus `PREFECT_API_URL` and `PREFECT_API_AUTH_STRING`, and every expression they share
-is identical; its mount paths are `pipeline`'s, each on a volume declared `external`; and its
-health check is the deploy gate's `HEALTH_PROBE_ARGV`, which is how the gate tells a probe from a
-run. The ticket that removes `pipeline` rewrites this test against `api` (spec §4.4).
+Every pipeline step runs in the worker, from a compose file of its own, and the API from
+`docker-compose.prod.yml`. Since `pipeline` left the latter (NEU-2724), this is the test's second
+form: every variable `api` reads is the worker's too, but for the domain Coolify routes to `api`,
+and has the same expression there, except `OTEL_RESOURCE_ATTRIBUTES`, which names each service. A
+shared setting added to `api` alone would leave the worker on the code default, silently. The
+worker's mount paths are the four
+`pipeline` had, a literal list here, each on a volume declared `external`; and its health check is
+the deploy gate's `HEALTH_PROBE_ARGV`, which is how the gate tells a probe from a run.
 
 The start script's own checks are here too: its syntax, its usage, and its exit when the server
 never answers.
@@ -27,7 +28,19 @@ PROD = ROOT / "docker-compose.prod.yml"
 WORKER = ROOT / "docker-compose.worker.yml"
 SCRIPT = ROOT / "scripts" / "fundlens-worker.sh"
 
-WORKER_ONLY = frozenset({"PREFECT_API_URL", "PREFECT_API_AUTH_STRING"})
+# `service.name` differs on purpose: `fundlens-api`, and `fundlens-pipeline` on the worker.
+OWN_EXPRESSION = frozenset({"OTEL_RESOURCE_ATTRIBUTES"})
+
+# Coolify's routing of api.fundlens.org: the API's alone.
+API_ONLY = frozenset({"SERVICE_FQDN_API_8000"})
+
+# The paths `docker-compose.prod.yml` gave `pipeline` until NEU-2724, under `DATA_DIR`.
+MOUNT_PATHS = [
+    "/data/fundlens/bronze",
+    "/data/fundlens/resolution",
+    "/data/fundlens/scratch",
+    "/data/fundlens/silver",
+]
 
 
 def _service(text: str, name: str) -> dict[str, Any]:
@@ -36,19 +49,18 @@ def _service(text: str, name: str) -> dict[str, Any]:
 
 
 def parity_problems(prod_text: str, worker_text: str) -> list[str]:
-    """Every way the worker's compose file fails to be `pipeline`'s as §4.4 states it."""
-    pipeline = _service(prod_text, "pipeline")
+    """Every way the worker's compose file fails to agree with the API's as §4.4 states it."""
+    api = _service(prod_text, "api")
     worker = _service(worker_text, "fundlens-worker")
     problems: list[str] = []
 
-    shared: dict[str, str] = pipeline["environment"]
+    theirs: dict[str, str] = api["environment"]
     own: dict[str, str] = worker["environment"]
-    expected = shared.keys() | WORKER_ONLY
-    problems += [f"{name} is missing from the worker" for name in sorted(expected - own.keys())]
-    problems += [f"{name} is only in the worker" for name in sorted(own.keys() - expected)]
-    for name in sorted(shared.keys() & own.keys()):
-        if shared[name] != own[name]:
-            problems.append(f"{name} is {own[name]!r} in the worker, {shared[name]!r} in pipeline")
+    missing = theirs.keys() - own.keys() - API_ONLY
+    problems += [f"{name} is missing from the worker" for name in sorted(missing)]
+    for name in sorted((theirs.keys() & own.keys()) - OWN_EXPRESSION):
+        if theirs[name] != own[name]:
+            problems.append(f"{name} is {own[name]!r} in the worker, {theirs[name]!r} in api")
 
     probe = ["CMD", *HEALTH_PROBE_ARGV]
     if worker["healthcheck"]["test"] != probe:
@@ -56,10 +68,9 @@ def parity_problems(prod_text: str, worker_text: str) -> list[str]:
             f"the worker's health check is {worker['healthcheck']['test']!r}, not {probe!r}"
         )
 
-    pipeline_paths = sorted(mount.partition(":")[2] for mount in pipeline["volumes"])
     worker_paths = sorted(mount.partition(":")[2] for mount in worker["volumes"])
-    if worker_paths != pipeline_paths:
-        problems.append(f"the worker mounts {worker_paths}, pipeline {pipeline_paths}")
+    if worker_paths != MOUNT_PATHS:
+        problems.append(f"the worker mounts {worker_paths}, not {MOUNT_PATHS}")
 
     declared: dict[str, dict[str, Any]] = yaml.safe_load(worker_text)["volumes"]
     for mount in worker["volumes"]:
@@ -79,15 +90,21 @@ def _edited(text: str, old: str, new: str) -> str:
     return text.replace(old, new)
 
 
-def test_the_worker_is_pipeline_plus_prefect() -> None:
+def test_the_worker_agrees_with_the_api() -> None:
     prod, worker = _texts()
 
     assert parity_problems(prod, worker) == []
 
 
-def test_a_variable_added_to_pipeline_only_fails() -> None:
+def test_pipeline_is_gone_from_the_apis_resource() -> None:
+    prod, _ = _texts()
+
+    assert set(yaml.safe_load(prod)["services"]) == {"api"}
+
+
+def test_a_variable_added_to_the_api_only_fails() -> None:
     prod, worker = _texts()
-    anchor = '      KUMA_PUSH_PUBLISH: "${KUMA_PUSH_PUBLISH}"\n'
+    anchor = '      LOG_LEVEL: "${LOG_LEVEL:-INFO}"\n'
 
     edited = _edited(prod, anchor, anchor + '      NEW_KNOB: "${NEW_KNOB:-1}"\n')
 
@@ -97,10 +114,21 @@ def test_a_variable_added_to_pipeline_only_fails() -> None:
 def test_a_shared_expression_that_differs_fails() -> None:
     prod, worker = _texts()
 
-    edited = _edited(worker, '"${DUCKDB_THREADS:-6}"', '"${DUCKDB_THREADS:-8}"')
+    edited = _edited(worker, '"${LOG_LEVEL:-INFO}"', '"${LOG_LEVEL:-DEBUG}"')
 
     assert parity_problems(prod, edited) == [
-        "DUCKDB_THREADS is '${DUCKDB_THREADS:-8}' in the worker, '${DUCKDB_THREADS:-6}' in pipeline"
+        "LOG_LEVEL is '${LOG_LEVEL:-DEBUG}' in the worker, '${LOG_LEVEL:-INFO}' in api"
+    ]
+
+
+def test_a_shared_expression_changed_in_the_api_only_fails() -> None:
+    prod, worker = _texts()
+
+    edited = _edited(prod, '"${R2_BUCKET:-fundlens-data}"', '"${R2_BUCKET:-fundlens-other}"')
+
+    assert parity_problems(edited, worker) == [
+        "R2_BUCKET is '${R2_BUCKET:-fundlens-data}' in the worker, "
+        "'${R2_BUCKET:-fundlens-other}' in api"
     ]
 
 

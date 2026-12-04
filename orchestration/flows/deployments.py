@@ -9,14 +9,15 @@ from tvbf's `orchestration/flows/deployments.py`, with backlotter's `args` in pl
 module: fundlens has one console script, `fundlens`, and a row carries the arguments after it. No
 deployment takes a parameter (spec §4.7, decision D6).
 
-The cron and the timeout are the Coolify scheduled task `fundlens weekly`'s, as
-`dataset-launch.md` recorded them from `coolify-db` on 2026-11-18 and NEU-2718 reads them again
-with `weekly.md` §4's query: the port moves where a number lives, not what it is. The timeout
+The cron and the timeout are the retired Coolify scheduled task `fundlens weekly`'s, as
+`dataset-launch.md` recorded them from `coolify-db` on 2026-11-18 and NEU-2718 read them again
+with `weekly.md` §4's query: the port moved where a number lives, not what it is. The timeout
 covers the command; the flow sends SIGTERM at it, then SIGKILL 30 s later (`flows/command.py`).
 
-The row is inactive until the cutover ticket sets it (spec §4.10): Prefect knows the weekly run
-and starts it only when asked. `active` defaults to False, so a row added later registers paused
-until it is set.
+The weekly row is active since the cutover (spec §4.10, NEU-2723): Prefect starts the Sunday run,
+and Coolify schedules nothing. `FUNDLENS_SCHEDULES_ACTIVE=false` on the worker registers it
+inactive whatever this table says: the quick way back (`flows/register.py`). `active` defaults to
+False, so a row added later registers its schedule inactive until it is set.
 """
 
 from collections.abc import Mapping
@@ -75,6 +76,7 @@ DEPLOYMENTS: tuple[Deployment, ...] = (
         cron="0 3 * * 0",
         timeout_seconds=21600,
         deadman_env="KUMA_PUSH_WEEKLY",
+        active=True,
     ),
 )
 
