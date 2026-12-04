@@ -369,3 +369,9 @@ release, names the last commit that deployed, not `main`'s tip ([weekly.md](week
 - **Not yet proven on the box.** That Coolify reads a list of plain patterns as "deploy when any changed file
   matches one" is spec §3.6's open check. The paste and the two merges that prove it, one docs-only and one
   through `src/`, go on NEU-2715; a later entry here records the outcome if the list had to change.
+
+### 2026-12-04 — Watch paths pasted (NEU-2715)
+
+The 15 lines of `deploy/watch-paths.txt` are in the resource's *Watch Paths*, as of `07af84d`; Coolify's
+`applications.watch_paths` reads them back unchanged. This entry's own merge touches only `docs/runbooks/`, and is
+the docs-only half of the proof: it should create no deployment.
