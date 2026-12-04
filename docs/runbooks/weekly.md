@@ -29,7 +29,10 @@ current one are built once, by [backfill.md](backfill.md), and rebuilt only by
 | What | Value |
 | --- | --- |
 | Host | `music-box-dancer` (tailnet `hetzner-01`) |
-| Resource UUID | `lvch8zyndujjzkz16ksys8im` ([coolify-setup.md](coolify-setup.md) Log): the compose resource, `api` and `pipeline` |
+| The API's resource | `fundlens`, UUID `lvch8zyndujjzkz16ksys8im` ([coolify-setup.md](coolify-setup.md) Log): a Docker Compose resource from `docker-compose.prod.yml`, with `api` and the idle `pipeline`. `pipeline` stays until the cutover (deploy-hardening spec §4.10) only because the scheduled task runs in it. `fl api` names `api`'s container |
+| The worker | `fundlens-worker`, UUID `edepgc6do1ev7elxvkpmkpnv`, a Docker Compose resource of its own in project `fundlens` since 2026-12-03 (NEU-2720), from `docker-compose.worker.yml`: the same image as the API's, the four volumes `pipeline` mounts (the same `lvch8zyndujjzkz16ksys8im_*` volumes, declared `external`), `mem_limit: 40g`. Its process is a Prefect worker on pool `fundlens-jobs`, which registers deployment `fundlens-weekly/scheduled` with its schedule inactive until the cutover. **Every hand command runs in it,** as `docker exec "$W" …` (session setup), where the deploy gate sees it. Its pre-deployment command is the gate, `python -m fundlens.deploy_gate`. Auto Deploy is on, with the same watch paths as the API's resource |
+| The two environments | The worker's Coolify environment is `pipeline`'s, copied in the developer view, plus `PREFECT_API_URL` (`http://prefect-server:4200/api`) and `PREFECT_API_AUTH_STRING` (vault item `prefect-server`). **A value changed in one resource's Coolify UI must be changed in the other's,** `DATABASE_URL` most of all. [Checking the two environments agree](#checking-the-two-environments-agree) compares them without printing a value |
+| A refused deploy | While anything runs in the worker (a hand command, an open shell, a flow run), the deploy gate exits 1 and Coolify's deployment of `fundlens-worker` reads **failed**. Its log holds one `deploy refused: pid <n> is running: <command>` line per process, Coolify posts the failed deployment to `#alerts`, and the old container keeps running: `docker ps` shows it under its old deploy timestamp. Coolify does not retry. **Redeploy by hand** once the run ends: `docker exec "$W" python -m fundlens.deploy_gate; echo "exit=$?"` prints `nothing is running in the worker; the deploy may proceed` and `exit=0`, then Coolify → `fundlens-worker` → *Redeploy*, and run the `W=` line of step 0 again: a deploy renames the container. The next merge that deploys carries the change too. Until then the worker runs an older image than the API: step 1.1 reads the worker's commit |
 | The database | `fundlens-db`, a Coolify PostgreSQL resource of its own since 2026-12-03, `postgres:18`. Its container is named by its UUID, `oyz6158qcyhfzgb2masioluy`, with no deploy timestamp, so `pg()` below names it as a literal. Its tuning (`shared_buffers` and three more, and a 1 GB `/dev/shm`) is set in the Coolify UI, not in git: [database-move.md](database-move.md) Facts is where it is written down |
 | Scheduled task | `fundlens weekly` on the `pipeline` service: `opentelemetry-instrument fundlens run --scheduled --dataset` (`--dataset` since 2026-11-18, NEU-2067), `0 3 * * 0` |
 | Schedule's timezone | Coolify's, **UTC**: Sunday 03:00 UTC, 04:00 on the VM's own clock (CET) or 05:00 in CEST (ops `docs/runbooks/uptime-kuma-monitors.md`, *Schedules*) |
@@ -40,8 +43,26 @@ current one are built once, by [backfill.md](backfill.md), and rebuilt only by
 | Why 7 d + 12 h for both | A Sunday's push lands when the run ends, and that varies. A 7 d interval would alert on any Sunday that ended later than the one before. The 12 h grace means a Sunday that never finished alerts at about 15:00 UTC the same day |
 | A run's output | In Coolify's own database, `coolify-db`, table `scheduled_task_executions`, column `message`. Not in `docker logs`: a scheduled task is a `docker exec`, not the container's main process ([Reading a run's output](#reading-a-runs-output)) |
 | How long a run takes | About 45 min plus the incremental resolution: 2026's extract, seats and transform (7 + 5 + 981 s) and the load and publish of every cycle (1,402 + 157 s), `capacity.md`. Step 2 measures the incremental resolution for the first time. Then about 16 minutes for the dataset snapshot, `--dataset` (16m26s by hand on 2026-11-18, `capacity.md` → *Dataset snapshot*) |
-| What a merge does | A merge to `main` that changes a path in `deploy/watch-paths.txt` makes Coolify recreate the compose resource's two containers, `api` and `pipeline`. One that changes none of them (runbooks, specs, `frontend/`, `tests/`) deploys nothing, from when the list is in the resource's *Watch Paths* (NEU-2715, [coolify-setup.md](coolify-setup.md) Log). A merge does not touch the database, which is a resource of its own (2026-12-03, Log). It kills a running `docker exec` in `pipeline`, the scheduled task's included. Don't merge on Sunday between 03:00 UTC and the run's end, or while a hand run or resume is going (2026-12-02, Log). `/doit` merges as soon as CI passes, so check both before starting one. Dependabot's auto-merge runs daily at 11:00 UTC and on Saturdays from 13:00 to 23:30 UTC (`.github/workflows/dependencies.yml`), so it never overlaps the Sunday run |
+| What a merge does | A merge to `main` that changes a path in `deploy/watch-paths.txt` deploys both resources: Coolify recreates the API's two containers, `api` and `pipeline`, and deploys the worker unless its gate refuses ([A refused deploy](#facts)). One that changes none of them (runbooks, specs, `frontend/`, `tests/`) deploys nothing, from when the list is in each resource's *Watch Paths* (NEU-2715, [coolify-setup.md](coolify-setup.md) Log). A merge does not touch the database, which is a resource of its own (2026-12-03, Log). It kills a running `docker exec` in `pipeline`, and the scheduled task is one: **don't merge on Sunday between 03:00 UTC and the run's end** (2026-12-02, Log). That window stays until the cutover moves the run into the worker (deploy-hardening spec §4.10). A merge during a hand run or resume no longer kills it, since the run is in the worker: the worker's deploy is refused, and is redeployed by hand when the run ends. `/doit` merges as soon as CI passes, so check the clock before starting one. Dependabot's auto-merge runs daily at 11:00 UTC and on Saturdays from 13:00 to 23:30 UTC (`.github/workflows/dependencies.yml`), so it never overlaps the Sunday run |
 | The nightly backup | `backup-postgres.sh` runs at 03:00 on the VM's clock, 02:00 UTC, and dumps `fundlens-db` (container `oyz6158qcyhfzgb2masioluy`, the script's `FUNDLENS_DB_CONTAINER` since NEU-2712) without its `gold*` schemas (`--exclude-schema='gold*'`, spec §10.4: only `app` needs keeping; gold is rebuilt from silver). That dump was about 0.7 GB when NEU-2405 measured it, on the old container. A merge no longer ends it. A failed dump is retried once, 10 minutes later, before the night is marked failed (ops `backups/postgres.md`, NEU-2405). It takes no lock on a gold table, so it cannot hold up `publish`'s swap, which gives up after about 40 s of waiting for its locks (`SWAP_ATTEMPTS`, `LOCK_TIMEOUT`, `SWAP_RETRY_SECONDS`, `src/fundlens/publish/gold.py`). A script installed before NEU-2405 still dumps `gold*` and holds those locks until it ends. Step 1.3 checks which script is installed, and that it ran |
+
+### Checking the two environments agree
+
+After changing a value in either resource's Coolify UI, and after either resource is created again. In the session
+of step 0, print each variable's name with the first 12 characters of its value's SHA-256, in `pipeline` and in the
+worker, and diff the two:
+
+```bash
+# VM, in tmux
+envhash() { docker exec "$1" python -c "import os,hashlib; [print(k, hashlib.sha256(v.encode()).hexdigest()[:12]) for k, v in sorted(os.environ.items())]"; }
+diff <(envhash "$(docker ps --format '{{.Names}}' | grep '^pipeline-lvch8zyndujjzkz16ksys8im' | head -1)") <(envhash "$W") | grep '^[<>]' | awk '{print $2}' | sort -u
+```
+
+**Expected:** only the names `HOSTNAME`, `PREFECT_API_URL`, `PREFECT_API_AUTH_STRING` and Coolify's own
+per-resource variables (`COOLIFY_*`); and `SOURCE_COMMIT` and `OTEL_RESOURCE_ATTRIBUTES` while the two resources
+run different commits (step 1.1). Nothing is written to disk. Any other name is a value that differs: copy it from the resource that is right
+into the other's Coolify UI, redeploy that resource, and check again. The output is names only; never paste a value,
+or the hash of a secret, anywhere.
 
 ## 0. Session setup
 
@@ -62,20 +83,23 @@ In the tmux session, define the helpers. Paste the whole block:
 ```bash
 # VM, in tmux
 mkdir -p ~/fundlens-weekly && cd ~/fundlens-weekly
-# Container names change on every deploy: look each one up when it is used (coolify-setup Log).
+# Container names change on every deploy: look each one up when it is used (coolify-setup Log). `fl api`.
 fl() { docker ps --format '{{.Names}}' | grep "^$1-lvch8zyndujjzkz16ksys8im" | head -1; }
+# The worker, where every hand command runs (Facts). A deploy of the worker renames its container: run this
+# line again after one.
+W=$(docker ps --format '{{.Names}}' | grep '^fundlens-worker-edepgc6do1ev7elxvkpmkpnv' | head -1); echo "$W"
 # psql in the fundlens database: the Coolify resource `fundlens-db`, whose container is named by its UUID
 # (database-move.md Facts). `-i`, so a query can come from stdin (`pg < file.sql`).
 pg() { docker exec -i oyz6158qcyhfzgb2masioluy psql -U fundlens -d fundlens "$@"; }
 # psql in Coolify's own database.
 cdb() { docker exec -i coolify-db psql -U coolify -d coolify -P pager=off "$@"; }
 # A step's completion marker, or MISSING: `mk <step> <cycle> <build>`.
-mk() { docker exec "$(fl pipeline)" python -c 'import sys; from fundlens import markers; from fundlens.r2 import R2; from fundlens.settings import get_settings; m = markers.read(sys.argv[1], R2.from_settings(get_settings()), cycle=int(sys.argv[2]), build_id=sys.argv[3]); print(m.model_dump_json(indent=2) if m else "MISSING")' "$1" "$2" "$3"; }
+mk() { docker exec "$W" python -c 'import sys; from fundlens import markers; from fundlens.r2 import R2; from fundlens.settings import get_settings; m = markers.read(sys.argv[1], R2.from_settings(get_settings()), cycle=int(sys.argv[2]), build_id=sys.argv[3]); print(m.model_dump_json(indent=2) if m else "MISSING")' "$1" "$2" "$3"; }
 # Each cycle's live build, from markers/live.json.
-live() { docker exec "$(fl pipeline)" python -c 'from fundlens import markers; from fundlens.r2 import R2; from fundlens.settings import get_settings; print(markers.read_live(R2.from_settings(get_settings())))'; }
+live() { docker exec "$W" python -c 'from fundlens import markers; from fundlens.r2 import R2; from fundlens.settings import get_settings; print(markers.read_live(R2.from_settings(get_settings())))'; }
 # A cycle's newest builds and the markers each has: `builds <cycle>`.
 builds() {
-  docker exec -i "$(fl pipeline)" python - "$1" <<'PY' 2>&1 | grep -v '^{'
+  docker exec -i "$W" python - "$1" <<'PY' 2>&1 | grep -v '^{'
 import sys
 from collections import defaultdict
 from fundlens.r2 import R2
@@ -94,7 +118,8 @@ gmeta() { pg -Atc "select 'gold', build_id, published_at, model_version from gol
 free_gb() { df -BGB --output=avail / | tail -1 | tr -dc '0-9'; }
 ```
 
-**Expected:** no output.
+**Expected:** one line, the worker's container, `fundlens-worker-edepgc6do1ev7elxvkpmkpnv-…`. An empty line means
+the worker is not running: Coolify → `fundlens-worker` shows why.
 
 ## 1. Preflight
 
@@ -102,22 +127,29 @@ free_gb() { df -BGB --output=avail / | tail -1 | tr -dc '0-9'; }
 
 ```bash
 # VM
-docker exec "$(fl pipeline)" printenv OTEL_RESOURCE_ATTRIBUTES DUCKDB_MEMORY_LIMIT
-docker exec "$(fl pipeline)" fundlens health; echo "exit=$?"
+docker exec "$W" printenv OTEL_RESOURCE_ATTRIBUTES DUCKDB_MEMORY_LIMIT
+docker exec "$W" fundlens health; echo "exit=$?"
+docker exec "$(fl api)" printenv OTEL_RESOURCE_ATTRIBUTES
 ```
 
 ```bash
 # laptop
 cd ~/projects/fundlens
 git fetch origin
-SHA=$(ssh hetzner-01 'docker exec "$(docker ps --format "{{.Names}}" | grep "^pipeline-lvch8zyndujjzkz16ksys8im" | head -1)" printenv OTEL_RESOURCE_ATTRIBUTES' | sed 's/.*service.version=//; s/,.*//')
+SHA=$(ssh hetzner-01 'docker exec "$(docker ps --format "{{.Names}}" | grep "^fundlens-worker-edepgc6do1ev7elxvkpmkpnv" | head -1)" printenv OTEL_RESOURCE_ATTRIBUTES' | sed 's/.*service.version=//; s/,.*//')
 echo "$SHA"
 git merge-base --is-ancestor 99029ab "$SHA" && echo "incremental resolution deployed"
 ```
 
-**Expected:** `service.version=<sha>` and `32GB`; `postgres: ok`, `r2: ok`, `exit=0`; then the SHA and
-`incremental resolution deployed` (`99029ab` is NEU-2062). If the line is missing: Coolify → the `fundlens`
-resource → *Deploy*, wait for it to finish, and run this step again. Write the SHA in the Log.
+**Expected:** the worker's `service.name=fundlens-pipeline,…,service.version=<sha>` and `32GB`; `postgres: ok`,
+`r2: ok`, `exit=0`; `api`'s `service.name=fundlens-api,…,service.version=<sha>`; then the SHA and `incremental
+resolution deployed` (`99029ab` is NEU-2062). If the line is missing: Coolify → `fundlens-worker` → *Deploy*, wait
+for it to finish, run the `W=` line of step 0 again, and run this step again. Write the SHA in the Log.
+
+The worker's SHA is the code a hand run runs. `api`'s is the API's resource's, which `pipeline` and so the
+scheduled task share. The two SHAs can differ with the same code: a deploy by hand builds `main`'s tip, while a
+merge deploys only when it changes a watch path. And they differ in code after a refused deploy of the worker (Facts →
+*A refused deploy*): redeploy the worker before a hand run that needs the newer code.
 
 Once the resource has its watch paths (NEU-2715, Facts → *What a merge does*), the SHA is the last commit that
 changed the image, not `main`'s tip: Coolify deploys only a merge that changes a path in `deploy/watch-paths.txt`,
@@ -131,8 +163,8 @@ so one that touched only docs, `frontend/` or tests leaves the running SHA behin
 gmeta
 live
 builds 2026
-docker exec "$(fl pipeline)" python -c 'from fundlens.r2 import R2; from fundlens.resolve import runner; from fundlens.resolve.model import live_version; from fundlens.settings import get_settings; s = get_settings(); store = R2.from_settings(s); print("live model", live_version(store)); print("incremental ready" if runner.incremental_ready(store, s.data_dir) else "NOT READY")' 2>&1 | grep -v '^{'
-docker exec "$(fl pipeline)" du -sh /data/fundlens/resolution/resolve.duckdb
+docker exec "$W" python -c 'from fundlens.r2 import R2; from fundlens.resolve import runner; from fundlens.resolve.model import live_version; from fundlens.settings import get_settings; s = get_settings(); store = R2.from_settings(s); print("live model", live_version(store)); print("incremental ready" if runner.incremental_ready(store, s.data_dir) else "NOT READY")' 2>&1 | grep -v '^{'
+docker exec "$W" du -sh /data/fundlens/resolution/resolve.duckdb
 free_gb
 ```
 
@@ -175,7 +207,7 @@ failed: HTTPError: HTTP Error 404: Not Found`, the paused monitor refusing the p
 ```bash
 # VM, in tmux
 echo "$(date -u +%FT%TZ) start hand run" | tee -a hand-window.txt
-{ time docker exec "$(fl pipeline)" opentelemetry-instrument fundlens run; } 2>&1 | tee hand-run.log
+{ time docker exec "$W" opentelemetry-instrument fundlens run; } 2>&1 | tee hand-run.log
 echo "$(date -u +%FT%TZ) end hand run" | tee -a hand-window.txt
 grep -E '^build |^[0-9]{4}: build|new contributor keys|^attach:|^crosswalk:|^warning:|^model |^(extract|seats|transform|resolve|load|publish).*: |loaded build|published build|previous build|^finished build|^real' hand-run.log
 ```
@@ -218,7 +250,7 @@ Then the step times, for `capacity.md`:
 # VM, in tmux
 B=<the build from the first line>
 for s in extracted transformed resolved loaded published; do printf '%s ' "$s"; mk "$s" 2026 "$B" | jq -r '.duration_s' 2>/dev/null || echo MISSING; done | tee hand-steps.txt
-docker exec "$(fl pipeline)" du -sh /data/fundlens/resolution/resolve.duckdb
+docker exec "$W" du -sh /data/fundlens/resolution/resolve.duckdb
 free_gb
 ```
 
@@ -244,7 +276,7 @@ Proves [rolling back](#rolling-back) on prod (the Definition of done). `gold` is
 ```bash
 # VM
 gmeta | tee rollback-before.txt
-{ time docker exec "$(fl pipeline)" fundlens publish --rollback; } 2>&1 | tee rollback.log
+{ time docker exec "$W" fundlens publish --rollback; } 2>&1 | tee rollback.log
 gmeta
 ```
 
@@ -265,7 +297,7 @@ Roll forward, which is the same command again:
 
 ```bash
 # VM
-{ time docker exec "$(fl pipeline)" fundlens publish --rollback; } 2>&1 | tee rollforward.log
+{ time docker exec "$W" fundlens publish --rollback; } 2>&1 | tee rollforward.log
 gmeta
 live
 ```
@@ -348,8 +380,8 @@ Put both monitors up, so neither waits out an interval with nothing pushed:
 
 ```bash
 # VM
-docker exec "$(fl pipeline)" fundlens crash-test --recover; echo "exit=$?"
-docker exec "$(fl pipeline)" python -c "import os, urllib.request as u; print(u.urlopen(os.environ['KUMA_PUSH_PUBLISH'].split('?')[0] + '?status=up&msg=NEU-2063').read())"
+docker exec "$W" fundlens crash-test --recover; echo "exit=$?"
+docker exec "$W" python -c "import os, urllib.request as u; print(u.urlopen(os.environ['KUMA_PUSH_PUBLISH'].split('?')[0] + '?status=up&msg=NEU-2063').read())"
 ```
 
 **Expected:** `exit=0` and `fundlens/weekly` back **up** in Kuma, Kuma posting the recovery to `#alerts`; then
@@ -456,7 +488,8 @@ finished in 7 d + 12 h), or step 8's check found no `success`. Work down the lis
 1. **What ran.** The newest executions ([Reading a run's output](#reading-a-runs-output)). No row for the Sunday
    means the task didn't start: check it is still *Enabled* in Coolify, and that its command and container match
    step 4 (Coolify settings have reverted after upgrades before). A `running` row long after 03:00 UTC means it is
-   still going or hung: `docker top "$(fl pipeline)"` shows a `fundlens run` if it is going. A row with no output
+   still going or hung: `docker top "$(docker ps --format '{{.Names}}' | grep '^pipeline-lvch8zyndujjzkz16ksys8im' | head -1)"`
+   shows a `fundlens run` if it is going (the task runs in `pipeline`, not in the worker). A row with no output
    and a `failed` status after a deploy means the deploy killed it.
 2. **Which build, and how far it got.** The output's first line, or, if there is none, `builds 2026`: the newest
    build and the markers it has.
@@ -466,7 +499,7 @@ finished in 7 d + 12 h), or step 8's check found no `success`. Work down the lis
 
    ```bash
    # VM, in tmux
-   { time docker exec "$(fl pipeline)" opentelemetry-instrument fundlens run --build-id <B> --scheduled; } 2>&1 | tee resume-<B>.log
+   { time docker exec "$W" opentelemetry-instrument fundlens run --build-id <B> --scheduled; } 2>&1 | tee resume-<B>.log
    ```
 
    **Expected:** `build <B> of 2026`, the remaining steps' output, `<step>: skipped, done already` for the rest,
@@ -476,12 +509,12 @@ finished in 7 d + 12 h), or step 8's check found no `success`. Work down the lis
 | The run stopped with | Means | Do |
 | --- | --- | --- |
 | A traceback, exit 1, a Bugsink event `pipeline_mode=<step>` | `<step>` crashed | Fix the cause (a ticket if it is code, then merge and deploy), then step 4. FEC serving a truncated file (NEU-2321) is fixed by waiting for FEC and resuming |
-| `no live model and working file to resolve against, and a scheduled run does not start resolve --full by itself` | The working file or the live model is gone | Find out why first: `ls -l /data/fundlens/resolution/` in `pipeline`, and step 1.2's check. Then either resume with `--yes` (`run --build-id <B> --scheduled --yes`), which resolves in full, about 2 h, then loads and publishes; or [re-resolve with `--full`](#re-resolving-with---full) steps 1–4, then step 4 here without `--yes` |
+| `no live model and working file to resolve against, and a scheduled run does not start resolve --full by itself` | The working file or the live model is gone | Find out why first: `ls -l /data/fundlens/resolution/` in the worker, and step 1.2's check. Then either resume with `--yes` (`run --build-id <B> --scheduled --yes`), which resolves in full, about 2 h, then loads and publishes; or [re-resolve with `--full`](#re-resolving-with---full) steps 1–4, then step 4 here without `--yes` |
 | `the working file was resolved with model <V>, but the live model is <L>: finish that run with fundlens resolve --full --model <V>` | A `resolve --full` stopped part way after saving its model | Finish it as the message says ([re-resolving with `--full`](#re-resolving-with---full) step 3's `--model` rerun), then its steps 4 and the resume here |
 | `the working file holds <n> keys of other cycles … that app.crosswalk does not`, or `the working file's clusters are not the crosswalk's donors (…)`, each ending `run fundlens resolve --full` | The working file and the crosswalk disagree | Only a person resolves in full over it: [re-resolving with `--full`](#re-resolving-with---full) steps 1–4, then step 4 here. `--yes` does not override this |
 | `no live model to resolve with`, `no working file to resolve against` or `the working file holds no clusters to resolve against` | Run by hand without `--scheduled`, which resolves in full by itself when it can: these come from `resolve` alone | As the row for the scheduled run's message above |
 | `build <B> of 2026 is older than its newest transformed build, <N>: resume <N> with --build-id <N>, or start a new build` | Someone transformed a newer build of the cycle since this one started | Don't resume `<B>`. Find out who made `<N>` and whether it is meant to go live; then resume `<N>`, or run a new build (`run --scheduled`, with no `--build-id`) |
-| `too many open files` (Bugsink, often opening a Parquet), then `IOException: Cannot open file "…/scratch/load-<C>-<B>/<table>.csv": No such file or directory` in `load` | Most likely the container's open-file soft limit: a load opens every cycle's live silver build plus DuckDB's spill files. 2024's load died this way under Docker's default 1,024 and passed with 65536 (NEU-2147's run, `reported-totals-run.md` Log), so `docker-compose.prod.yml` sets `nofile` to 65536 on `pipeline` and `api` (NEU-2399) | `docker exec "$(fl pipeline)" sh -c 'ulimit -Sn'; docker exec "$(fl api)" sh -c 'ulimit -Sn'`. `1024`: the deploy lacks the limit. Coolify → the `fundlens` resource → *Deploy* (not during a Sunday run, Facts), check it again, and if it still prints `1024`, a ticket: Coolify dropped `ulimits`. Once it prints `65536`, step 4 (it resumes at `load`). `65536` already: something else ran out of files, so a ticket, and step 4 once it is fixed |
+| `too many open files` (Bugsink, often opening a Parquet), then `IOException: Cannot open file "…/scratch/load-<C>-<B>/<table>.csv": No such file or directory` in `load` | Most likely the container's open-file soft limit: a load opens every cycle's live silver build plus DuckDB's spill files. 2024's load died this way under Docker's default 1,024 and passed with 65536 (NEU-2147's run, `reported-totals-run.md` Log), so `docker-compose.prod.yml` sets `nofile` to 65536 on `pipeline` and `api` (NEU-2399), and `docker-compose.worker.yml` on the worker | `docker exec "$W" sh -c 'ulimit -Sn'; docker exec "$(fl api)" sh -c 'ulimit -Sn'`: the resume runs in the worker, and `api` shares `pipeline`'s deploy. `1024`: that deploy lacks the limit. Coolify → `fundlens-worker` or the `fundlens` resource → *Deploy* (the latter not during a Sunday run, Facts), check it again, and if it still prints `1024`, a ticket: Coolify dropped `ulimits`. Once it prints `65536`, step 4 (it resumes at `load`). `65536` already: something else ran out of files, so a ticket, and step 4 once it is fixed |
 | `LockNotAvailable` in `publish` | A session held a `gold_prev` table (the swap drops them) or `gold_build.meta` (it updates it) for the swap's 40 s. Not the nightly backup, which leaves out `gold*` since NEU-2405 (Facts), unless the VM's `/usr/local/bin/backup-postgres.sh` predates that change | `ps -o pid,lstart,args -C pg_dump` on the VM, and `grep -c exclude-schema /usr/local/bin/backup-postgres.sh` (0: reinstall it from the ops repo). Then step 4 (it resumes at `publish`) |
 | Nothing: killed by a deploy, or by the task's 6 h timeout | The process died without pushing | A deploy: step 4. The timeout: read SigNoz's logs for the step it was in before resuming, and log how long it had run |
 | `build <B> of <C> is having its donor ids rewritten: snapshot it once fundlens resolve has finished`, or `no crosswalk snapshot for the live build <B>`, exit 1 after `finished build` | `--dataset`'s snapshot: a resolve was still rewriting the live build, or its publish never took the crosswalk snapshot | The build is live; only the snapshot is missing. Once the resolve has finished (or after `fundlens publish --cycle <C> --build-id <B>` for the crosswalk), run `fundlens dataset --snapshot` |
@@ -499,7 +532,7 @@ rollback swaps forward again.
 ```bash
 # VM
 gmeta
-{ time docker exec "$(fl pipeline)" fundlens publish --rollback; } 2>&1 | tee rollback-$(date -u +%F).log
+{ time docker exec "$W" fundlens publish --rollback; } 2>&1 | tee rollback-$(date -u +%F).log
 gmeta
 live
 ```
@@ -552,13 +585,14 @@ ran.
    gh pr list --repo neuroticsasquat-ch/fundlens --state open
    ```
 
-   **Expected:** no output from the first; the open PRs, none of which merges until step 6. A merge redeploys
-   `pipeline` and kills the run.
+   **Expected:** no output from the first; the open PRs, none of which merges until step 6. The run is in the worker, so a merge no
+   longer kills it, but the gate would refuse the worker's deploy (Facts → *A refused deploy*) and the API's would
+   go ahead, leaving the two on different code until step 6.
 2. **What it will read.** Every cycle's newest transformed build must be its live build:
 
    ```bash
    # VM, in tmux
-   docker exec -i "$(fl pipeline)" python - <<'PY' 2>&1 | grep -v '^{' | tee resolve-inputs.txt
+   docker exec -i "$W" python - <<'PY' 2>&1 | grep -v '^{' | tee resolve-inputs.txt
    from fundlens import markers
    from fundlens.r2 import R2
    from fundlens.resolve.runner import transformed_builds
@@ -578,7 +612,7 @@ ran.
    exception is the current cycle's build of a run that stopped at `resolve`, from [A run missed](#a-run-missed):
    that is the build step 5 resumes.
 3. **Resolve.** First start a disk guard in its own tmux window (`Ctrl-b c`; the helpers are not defined
-   there). It restarts `pipeline`, which stops the run, if free disk falls under 60 GB, then exits:
+   there). It restarts the worker, which stops the run, if free disk falls under 60 GB, then exits:
 
    ```bash
    # VM, a new tmux window
@@ -586,7 +620,7 @@ ran.
    while true; do
      f=$(df -BGB --output=avail / | tail -1 | tr -dc '0-9')
      if [ "$f" -lt 60 ]; then
-       p=$(docker ps --format '{{.Names}}' | grep '^pipeline-lvch8zyndujjzkz16ksys8im' | head -1)
+       p=$(docker ps --format '{{.Names}}' | grep '^fundlens-worker-edepgc6do1ev7elxvkpmkpnv' | head -1)
        echo "$(date -u +%FT%TZ) free=${f}GB < 60: docker restart $p" | tee -a guard.txt
        docker restart "$p" 2>&1 | tee -a guard.txt
        break
@@ -601,7 +635,7 @@ ran.
    # VM, in tmux
    export M=$(date -u +%Y%m%dT%H%M%SZ)
    echo "$M" | tee model-version.txt
-   { time docker exec "$(fl pipeline)" opentelemetry-instrument fundlens resolve --full --build-id "$M"; } 2>&1 | tee resolve-full.log
+   { time docker exec "$W" opentelemetry-instrument fundlens resolve --full --build-id "$M"; } 2>&1 | tee resolve-full.log
    grep -v '^{' resolve-full.log | tail -14
    ```
 
@@ -618,7 +652,7 @@ ran.
 
    ```bash
    # VM, in tmux
-   docker exec "$(fl pipeline)" du -sh /data/fundlens/resolution/resolve.duckdb
+   docker exec "$W" du -sh /data/fundlens/resolution/resolve.duckdb
    grep -o 'resolve: [a-z]* the working file[^"]*' resolve-full.log
    ```
 
@@ -631,7 +665,7 @@ ran.
 
    ```bash
    # VM, in tmux
-   time docker exec "$(fl pipeline)" fundlens validate --cycle 2024 | tee validate.txt
+   time docker exec "$W" fundlens validate --cycle 2024 | tee validate.txt
    ```
 
    **Expected:** the precision and recall table and `model <M>, DIME v4.0, build <2024's live build>`. If overall
@@ -645,9 +679,9 @@ ran.
    ```bash
    # VM, in tmux
    C=2026
-   B=$(docker exec "$(fl pipeline)" python -c 'import sys; from fundlens import markers; from fundlens.r2 import R2; from fundlens.settings import get_settings; print(markers.read_live(R2.from_settings(get_settings()))[int(sys.argv[1])])' "$C" | tail -1)
+   B=$(docker exec "$W" python -c 'import sys; from fundlens import markers; from fundlens.r2 import R2; from fundlens.settings import get_settings; print(markers.read_live(R2.from_settings(get_settings()))[int(sys.argv[1])])' "$C" | tail -1)
    echo "$B" | grep -Ex '[0-9]{8}T[0-9]{6}Z' || echo "NO BUILD: stop"
-   { time docker exec "$(fl pipeline)" opentelemetry-instrument fundlens run --cycle "$C" --build-id "$B" --from load; } 2>&1 | tee reload.log
+   { time docker exec "$W" opentelemetry-instrument fundlens run --cycle "$C" --build-id "$B" --from load; } 2>&1 | tee reload.log
    grep -E 'quality:|resolution:|loaded build|published build|previous build|^finished build|^real' reload.log
    ```
 
@@ -772,3 +806,24 @@ Written from `main` at `be3084f` (NEU-2062 merged). Found while writing, against
   runbooks, specs, `frontend/` or tests no longer recreates `api` and `pipeline`; Facts → *What a merge does* says
   so. The setting is recorded in [coolify-setup.md](coolify-setup.md) Log.
 - **Step 1.1's SHA is then the last deployed commit,** which can be behind `main`'s tip.
+
+### 2026-12-03 — Hand runs go in the worker (NEU-2720)
+
+- **The worker is a resource of its own,** `fundlens-worker`, UUID `edepgc6do1ev7elxvkpmkpnv`, from
+  `docker-compose.worker.yml` (deploy-hardening spec §4.4). Facts gain it, the two environments, and a refused
+  deploy; *What a merge does* now names both resources.
+- **Every hand command runs in it.** Session setup defines `W`, the worker's container, and every hand command that
+  `fl` sent to `pipeline` is now `docker exec "$W" …`. `fl` stays, for `api`. The other runbooks still run
+  (`adding-an-override.md`, `adjudicating.md`, `refreshing-dime.md`, `every-fec-dollar-backfill.md`) changed the
+  same way.
+- **The order of the stand-up,** NEU-2720's hand steps after this entry's PR: the resource created with Auto Deploy off (so no merge deploys it before its environment is in), `pipeline`'s environment
+  copied with the two Prefect variables, a first deploy with no pre-deployment command, the checks, then the gate
+  as the pre-deployment command and Auto Deploy on. Until the gate is set, a worker deploy ends a hand command in
+  it, as a deploy of `pipeline` did.
+- **Step 1.1 reads the worker's commit,** the code a hand run runs, and `api`'s beside it: a refused deploy leaves
+  the worker behind.
+- **The Sunday window stays.** The task still runs in `pipeline`, ungated, until the cutover (spec §4.10).
+  [A run missed](#a-run-missed) looks for the task's process in `pipeline` by name, and the
+  [re-resolving](#re-resolving-with---full) disk guard restarts the worker, where that run now is.
+- **[Checking the two environments agree](#checking-the-two-environments-agree)** is new: a value changed in one
+  resource's Coolify UI must be changed in the other's.

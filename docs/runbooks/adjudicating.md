@@ -30,8 +30,7 @@ changing the default model, which needs its own timing run first (step 3).
 | Pair scores come from | the newest model in R2 `resolution/model/`, the one the last `resolve --full` trained |
 | Cost | every request is billed. `--dry-run` sends nothing; a re-run sends nothing for a candidate this model and prompt already answered |
 
-**Never merge to `main` while a step here is running:** every merge redeploys `pipeline` and kills a
-running `docker exec`.
+**Don't merge to `main` while a step here is running:** the worker's deploy is refused while one runs ([weekly.md](weekly.md) Facts → *A refused deploy*), and is redeployed by hand once it ends.
 
 ## 0. Session setup
 
@@ -42,14 +41,15 @@ ssh hetzner-01
 
 ```bash
 # VM
-fl() { docker ps --format '{{.Names}}' | grep "^$1-lvch8zyndujjzkz16ksys8im" | head -1; }
 # psql in the fundlens database: the Coolify resource `fundlens-db`, whose container is named by its UUID
 # (database-move.md Facts). `-i`, so a query can come from stdin (`pg < file.sql`).
 pg() { docker exec -i oyz6158qcyhfzgb2masioluy psql -U fundlens -d fundlens "$@"; }
-PIPE=$(fl pipeline); echo "$PIPE"
+# The worker, where every hand command runs (weekly.md Facts). A deploy of the worker renames its container:
+# run this line again after one.
+W=$(docker ps --format '{{.Names}}' | grep '^fundlens-worker-edepgc6do1ev7elxvkpmkpnv' | head -1); echo "$W"
 ```
 
-**Expected:** one container name, `pipeline-lvch8zyndujjzkz16ksys8im-…`.
+**Expected:** one container name, `fundlens-worker-edepgc6do1ev7elxvkpmkpnv-…`.
 
 ## 1. Give the working file its `unadjudicated` table
 
@@ -59,7 +59,7 @@ and nothing outside the working file changes.
 
 ```bash
 # VM
-docker exec "$PIPE" fundlens recluster; echo "exit=$?"
+docker exec "$W" fundlens recluster; echo "exit=$?"
 ```
 
 **Expected:** `exit=0` and `adjudications: 0 verdicts: 0 merges joining 0 clusters into others, 0 splits`.
@@ -68,7 +68,7 @@ docker exec "$PIPE" fundlens recluster; echo "exit=$?"
 
 ```bash
 # VM
-docker exec "$PIPE" fundlens adjudicate --dry-run > /tmp/adjudicate-dry-run.txt; echo "exit=$?"
+docker exec "$W" fundlens adjudicate --dry-run > /tmp/adjudicate-dry-run.txt; echo "exit=$?"
 head -3 /tmp/adjudicate-dry-run.txt; tail -1 /tmp/adjudicate-dry-run.txt
 ```
 
@@ -84,7 +84,7 @@ model before setting it). 50 candidates, the most dollars first:
 
 ```bash
 # VM
-docker exec "$PIPE" fundlens adjudicate --limit 50; echo "exit=$?"
+docker exec "$W" fundlens adjudicate --limit 50; echo "exit=$?"
 ```
 
 **Expected:** `exit=0`, five `batch <n>: 10 requests, …` lines (`ADJUDICATE_BATCH_SIZE`, default 10),
@@ -105,7 +105,7 @@ pg -c "SELECT decision, round(confidence, 2) AS confidence, reason FROM app.adju
 
 ```bash
 # VM
-docker exec "$PIPE" fundlens adjudicate; echo "exit=$?"
+docker exec "$W" fundlens adjudicate; echo "exit=$?"
 ```
 
 **Expected:** `exit=0`, `50 already decided` in the first line, and batch lines for the rest. A run cut
@@ -115,7 +115,7 @@ short (a redeploy, a failed batch) keeps every batch it wrote: run it again.
 
 ```bash
 # VM
-docker exec "$PIPE" fundlens resolve --full; echo "exit=$?"
+docker exec "$W" fundlens resolve --full; echo "exit=$?"
 ```
 
 It trains again on the same silver with the same seed, so its clusters before adjudication are the ones

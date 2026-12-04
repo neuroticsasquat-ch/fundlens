@@ -2,7 +2,7 @@
 
 How to bring one cycle's DIME contribution file into R2 and score fundlens's resolved donors against it
 (NEU-2054; [ADR-0009](../adr/0009-resolution-quality-is-scored-against-dime-by-fec-ids.md), spec §6.9).
-It runs on `music-box-dancer`, one step at a time: download the file into the `pipeline` container,
+It runs on `music-box-dancer`, one step at a time: download the file into the worker's container,
 `fundlens dime --import` it, then `fundlens validate`. The next `load` and `publish` of the cycle carry the
 figures into `gold.meta`. Run it once per cycle and DIME release; the backfill (NEU-2060) repeats steps 2–4
 per cycle. Append to the [Log](#log) at the bottom; never rewrite it.
@@ -54,8 +54,9 @@ In the tmux session, define the helpers and fix the cycle and the DIME version:
 
 ```bash
 # VM, in tmux
-# Container names change on every deploy: look each one up when it is used (coolify-setup Log).
-fl() { docker ps --format '{{.Names}}' | grep "^$1-lvch8zyndujjzkz16ksys8im" | head -1; }
+# The worker, where every hand command runs (weekly.md Facts). A deploy of the worker renames its container:
+# run this line again after one.
+W=$(docker ps --format '{{.Names}}' | grep '^fundlens-worker-edepgc6do1ev7elxvkpmkpnv' | head -1); echo "$W"
 # psql in the fundlens database: the Coolify resource `fundlens-db`, whose container is named by its UUID
 # (database-move.md Facts). `-i`, so a query can come from stdin (`pg < file.sql`).
 pg() { docker exec -i oyz6158qcyhfzgb2masioluy psql -U fundlens -d fundlens "$@"; }
@@ -64,7 +65,7 @@ export V=4.0
 mkdir -p ~/fundlens-dime && cd ~/fundlens-dime
 ```
 
-**Expected:** no output. If the tmux session is lost, define the helpers again, `cd ~/fundlens-dime`,
+**Expected:** one line, the worker's container, `fundlens-worker-edepgc6do1ev7elxvkpmkpnv-…`. If the tmux session is lost, define the helpers again, `cd ~/fundlens-dime`,
 `export C=2024` and `export V=4.0`.
 
 ## 1. Preflight
@@ -81,15 +82,15 @@ re-validation of every cycle. Nothing under the old version's keys is touched.
 
 ```bash
 # VM
-docker exec "$(fl pipeline)" printenv OTEL_RESOURCE_ATTRIBUTES
+docker exec "$W" printenv OTEL_RESOURCE_ATTRIBUTES
 git ls-remote https://github.com/neuroticsasquat-ch/fundlens main
-docker exec "$(fl pipeline)" alembic upgrade head
-docker exec "$(fl pipeline)" fundlens validate --help | head -3
+docker exec "$W" alembic upgrade head
+docker exec "$W" fundlens validate --help | head -3
 pg -c '\d app.resolution_quality'
 ```
 
 **Expected:** the `service.version=<sha>` in `OTEL_RESOURCE_ATTRIBUTES` is the SHA `ls-remote` prints (if
-not: Coolify → the `fundlens` resource → *Deploy*, then run this step again); Alembic reaches head with no
+not: with nothing running in the worker, Coolify → `fundlens-worker` → *Deploy*, then the `W=` line, then this step again); Alembic reaches head with no
 error; the `validate` usage line; the table's fourteen columns.
 
 ### 1.3 Disk
@@ -97,7 +98,7 @@ error; the `validate` usage line; the table's fourteen columns.
 ```bash
 # VM
 df -h / | tee disk-before.txt
-docker exec "$(fl pipeline)" sh -c 'du -sh /data/fundlens/* 2>/dev/null' | tee -a disk-before.txt
+docker exec "$W" sh -c 'du -sh /data/fundlens/* 2>/dev/null' | tee -a disk-before.txt
 ```
 
 **Expected:** at least 60 GB free: the 19 GB download, the slim Parquet and the import's staging file
@@ -122,10 +123,10 @@ export DIME_URL='<the copied link, ending dl=1>'
 
 ```bash
 # VM
-docker exec "$(fl pipeline)" mkdir -p "/data/fundlens/scratch/dime-raw/v$V"
-time docker exec -e DIME_URL="$DIME_URL" "$(fl pipeline)" python -c 'import os, sys, urllib.request; urllib.request.urlretrieve(os.environ["DIME_URL"], sys.argv[1])' "/data/fundlens/scratch/dime-raw/v$V/contribDB_$C.csv.gz"
-docker exec "$(fl pipeline)" ls -l "/data/fundlens/scratch/dime-raw/v$V/contribDB_$C.csv.gz"
-docker exec "$(fl pipeline)" python -c 'import sys; print(open(sys.argv[1], "rb").read(2).hex())' "/data/fundlens/scratch/dime-raw/v$V/contribDB_$C.csv.gz"
+docker exec "$W" mkdir -p "/data/fundlens/scratch/dime-raw/v$V"
+time docker exec -e DIME_URL="$DIME_URL" "$W" python -c 'import os, sys, urllib.request; urllib.request.urlretrieve(os.environ["DIME_URL"], sys.argv[1])' "/data/fundlens/scratch/dime-raw/v$V/contribDB_$C.csv.gz"
+docker exec "$W" ls -l "/data/fundlens/scratch/dime-raw/v$V/contribDB_$C.csv.gz"
+docker exec "$W" python -c 'import sys; print(open(sys.argv[1], "rb").read(2).hex())' "/data/fundlens/scratch/dime-raw/v$V/contribDB_$C.csv.gz"
 ```
 
 **Expected:** for 2024, a size of `19158623840` bytes; every cycle prints `1f8b` (a gzip file). A
@@ -135,7 +136,7 @@ size of a few kB, or anything else in place of `1f8b`, is an HTML page: check th
 
 ```bash
 # VM, in tmux
-time docker exec "$(fl pipeline)" fundlens dime --cycle "$C" --import "/data/fundlens/scratch/dime-raw/v$V/contribDB_$C.csv.gz" | tee import.txt
+time docker exec "$W" fundlens dime --cycle "$C" --import "/data/fundlens/scratch/dime-raw/v$V/contribDB_$C.csv.gz" | tee import.txt
 ```
 
 **Expected:** after tens of minutes (decompression, then the 19 GB upload),
@@ -156,7 +157,7 @@ ticket. Record the counts and the time in the Log.
 
 ```bash
 # VM, in tmux
-time docker exec "$(fl pipeline)" fundlens validate --cycle "$C" | tee validate.txt
+time docker exec "$W" fundlens validate --cycle "$C" | tee validate.txt
 pg -c "SELECT model_version, cycle, scope, top_limit, matched_rows, contribution_rows, labelled_keys, precision, recall, validated_at FROM app.resolution_quality WHERE cycle = $C ORDER BY validated_at DESC, scope LIMIT 2"
 ```
 
@@ -195,7 +196,7 @@ The import printed both R2 keys, so R2 holds the raw file (ADR-0002) and the loc
 
 ```bash
 # VM
-docker exec "$(fl pipeline)" rm "/data/fundlens/scratch/dime-raw/v$V/contribDB_$C.csv.gz"
+docker exec "$W" rm "/data/fundlens/scratch/dime-raw/v$V/contribDB_$C.csv.gz"
 df -h / | tee disk-after.txt
 ```
 
@@ -218,7 +219,7 @@ rewrites the working file's `cluster` table under another cap in about a minute,
 `fundlens validate --clusters` scores that table, writing nothing; neither touches the crosswalk, silver or R2.
 Run it after a deploy that changes resolution, after the backfill (NEU-2060), and after a retrained model.
 
-**Never merge to `main` while this step runs:** a merge redeploys `pipeline` and kills the running command.
+**Don't merge to `main` while this step runs:** the worker's deploy is refused while one runs ([weekly.md](weekly.md) Facts → *A refused deploy*), and is redeployed by hand once it ends.
 
 Steps 0, 1.2 and 3 must have run for the cycle (helpers defined, `export C=2024`, DIME imported).
 
@@ -226,7 +227,7 @@ Steps 0, 1.2 and 3 must have run for the cycle (helpers defined, `export C=2024`
 
 ```bash
 # VM, in tmux
-docker exec "$(fl pipeline)" printenv OTEL_RESOURCE_ATTRIBUTES
+docker exec "$W" printenv OTEL_RESOURCE_ATTRIBUTES
 ```
 
 **Expected:** `service.version=<sha>` is the merge commit of the code you mean to tune (`git log -1 origin/main`
@@ -239,8 +240,8 @@ The working file must come from a `resolve --full` run by code with re-clusterin
 
 ```bash
 # VM, in tmux
-time docker exec "$(fl pipeline)" fundlens resolve --full | tee resolve-cap.txt
-docker exec "$(fl pipeline)" du -h /data/fundlens/resolution/resolve.duckdb | tee -a resolve-cap.txt
+time docker exec "$W" fundlens resolve --full | tee resolve-cap.txt
+docker exec "$W" du -h /data/fundlens/resolution/resolve.duckdb | tee -a resolve-cap.txt
 ```
 
 **Expected:** about 10 minutes, ending with lines like
@@ -262,7 +263,7 @@ the `recluster` line, `repointed` and `redirects` in Notes).
 
 ```bash
 # VM, in tmux
-time docker exec "$(fl pipeline)" fundlens validate --cycle "$C" | tee validate-cap-200.txt
+time docker exec "$W" fundlens validate --cycle "$C" | tee validate-cap-200.txt
 ```
 
 **Expected:** the step 4 table. These are the live figures, written to `app.resolution_quality`. Copy them into
@@ -276,8 +277,8 @@ component, so only the first-name rule cuts.
 ```bash
 # VM, in tmux
 export N=1000000
-time docker exec "$(fl pipeline)" fundlens recluster --max-keys "$N" | tee "recluster-$N.txt"
-time docker exec "$(fl pipeline)" fundlens validate --cycle "$C" --clusters | tee "validate-cap-$N.txt"
+time docker exec "$W" fundlens recluster --max-keys "$N" | tee "recluster-$N.txt"
+time docker exec "$W" fundlens validate --cycle "$C" --clusters | tee "validate-cap-$N.txt"
 ```
 
 **Expected:** `recluster: … largest <before> → <after>` with no `oversized` component, then the step 4 table,
@@ -287,22 +288,22 @@ and recall.
 ```bash
 # VM, in tmux
 export N=500
-time docker exec "$(fl pipeline)" fundlens recluster --max-keys "$N" | tee "recluster-$N.txt"
-time docker exec "$(fl pipeline)" fundlens validate --cycle "$C" --clusters | tee "validate-cap-$N.txt"
+time docker exec "$W" fundlens recluster --max-keys "$N" | tee "recluster-$N.txt"
+time docker exec "$W" fundlens validate --cycle "$C" --clusters | tee "validate-cap-$N.txt"
 ```
 
 ```bash
 # VM, in tmux
 export N=100
-time docker exec "$(fl pipeline)" fundlens recluster --max-keys "$N" | tee "recluster-$N.txt"
-time docker exec "$(fl pipeline)" fundlens validate --cycle "$C" --clusters | tee "validate-cap-$N.txt"
+time docker exec "$W" fundlens recluster --max-keys "$N" | tee "recluster-$N.txt"
+time docker exec "$W" fundlens validate --cycle "$C" --clusters | tee "validate-cap-$N.txt"
 ```
 
 ```bash
 # VM, in tmux
 export N=50
-time docker exec "$(fl pipeline)" fundlens recluster --max-keys "$N" | tee "recluster-$N.txt"
-time docker exec "$(fl pipeline)" fundlens validate --cycle "$C" --clusters | tee "validate-cap-$N.txt"
+time docker exec "$W" fundlens recluster --max-keys "$N" | tee "recluster-$N.txt"
+time docker exec "$W" fundlens validate --cycle "$C" --clusters | tee "validate-cap-$N.txt"
 ```
 
 **Expected:** each as the first, `largest … → <N>` or less. Copy every candidate's figures into the Log and a
@@ -325,15 +326,15 @@ export WINNER=200
 
 ```bash
 # VM, in tmux
-docker exec "$(fl pipeline)" fundlens recluster --max-keys "$WINNER"
+docker exec "$W" fundlens recluster --max-keys "$WINNER"
 ```
 
 **Expected:** the same `recluster:` line as 8.2.
 
 **If the winner is not 200**, change the default instead: open a PR that sets `resolve_max_cluster_keys` in
-`src/fundlens/settings.py` to the winner and records the figures (the compose file passes `pipeline` no
-`RESOLVE_MAX_CLUSTER_KEYS`, so a Coolify entry would never reach it). Its merge redeploys `pipeline`, so merge it
-only now, with nothing running. After the deploy, run 8.1, 8.2 and 8.3 again: 8.2's `recluster:` line ends
+`src/fundlens/settings.py` to the winner and records the figures (the compose files pass the worker no
+`RESOLVE_MAX_CLUSTER_KEYS`, so a Coolify entry would never reach it). Merge it only now, with nothing running: a
+merge's deploy of the worker is refused while anything runs in it. After the deploy, run the `W=` line again (the deploy renamed the worker's container), then 8.1, 8.2 and 8.3: 8.2's `recluster:` line ends
 `→ <winner>` or less.
 
 ### 8.6 Check the crosswalk
@@ -365,7 +366,7 @@ recall, so only a lower one can recover it, down to the match threshold (`reclus
 [9.6](#96-choose-the-threshold) chooses the threshold by a fixed rule and, when the winner is not the default,
 changes the default.
 
-**Never merge to `main` while this step runs:** a merge redeploys `pipeline` and kills the running command.
+**Don't merge to `main` while this step runs:** the worker's deploy is refused while one runs ([weekly.md](weekly.md) Facts → *A refused deploy*), and is redeployed by hand once it ends.
 
 Steps 0, 1.2 and 3 must have run for the cycle, and the working file must come from 8.2 (or a later
 `resolve --full`).
@@ -374,7 +375,7 @@ Steps 0, 1.2 and 3 must have run for the cycle, and the working file must come f
 
 ```bash
 # VM, in tmux
-docker exec "$(fl pipeline)" printenv OTEL_RESOURCE_ATTRIBUTES
+docker exec "$W" printenv OTEL_RESOURCE_ATTRIBUTES
 ```
 
 **Expected:** `service.version=<sha>` is the merge commit of NEU-2189's runbook PR or later. That commit
@@ -384,7 +385,7 @@ includes NEU-2188's first-name levels.
 
 ```bash
 # VM, in tmux
-docker exec "$(fl pipeline)" fundlens recluster | tee recluster-default.txt
+docker exec "$W" fundlens recluster | tee recluster-default.txt
 ```
 
 **Expected:** the same `recluster:` line as the last 8.2 run (the Log), and no `components rebuilt` line.
@@ -393,7 +394,7 @@ docker exec "$(fl pipeline)" fundlens recluster | tee recluster-default.txt
 
 ```bash
 # VM, in tmux
-time docker exec "$(fl pipeline)" fundlens diagnose --cycle "$C" --sample 100 | tee diagnose.txt
+time docker exec "$W" fundlens diagnose --cycle "$C" --sample 100 | tee diagnose.txt
 ```
 
 **Expected:** a few minutes (it builds what `validate` builds, then the pairs). The first line is
@@ -413,64 +414,64 @@ first.
 ```bash
 # VM, in tmux
 export T=0.90
-time docker exec "$(fl pipeline)" fundlens recluster --cluster-threshold "$T" | tee "recluster-t$T.txt"
-time docker exec "$(fl pipeline)" fundlens validate --cycle "$C" --clusters | tee "validate-t$T.txt"
+time docker exec "$W" fundlens recluster --cluster-threshold "$T" | tee "recluster-t$T.txt"
+time docker exec "$W" fundlens validate --cycle "$C" --clusters | tee "validate-t$T.txt"
 ```
 
 ```bash
 # VM, in tmux
 export T=0.92
-time docker exec "$(fl pipeline)" fundlens recluster --cluster-threshold "$T" | tee "recluster-t$T.txt"
-time docker exec "$(fl pipeline)" fundlens validate --cycle "$C" --clusters | tee "validate-t$T.txt"
+time docker exec "$W" fundlens recluster --cluster-threshold "$T" | tee "recluster-t$T.txt"
+time docker exec "$W" fundlens validate --cycle "$C" --clusters | tee "validate-t$T.txt"
 ```
 
 ```bash
 # VM, in tmux
 export T=0.93
-time docker exec "$(fl pipeline)" fundlens recluster --cluster-threshold "$T" | tee "recluster-t$T.txt"
-time docker exec "$(fl pipeline)" fundlens validate --cycle "$C" --clusters | tee "validate-t$T.txt"
+time docker exec "$W" fundlens recluster --cluster-threshold "$T" | tee "recluster-t$T.txt"
+time docker exec "$W" fundlens validate --cycle "$C" --clusters | tee "validate-t$T.txt"
 ```
 
 ```bash
 # VM, in tmux
 export T=0.94
-time docker exec "$(fl pipeline)" fundlens recluster --cluster-threshold "$T" | tee "recluster-t$T.txt"
-time docker exec "$(fl pipeline)" fundlens validate --cycle "$C" --clusters | tee "validate-t$T.txt"
+time docker exec "$W" fundlens recluster --cluster-threshold "$T" | tee "recluster-t$T.txt"
+time docker exec "$W" fundlens validate --cycle "$C" --clusters | tee "validate-t$T.txt"
 ```
 
 ```bash
 # VM, in tmux
 export T=0.95
-time docker exec "$(fl pipeline)" fundlens recluster --cluster-threshold "$T" | tee "recluster-t$T.txt"
-time docker exec "$(fl pipeline)" fundlens validate --cycle "$C" --clusters | tee "validate-t$T.txt"
+time docker exec "$W" fundlens recluster --cluster-threshold "$T" | tee "recluster-t$T.txt"
+time docker exec "$W" fundlens validate --cycle "$C" --clusters | tee "validate-t$T.txt"
 ```
 
 ```bash
 # VM, in tmux
 export T=0.97
-time docker exec "$(fl pipeline)" fundlens recluster --cluster-threshold "$T" | tee "recluster-t$T.txt"
-time docker exec "$(fl pipeline)" fundlens validate --cycle "$C" --clusters | tee "validate-t$T.txt"
+time docker exec "$W" fundlens recluster --cluster-threshold "$T" | tee "recluster-t$T.txt"
+time docker exec "$W" fundlens validate --cycle "$C" --clusters | tee "validate-t$T.txt"
 ```
 
 ```bash
 # VM, in tmux
 export T=0.99
-time docker exec "$(fl pipeline)" fundlens recluster --cluster-threshold "$T" | tee "recluster-t$T.txt"
-time docker exec "$(fl pipeline)" fundlens validate --cycle "$C" --clusters | tee "validate-t$T.txt"
+time docker exec "$W" fundlens recluster --cluster-threshold "$T" | tee "recluster-t$T.txt"
+time docker exec "$W" fundlens validate --cycle "$C" --clusters | tee "validate-t$T.txt"
 ```
 
 ```bash
 # VM, in tmux
 export T=0.999
-time docker exec "$(fl pipeline)" fundlens recluster --cluster-threshold "$T" | tee "recluster-t$T.txt"
-time docker exec "$(fl pipeline)" fundlens validate --cycle "$C" --clusters | tee "validate-t$T.txt"
+time docker exec "$W" fundlens recluster --cluster-threshold "$T" | tee "recluster-t$T.txt"
+time docker exec "$W" fundlens validate --cycle "$C" --clusters | tee "validate-t$T.txt"
 ```
 
 ```bash
 # VM, in tmux
 export T=0.9999
-time docker exec "$(fl pipeline)" fundlens recluster --cluster-threshold "$T" | tee "recluster-t$T.txt"
-time docker exec "$(fl pipeline)" fundlens validate --cycle "$C" --clusters | tee "validate-t$T.txt"
+time docker exec "$W" fundlens recluster --cluster-threshold "$T" | tee "recluster-t$T.txt"
+time docker exec "$W" fundlens validate --cycle "$C" --clusters | tee "validate-t$T.txt"
 ```
 
 **Expected:** each `recluster` prints `components rebuilt from the edges at or above <T>` and its
@@ -486,7 +487,7 @@ time docker exec "$(fl pipeline)" fundlens validate --cycle "$C" --clusters | te
 
 ```bash
 # VM, in tmux
-docker exec "$(fl pipeline)" fundlens recluster
+docker exec "$W" fundlens recluster
 ```
 
 **Expected:** the same `recluster:` line as 9.2, so the working file's `cluster` table matches the crosswalk.
@@ -519,10 +520,10 @@ export T_WINNER=0.95
 
 - Open a PR that sets `resolve_cluster_threshold`'s default in `src/fundlens/settings.py` to the winner, with
   the comment above it naming the tuning (this step, NEU-2189), and the sweep figures in its body. The compose
-  file passes `pipeline` no `RESOLVE_CLUSTER_THRESHOLD`, so a Coolify entry would never reach it. In the same
+  files pass the worker no `RESOLVE_CLUSTER_THRESHOLD`, so a Coolify entry would never reach it. In the same
   PR, amend the project spec §6.3 item 4, which writes 0.95 into the clustering step.
-- Its merge redeploys `pipeline`, so merge it only with nothing running.
-- After the deploy, run 8.1, 8.2 and 8.3, then 8.6 under the cap, which this step leaves unchanged:
+- Merge it only with nothing running: a merge's deploy of the worker is refused while anything runs in it.
+- After the deploy, run the `W=` line again (the deploy renamed the worker's container), then 8.1, 8.2 and 8.3, then 8.6 under the cap, which this step leaves unchanged:
 
   ```bash
   # VM, in tmux. The cluster cap, for 8.6.
