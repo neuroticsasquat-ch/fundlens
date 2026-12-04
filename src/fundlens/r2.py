@@ -25,6 +25,12 @@ if TYPE_CHECKING:
 # Objects above this go up (and are copied) in parts of this size.
 MULTIPART_BYTES = 64 * 1024 * 1024
 
+# How long a request may wait for R2's answer. R2 answers a server-side copy (a whole object, or a
+# part of up to `MULTIPART_BYTES`) only once it has copied it, and with the dataset snapshot's
+# copies in flight that outlasted botocore's 60 s default: the latest pass failed on it on
+# 2026-12-02 and 2026-12-04 (NEU-2781). A longer wait only delays noticing a hung read.
+READ_TIMEOUT_SECONDS = 300
+
 # The most keys one DeleteObjects request takes.
 DELETE_BATCH = 1000
 
@@ -79,6 +85,7 @@ class R2:
                 # A connection per snapshot copy in flight (`DATASET_COPY_WORKERS`): fewer works,
                 # but costs a TLS handshake for each copy beyond the pool.
                 max_pool_connections=max(10, settings.dataset_copy_workers),
+                read_timeout=READ_TIMEOUT_SECONDS,
                 request_checksum_calculation="when_required",
                 response_checksum_validation="when_required",
             ),

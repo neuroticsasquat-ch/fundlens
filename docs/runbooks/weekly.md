@@ -841,3 +841,15 @@ Written from `main` at `be3084f` (NEU-2062 merged). Found while writing, against
   `failed` with `deploy refused: pid 157 is running: /usr/local/bin/python /usr/local/bin/fundlens validate --cycle
   2024`, the old container kept running, and `validate` finished. A redeploy with nothing running went through.
   The evidence is on NEU-2720.
+
+### 2026-12-04 — The latest pass's read timeout came back (NEU-2781)
+
+- **The first Prefect-started run failed in the snapshot's latest pass** (NEU-2722): flow run `spicy-agama`, build
+  `20261204T045835Z`, published at 05:54:39 UTC and took `v1/2026-12-04/`, then exited 1 at 06:18:09 UTC after
+  4,783 s. One server-side copy into `v1/latest/` hit botocore's 60 s read timeout (the pool warnings at 06:16:08 and
+  06:17:08 fit the client's three attempts), so `fundlens/weekly` went down and `latest/` kept 2026-12-02. A hand
+  resume failed the same way on `v1/latest/contribution/cycle=2020/bucket-12-part-0000.parquet`. The worker was not
+  the cause: the 2026-12-02 resume, in `pipeline`, failed the same way (Log, above).
+- **The R2 client now waits 300 s for an answer** (`READ_TIMEOUT_SECONDS` in `src/fundlens/r2.py`, NEU-2781). R2
+  answers a server-side copy only once it has copied it, and with 16 copies in flight that outlasted 60 s.
+- **The build's `latest/` is retaken after the deploy,** by NEU-2722's hand resume.
