@@ -20,21 +20,21 @@ repos:
         entry: task lint
         language: system
         pass_filenames: false
-        files: \.py$|^pyproject\.toml$|^uv\.lock$
+        files: \.py$|^pyproject\.toml$|^uv\.lock$|^orchestration/(pyproject\.toml|uv\.lock)$
 
       - id: format
         name: format --check (container)
         entry: task format:check
         language: system
         pass_filenames: false
-        files: \.py$|^pyproject\.toml$|^uv\.lock$
+        files: \.py$|^pyproject\.toml$|^uv\.lock$|^orchestration/(pyproject\.toml|uv\.lock)$
 
       - id: typecheck
         name: typecheck (container)
         entry: task typecheck
         language: system
         pass_filenames: false
-        files: \.py$|^pyproject\.toml$|^uv\.lock$
+        files: \.py$|^pyproject\.toml$|^uv\.lock$|^orchestration/(pyproject\.toml|uv\.lock)$
 
       # The whole suite, as CI's python job runs it, on every commit but one touching only files
       # no test reads: an exclude list, not an include list, so a new kind of input runs the
@@ -50,6 +50,16 @@ repos:
         pass_filenames: false
         verbose: true
         exclude: ^(frontend/|\.github/|\.claude/|docs/(?!runbooks/|dataset/)|[^/]+\.md$|LICENSE$|\.gitignore$)
+
+      # The orchestration project's tests (deploy hardening spec §4.6), on Prefect's own
+      # interpreter, when anything under orchestration/ changed. After `test`: hooks run in
+      # order, so one test process at a time still holds.
+      - id: test-flows
+        name: test:flows (container)
+        entry: task test:flows
+        language: system
+        pass_filenames: false
+        files: ^orchestration/
 
       # CI's Alembic head and drift checks (spec §7.3).
       - id: db-check
@@ -81,7 +91,7 @@ repos:
         entry: task image:check
         language: system
         pass_filenames: false
-        files: ^Dockerfile$|^\.dockerignore$|^pyproject\.toml$|^uv\.lock$|^\.github/ci/smoke\.sh$
+        files: ^Dockerfile$|^\.dockerignore$|^pyproject\.toml$|^uv\.lock$|^\.github/ci/smoke\.sh$|^orchestration/|^scripts/
 
       - id: fe-lint
         name: fe:lint (container)

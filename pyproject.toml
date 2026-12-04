@@ -58,7 +58,17 @@ packages = ["src/fundlens"]
 line-length = 100
 target-version = "py313"
 # The scope a bare `ruff check` / `ruff format` covers, so CI, the Taskfile and the hooks agree.
-include = ["src/**/*.py", "tests/**/*.py", "migrations/**/*.py", "pyproject.toml"]
+# orchestration/ is Prefect's own uv project (deploy hardening spec §4.6), linted from this config;
+# naming it in `src` makes its `flows` first-party to isort.
+include = [
+    "src/**/*.py",
+    "tests/**/*.py",
+    "migrations/**/*.py",
+    "orchestration/**/*.py",
+    "pyproject.toml",
+    "orchestration/pyproject.toml",
+]
+src = [".", "src", "orchestration"]
 
 [tool.ruff.format]
 # ruff 0.16.0 began formatting Python code blocks inside Markdown by default.
@@ -69,6 +79,8 @@ exclude = ["*.md"]
 select = ["E", "F", "W", "I", "B", "UP"]
 ignore = ["B008"]
 
+# orchestration/ runs on Prefect's interpreter, not this one: `task typecheck` checks it in a second
+# pass with its own config (orchestration/pyproject.toml).
 [tool.pyright]
 include = ["src", "tests", "migrations"]
 pythonVersion = "3.13"

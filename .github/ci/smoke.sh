@@ -21,3 +21,12 @@ docker run --rm --entrypoint sh "$1" -c '
   done
   echo "dataset docs present"
 '
+# Prefect's own environment (deploy hardening spec §4.6), run as the image's user, and the files the
+# worker reads: the flows and its start script.
+docker run --rm --entrypoint /opt/prefect-venv/bin/prefect "$1" version
+docker run --rm --entrypoint sh "$1" -c '
+  set -eu
+  find /app/orchestration /app/scripts -type f | grep -q .
+  find /app/orchestration /app/scripts ! -readable | { ! grep .; }
+  echo "orchestration/ and scripts/ readable by $(id -un)"
+'

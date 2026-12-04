@@ -1,13 +1,17 @@
-__pycache__
-*.pyc
-.pytest_cache
-.ruff_cache
+# `**/`: patterns are anchored to the context root, and orchestration/ is a second uv project with
+# caches of its own (deploy hardening spec §4.6).
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.ruff_cache
 .git
 .gitignore
-.venv
+**/.venv
 .env
 .idea
 node_modules
 frontend/
 docs/*
 !docs/dataset
+# The image runs flows, never their tests; the dev container bind-mounts the repo.
+orchestration/tests/
