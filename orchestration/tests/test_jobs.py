@@ -1,29 +1,15 @@
-"""The one flow, `fundlens-weekly` (deploy hardening spec §4.7).
+"""The one flow, `fundlens-weekly` (deploy hardening spec §4.7): its row of the deployments table
+(§4.8) is what it runs."""
 
-The deployments table is NEU-2718's: until it exists, the weekly row's values are given here.
-"""
-
+import dataclasses
 import uuid
-from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 import pytest
 from prefect.client.schemas.objects import FlowRun, State, StateType
 
 from flows import command, jobs
-
-
-@dataclass(frozen=True)
-class WeeklyRow:
-    flow: str = "fundlens-weekly"
-    args: tuple[str, ...] = ("run", "--scheduled", "--dataset")
-    job: str = "weekly"
-    timeout_seconds: int = 21600
-    deadman_env: str = "KUMA_PUSH_WEEKLY"
-    tolerance_minutes: int = 30
-
-
-ROW = WeeklyRow()
+from flows.deployments import BY_FLOW
 
 
 class FakeRunner:
@@ -33,11 +19,6 @@ class FakeRunner:
     def __call__(self, argv: list[str], **kwargs: object) -> State:
         self.calls.append((argv, kwargs))
         return State(type=StateType.COMPLETED)
-
-
-@pytest.fixture(autouse=True)
-def weekly_row(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(jobs, "WEEKLY", ROW)
 
 
 @pytest.fixture
@@ -71,6 +52,27 @@ def test_the_flow_runs_its_rows_command(runner: FakeRunner) -> None:
         (
             [command.WRAPPER, command.FUNDLENS, "run", "--scheduled", "--dataset"],
             {"job": "weekly", "timeout_seconds": 21600, "deadman_env": "KUMA_PUSH_WEEKLY"},
+        )
+    ]
+
+
+def test_the_flow_reads_its_command_timeout_and_deadman_from_its_row(
+    runner: FakeRunner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    changed = dataclasses.replace(
+        BY_FLOW["fundlens-weekly"],
+        args=("run", "--scheduled"),
+        timeout_seconds=60,
+        deadman_env="KUMA_PUSH_PUBLISH",
+    )
+    monkeypatch.setattr(jobs, "BY_FLOW", {"fundlens-weekly": changed})
+
+    jobs.fundlens_weekly(return_state=True)
+
+    assert runner.calls == [
+        (
+            [command.WRAPPER, command.FUNDLENS, "run", "--scheduled"],
+            {"job": "weekly", "timeout_seconds": 60, "deadman_env": "KUMA_PUSH_PUBLISH"},
         )
     ]
 
@@ -114,12 +116,3 @@ def test_a_run_within_tolerance_or_by_hand_runs(
 
     assert state.is_completed()
     assert len(runner.calls) == 1
-
-
-def test_the_flow_fails_with_no_row(runner: FakeRunner, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(jobs, "WEEKLY", None)
-
-    state = jobs.fundlens_weekly(return_state=True)
-
-    assert state.is_failed()
-    assert runner.calls == []

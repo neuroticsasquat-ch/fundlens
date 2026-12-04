@@ -9,46 +9,14 @@ orchestrator (ADR-0001, ADR-0014).
 
 from collections.abc import Callable
 from datetime import datetime
-from typing import Protocol
 
 from prefect import flow
 from prefect.client.schemas.objects import FlowRun, State
 from prefect.context import FlowRunContext
 
 from flows.command import argv_for, run_command, run_logger
+from flows.deployments import BY_FLOW, Deployment
 from flows.late import missed_run_state
-
-
-class Row(Protocol):
-    """What the flow reads from its row of the deployments table (spec §4.8)."""
-
-    @property
-    def flow(self) -> str: ...
-
-    # The command's arguments after `fundlens`.
-    @property
-    def args(self) -> tuple[str, ...]: ...
-
-    # The name the flow's own push messages give the run: `weekly: died by signal 9`.
-    @property
-    def job(self) -> str: ...
-
-    @property
-    def timeout_seconds(self) -> int: ...
-
-    # The environment variable that holds the monitor's push URL.
-    @property
-    def deadman_env(self) -> str: ...
-
-    @property
-    def tolerance_minutes(self) -> int: ...
-
-
-# The weekly row. The deployments table that holds it is NEU-2718's (spec §4.8): until it exists,
-# the tests set this, and nothing registers the flow, so no run of it can start. NEU-2718 replaces
-# this and `Row` with the table's own row type and its lookup, so the table stays the one place
-# the schedule is written.
-WEEKLY: Row | None = None
 
 
 def _current_flow_run() -> FlowRun | None:
@@ -57,7 +25,7 @@ def _current_flow_run() -> FlowRun | None:
 
 
 def run_job(
-    row: Row,
+    row: Deployment,
     *,
     flow_run: FlowRun | None = None,
     now: datetime | None = None,
@@ -85,6 +53,4 @@ def run_job(
 @flow(name="fundlens-weekly", retries=0)
 def fundlens_weekly() -> State:
     """The weekly run: `fundlens run --scheduled --dataset` (spec §3.2, §4.7)."""
-    if WEEKLY is None:
-        raise RuntimeError("fundlens-weekly has no row in the deployments table")
-    return run_job(WEEKLY)
+    return run_job(BY_FLOW["fundlens-weekly"])
