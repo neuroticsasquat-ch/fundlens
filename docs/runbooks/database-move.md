@@ -1,5 +1,9 @@
 # Runbook: moving the database to `fundlens-db`
 
+> **2026-12-03 (NEU-2720):** this runbook is the record of a run that happened, and it is not kept current. Its
+> commands run hand commands in `pipeline`; they now run in the worker, `fundlens-worker`. [weekly.md](weekly.md) →
+> *Facts* says where things run now.
+
 How fundlens's database leaves the compose resource for a standalone Coolify PostgreSQL resource, `fundlens-db`,
 which no merge redeploys (deploy-hardening spec §4.2, ADR-0014). This runbook has the spec's steps in order. Steps
 1 to 3 are NEU-2710's:

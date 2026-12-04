@@ -72,8 +72,11 @@ says); adjudicating new clusters; scoring other cycles against DIME.
 
 - Every blocker of NEU-2180 is Done: NEU-2059, NEU-2060, NEU-2061, NEU-2352 and the four milestone runbooks. This
   runbook is merged. Step 1.1 checks that the deployed code includes it.
-- **No merge to `main` while a cycle runs.** Every merge redeploys `pipeline` and kills a running `docker exec`
-  (2026-11-02 a docs merge killed a `publish` part way). Step 1.1 turns off Dependabot's auto-merge until step 9.
+- **No merge to `main` while a cycle runs.** Until 2026-12-03 a merge redeployed `pipeline` and killed a running
+  `docker exec` (2026-11-02 a docs merge killed a `publish` part way). The cycles now run in the worker, whose
+  deploy is refused while one runs ([weekly.md](weekly.md) Facts → *A refused deploy*). The refusal leaves the
+  worker on older code until it is redeployed by hand, and a redeploy renames its container: run the `W=` line
+  again after one. Step 1.1 turns off Dependabot's auto-merge until step 9.
   Between two cycles, merge only a fix this run needs, or docs; step 2.1 records the SHA each cycle is built from.
   A merge that changes silver is a reason to rebuild the cycles built before it: decide in the Log.
 - **Not over Sunday's weekly run.** The scheduled task starts at Sunday 03:00 UTC and runs about 80 minutes with
@@ -95,7 +98,7 @@ says); adjudicating new clusters; scoring other cycles against DIME.
 | Live before this run | 2024 at `20261126T191724Z` (NEU-2179), every table. 2026 at `20261123T224142Z` or a later Sunday's build. 1980–2022 at v1's backfill builds of 2026-11-13 to 2026-11-16 ([backfill.md](backfill.md) Log), none of the seven tables |
 | The backfill-pending tables | `paths.BACKFILL_PENDING`: the seven above. Emptied in step 8 |
 | Files per cycle | 1980–1994: v1's five and `weball` (6). 1996–1998: and `webk` (7). 2000–2002: and `ccl` (8). 2004–2006: and `oppexp` (9). 2008: and `committee_summary` (10). 2010–2022: and `ie_24_48`, `ElectioneeringComm`, `CommunicationCosts`, `leadership`, `lobbyist`, `lobbyist_bundle` (16) |
-| `pipeline` memory | `mem_limit: 40g`. `DUCKDB_MEMORY_LIMIT` `32GB` (29.80 GiB), the compose fallback. 2024's transform peaked at 28.76 GiB with every table (NEU-2179), in `write contribution 2024` |
+| The worker's memory | `mem_limit: 40g`, as `pipeline`'s. `DUCKDB_MEMORY_LIMIT` `32GB` (29.80 GiB), the compose fallback. 2024's transform peaked at 28.76 GiB with every table (NEU-2179), in `write contribution 2024` |
 | Disk floor | **Stop if free disk on `/` drops under 60 GB**, at any time. Start a cycle only with at least 130 GB free: up to 60 GB of DuckDB scratch (`DUCKDB_MAX_TEMP_DIRECTORY_SIZE`), bronze being unzipped, and the floor. 202 GB were free after NEU-2179's publish |
 | Monitors | `fundlens/publish` gets a push from every `publish`, so each cycle's resets its deadman, as a weekly run would. `run` without `--scheduled` pushes nothing to `fundlens/weekly` |
 | Reconciliation | Gold `reconciliation`, 2008 on: committees whose figure is over FEC's reported one by more than 1% (spec §4.5, §5.6). 2024 lists 163 committees on `individual_itemized` (NEU-2147) |
@@ -119,25 +122,26 @@ In the tmux session, define the helpers. Paste the whole block:
 ```bash
 # VM, in tmux
 mkdir -p ~/fundlens-efd-backfill && cd ~/fundlens-efd-backfill
-# Container names change on every deploy: look each one up when it is used (coolify-setup Log).
-fl() { docker ps --format '{{.Names}}' | grep "^$1-lvch8zyndujjzkz16ksys8im" | head -1; }
+# The worker, where every hand command runs (weekly.md Facts). A deploy of the worker renames its container:
+# run this line again after one.
+W=$(docker ps --format '{{.Names}}' | grep '^fundlens-worker-edepgc6do1ev7elxvkpmkpnv' | head -1); echo "$W"
 # psql in the fundlens database: the Coolify resource `fundlens-db`, whose container is named by its UUID
 # (database-move.md Facts). `-i`, so a query can come from stdin (`pg < file.sql`).
 pg() { docker exec -i oyz6158qcyhfzgb2masioluy psql -U fundlens -d fundlens "$@"; }
 # A step's completion marker, or MISSING: `mk <step> <cycle> <build>`.
-mk() { docker exec "$(fl pipeline)" python -c 'import sys; from fundlens import markers; from fundlens.r2 import R2; from fundlens.settings import get_settings; m = markers.read(sys.argv[1], R2.from_settings(get_settings()), cycle=int(sys.argv[2]), build_id=sys.argv[3]); print(m.model_dump_json(indent=2) if m else "MISSING")' "$1" "$2" "$3"; }
+mk() { docker exec "$W" python -c 'import sys; from fundlens import markers; from fundlens.r2 import R2; from fundlens.settings import get_settings; m = markers.read(sys.argv[1], R2.from_settings(get_settings()), cycle=int(sys.argv[2]), build_id=sys.argv[3]); print(m.model_dump_json(indent=2) if m else "MISSING")' "$1" "$2" "$3"; }
 # Each cycle's live build, from markers/live.json.
-live() { docker exec "$(fl pipeline)" python -c 'from fundlens import markers; from fundlens.r2 import R2; from fundlens.settings import get_settings; print(markers.read_live(R2.from_settings(get_settings())))'; }
+live() { docker exec "$W" python -c 'from fundlens import markers; from fundlens.r2 import R2; from fundlens.settings import get_settings; print(markers.read_live(R2.from_settings(get_settings())))'; }
 # One cycle's live build ID: `live_of <cycle>`.
 live_of() { live | grep -o "$1: '[0-9TZ]*'" | grep -o '[0-9]\{8\}T[0-9]\{6\}Z'; }
 # The live gold build and the rollback target, from Postgres.
 gmeta() { pg -Atc "select 'gold', build_id, published_at from gold.meta union all select 'gold_prev', build_id, published_at from gold_prev.meta"; }
 # The deployed SHA.
-sha() { docker exec "$(fl pipeline)" printenv OTEL_RESOURCE_ATTRIBUTES | sed 's/.*service.version=//; s/,.*//'; }
+sha() { docker exec "$W" printenv OTEL_RESOURCE_ATTRIBUTES | sed 's/.*service.version=//; s/,.*//'; }
 # Free disk on / in decimal GB, as capacity.md counts sizes.
 free_gb() { df -BGB --output=avail / | tail -1 | tr -dc '0-9'; }
-# A script on stdin, in `pipeline`, without its JSON log lines: `py <script> [args]`.
-py() { local s=$1; shift; docker exec -i "$(fl pipeline)" python - "$@" < "$s" 2>&1 | grep -v '^{'; }
+# A script on stdin, in the worker, without its JSON log lines: `py <script> [args]`.
+py() { local s=$1; shift; docker exec -i "$W" python - "$@" < "$s" 2>&1 | grep -v '^{'; }
 
 # One cycle's `fundlens run`, new or resumed: `cycle_run <cycle> [<build>]`. Its output is in
 # <cycle>/run.log, and with the JSON log lines in <cycle>/run-raw.log, `time`'s figures at the end.
@@ -147,7 +151,7 @@ cycle_run() {
   mkdir -p "$c" && echo "$b" > "$c/build-id.txt"
   [ -s "$c/old-build.txt" ] || live_of "$c" > "$c/old-build.txt"
   echo "$(date -u +%FT%TZ) start $c $b $(sha)" | tee -a "$c/window.txt"
-  ( set -o pipefail; { time docker exec "$(fl pipeline)" fundlens run --cycle "$c" --build-id "$b"; } 2>&1 | tee -a "$c/run-raw.log" | grep -v '^{' | tee -a "$c/run.log" )
+  ( set -o pipefail; { time docker exec "$W" fundlens run --cycle "$c" --build-id "$b"; } 2>&1 | tee -a "$c/run-raw.log" | grep -v '^{' | tee -a "$c/run.log" )
   rc=$?
   if [ "$rc" -ne 0 ]; then
     echo "$(date -u +%FT%TZ) STOPPED $c $b, exit $rc" | tee -a "$c/window.txt"
@@ -160,10 +164,10 @@ cycle_run() {
 cycle_step() {
   local c=$1 s=$2 b extra=
   b=$(cat "$c/build-id.txt"); [ "$s" = seats ] && extra=--report
-  ( set -o pipefail; { time docker exec "$(fl pipeline)" fundlens "$s" --cycle "$c" $extra --build-id "$b"; } 2>&1 | tee -a "$c/run-raw.log" | grep -v '^{' | tee -a "$c/run.log" )
+  ( set -o pipefail; { time docker exec "$W" fundlens "$s" --cycle "$c" $extra --build-id "$b"; } 2>&1 | tee -a "$c/run-raw.log" | grep -v '^{' | tee -a "$c/run.log" )
 }
 
-# The peak `pipeline` memory while a cycle ran, and the least free disk: `cycle_peak <cycle>`.
+# The peak worker memory while a cycle ran, and the least free disk: `cycle_peak <cycle>`.
 cycle_peak() {
   local from to
   from=$(awk '$2 == "start" { print $1; exit }' "$1/window.txt")
@@ -171,7 +175,7 @@ cycle_peak() {
   awk -v from="$from" -v to="$to" '$1 >= from && $1 <= to {
       f = $NF; sub(/^free=/, "", f); f += 0
       if (low == "" || f < low) low = f
-      if ($2 !~ /^pipeline-/) next
+      if ($2 !~ /^fundlens-worker-/) next
       n = $3 + 0; u = $3; sub(/^[0-9.]+/, "", u)
       g = (u == "GiB") ? n : (u == "MiB") ? n / 1024 : (u == "KiB") ? n / 1048576 : n / 1073741824
       if (g > max) { max = g; at = $1 }
@@ -181,7 +185,7 @@ cycle_peak() {
 # The last log line of a cycle's run at or before a UTC time: which step held the peak.
 # `where <cycle> <time>`, the time as cycle_peak prints it.
 where() {
-  docker exec -i "$(fl pipeline)" python -c '
+  docker exec -i "$W" python -c '
 import json, sys
 at, last = sys.argv[1][:19], None
 for line in sys.stdin:
@@ -193,7 +197,7 @@ print(*((last["ts"], last["message"]) if last else ("no log line before it",)))'
 }
 ```
 
-**Expected:** no output. If the tmux session is lost, run `tmux attach -t fundlens-efd-backfill`. If the session
+**Expected:** one line, the worker's container, `fundlens-worker-edepgc6do1ev7elxvkpmkpnv-…`. If the tmux session is lost, run `tmux attach -t fundlens-efd-backfill`. If the session
 itself is gone, `cd ~/fundlens-efd-backfill` and paste the block again: every build ID is in
 `<cycle>/build-id.txt`.
 
@@ -480,24 +484,24 @@ cycle_record() {
 **Expected:** each `tail -3` prints the script's last three lines, and no other output.
 
 Open a second tmux window (`Ctrl-b c`) and leave a sampler running there until step 9. Every 10 s it writes
-`pipeline`'s and Postgres's memory, and the free disk, to `mem.txt`. `cycle_peak` reads it.
+The worker's and Postgres's memory, and the free disk, to `mem.txt`. `cycle_peak` reads it.
 
 ```bash
 # VM, tmux window 1 (a new shell: the helpers are not defined here)
 cd ~/fundlens-efd-backfill
 while true; do
   t=$(date -u +%FT%TZ); f=$(df -BGB --output=avail / | tail -1 | tr -dc '0-9')
-  docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | grep -E '^(pipeline-lvch8zyndujjzkz16ksys8im|oyz6158qcyhfzgb2masioluy)' | sed "s/^/$t /; s/\$/ free=${f}G/"
+  docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | grep -E '^(fundlens-worker-edepgc6do1ev7elxvkpmkpnv|oyz6158qcyhfzgb2masioluy)' | sed "s/^/$t /; s/\$/ free=${f}G/"
   sleep 10
 done | tee -a mem.txt
 ```
 
-**Expected:** two lines every 10 s, e.g. `2026-11-27T14:00:00Z pipeline-lvch8zyndujjzkz16ksys8im-… 1.2GiB / 40GiB
+**Expected:** two lines every 10 s, e.g. `2026-11-27T14:00:00Z fundlens-worker-edepgc6do1ev7elxvkpmkpnv-… 1.2GiB / 40GiB
 free=202G`. Switch back with `Ctrl-b 0`. Glance at this window during long steps:
 
-- **`free=` under 60G: stop the cycle now.** `docker restart "$(fl pipeline)"` ends whatever runs in it. A
+- **`free=` under 60G: stop the cycle now.** `docker restart "$W"` ends whatever runs in it. A
   transform or load killed this way uploads and swaps nothing. Then step 4.
-- **`pipeline` above 38 GiB:** the step is about to be killed for memory. Let it run; step 2.5 says what to do if it
+- **The worker above 38 GiB:** the step is about to be killed for memory. Let it run; step 2.5 says what to do if it
   is.
 
 ## 1. Preflight
@@ -506,10 +510,10 @@ free=202G`. Switch back with `Ctrl-b 0`. Glance at this window during long steps
 
 ```bash
 # VM
-docker exec "$(fl pipeline)" printenv OTEL_RESOURCE_ATTRIBUTES DUCKDB_MEMORY_LIMIT
-docker exec "$(fl pipeline)" sh -c 'ulimit -Sn'
-docker exec "$(fl pipeline)" fundlens health; echo "exit=$?"
-docker top "$(fl pipeline)" | grep -E 'fundlens (run|weekly|transform|resolve|load|publish)' || echo "nothing running"
+docker exec "$W" printenv OTEL_RESOURCE_ATTRIBUTES DUCKDB_MEMORY_LIMIT
+docker exec "$W" sh -c 'ulimit -Sn'
+docker exec "$W" fundlens health; echo "exit=$?"
+docker top "$W" | grep -E 'fundlens (run|weekly|transform|resolve|load|publish)' || echo "nothing running"
 sha | tee sha.txt
 ```
 
@@ -527,8 +531,8 @@ gh pr list --repo neuroticsasquat-ch/fundlens --state open
 
 **Expected:** `service.version=<sha>` and `32GB`; `65536` (NEU-2399); `postgres: ok`, `r2: ok`, `exit=0`; `nothing
 running`; the SHA. Then `NEU-2179 deployed` (`ac0d459` is NEU-2179's log merge), `runbook deployed`, and
-`dependencies` listed as `disabled_manually`. If a `deployed` line is missing: Coolify → the `fundlens` resource
-→ *Deploy*, wait for it to finish, and run this step again. Then the open PRs: none merges while a cycle runs.
+`dependencies` listed as `disabled_manually`. If a `deployed` line is missing: Coolify → `fundlens-worker`
+→ *Deploy*, wait for it to finish, run the `W=` line again, and run this step again. Then the open PRs: none merges while a cycle runs.
 Write the SHA in the Log: every cycle is built from it unless the Log says otherwise.
 
 ### 1.2 What is live, and what each live build lacks
@@ -557,7 +561,7 @@ py tables.py | tee tables-before.txt
 ```bash
 # VM
 df -h / | tee disk-before.txt
-docker exec "$(fl pipeline)" sh -c 'du -sh /data/fundlens/* 2>/dev/null' | tee -a disk-before.txt
+docker exec "$W" sh -c 'du -sh /data/fundlens/* 2>/dev/null' | tee -a disk-before.txt
 pg -Atc "select pg_size_pretty(pg_database_size('fundlens'))" | tee -a disk-before.txt
 free_gb
 cat > r2size.py <<'EOF'
@@ -596,7 +600,7 @@ C=2022
 date -u +'%a %H:%M UTC'
 free_gb
 [ "$(sha)" = "$(cat sha.txt)" ] && echo "same code" || echo "DEPLOYED $(sha), was $(cat sha.txt)"
-docker top "$(fl pipeline)" | grep -E 'fundlens (run|weekly|transform|resolve|load|publish)' || echo "nothing running"
+docker top "$W" | grep -E 'fundlens (run|weekly|transform|resolve|load|publish)' || echo "nothing running"
 ```
 
 **Expected:** not Sunday between 01:00 UTC and the end of the weekly run (Before you start); at least `130`;
@@ -739,8 +743,8 @@ an issue tagged `pipeline_mode=<step>`. Nothing after the failed step ran, and t
 | `transform` stops with an `Out of Memory Error`, or a step with `exit 137` and the sampler near 40 GiB | DuckDB or the container ran out of memory; nothing was uploaded. File a ticket with the peak, the step `where` names and the DuckDB limit, link it from NEU-2180, and stop |
 | `resolve` stops with exit 1 and a message | [weekly.md](weekly.md) → *A run missed* says what each one means. The cycle's transform stands: resume with `cycle_run "$C" "$(cat $C/build-id.txt)"` once it is dealt with |
 | `load` names a `sql/checks/gold_*.sql`, or `publish` fails | No `gold_build` was kept, or the swap rolled back, and the live gold is unchanged. A gold check that fails on an old cycle is a Bug ticket, as above. After its fix merges, resume the build: `cycle_run "$C" "$(cat $C/build-id.txt)"` (the transform is not repeated) |
-| The SSH session or tmux died | `docker exec` stopped with it, but the step may not have. Check `docker top "$(fl pipeline)"` for a `fundlens` process and wait until it is gone. Then resume: `cycle_run "$C" "$(cat $C/build-id.txt)"` |
-| Step 2.3 says roll back | `docker exec "$(fl pipeline)" fundlens publish --rollback`. **Expected:** `rolled back: build <gold_prev's> is live`, then `build <B> is now gold_prev`, and `live_of "$C"` printing `$C/old-build.txt`'s build again. File a Bug ticket with step 2.3's output, link it from NEU-2180, and stop: the next cycle's load would read whatever is live |
+| The SSH session or tmux died | `docker exec` stopped with it, but the step may not have. Check `docker top "$W"` for a `fundlens` process and wait until it is gone. Then resume: `cycle_run "$C" "$(cat $C/build-id.txt)"` |
+| Step 2.3 says roll back | `docker exec "$W" fundlens publish --rollback`. **Expected:** `rolled back: build <gold_prev's> is live`, then `build <B> is now gold_prev`, and `live_of "$C"` printing `$C/old-build.txt`'s build again. File a Bug ticket with step 2.3's output, link it from NEU-2180, and stop: the next cycle's load would read whatever is live |
 
 A rebuild under a new build leaves the failed build's files behind, without a `transformed` marker. `load` reads
 only live builds, and `publish` prunes the old silver builds.
@@ -809,7 +813,7 @@ If free disk is under 130 GB before a cycle, find out what grew before going on:
 ```bash
 # VM
 df -h /
-docker exec "$(fl pipeline)" sh -c 'du -sh /data/fundlens/* 2>/dev/null'
+docker exec "$W" sh -c 'du -sh /data/fundlens/* 2>/dev/null'
 pg -Atc "select pg_size_pretty(pg_database_size('fundlens'))"
 docker ps --format '{{.Names}}' | grep -i clickhouse | head -1 | xargs -I{} docker exec {} du -sh /var/lib/clickhouse
 docker system df
@@ -819,7 +823,7 @@ docker system df
 images and build cache. Compare each with `disk-before.txt`:
 
 - **`/data/fundlens/scratch` is above 1 GB:** a killed step left DuckDB spill behind. Remove it, with no step
-  running: `docker exec "$(fl pipeline)" sh -c 'rm -rf /data/fundlens/scratch/*'`.
+  running: `docker exec "$W" sh -c 'rm -rf /data/fundlens/scratch/*'`.
 - **ClickHouse grew by more than 10 GB:** SigNoz → *Settings* → *General* → lower the logs and traces retention,
   e.g. to 7 days, *Save*. Write the old and new retention in the Log, and set it back in step 9.
 - **Docker's *Images* line has 10 GB or more *RECLAIMABLE*:** Coolify builds every deploy on the box and keeps
@@ -919,8 +923,9 @@ Write what each page showed in the Log. A figure shown as $0 where the cycle has
 ## 8. Empty the backfill-pending list
 
 Only once step 6 printed `0`. With the list empty, a live build lacking any table fails the load and the snapshot,
-as v1 has it for its own tables. Merging redeploys `pipeline`, so nothing may be running: `docker top` as in
-step 2.1, and not on Sunday from 03:00 UTC to the weekly's end. (Until 2026-12-03 a merge also recreated the
+as v1 has it for its own tables. Merge with nothing running, so the worker's deploy is not refused: `docker top` as in
+step 2.1, and not on Sunday from 03:00 UTC to the weekly's end. Once its deploy has finished, run the `W=` line
+again: the deploy renamed the worker's container. (Until 2026-12-03 a merge also recreated the
 database, so the nightly backup's 02:00 to 02:30 UTC was closed too. The database is now `fundlens-db`, which no
 merge touches: [weekly.md](weekly.md) Facts.)
 
@@ -957,12 +962,12 @@ and wait for Coolify's deploy to finish. Then, on the VM:
 ```bash
 # VM, in tmux
 sha
-docker exec "$(fl pipeline)" python -c 'from fundlens import paths; print(sorted(paths.BACKFILL_PENDING))'
+docker exec "$W" python -c 'from fundlens import paths; print(sorted(paths.BACKFILL_PENDING))'
 B26=$(live_of 2026)
-{ time docker exec "$(fl pipeline)" fundlens load --cycle 2026 --build-id "$B26"; } 2>&1 | tee final-load-raw.log | grep -v '^{' | tee final-load.log
+{ time docker exec "$W" fundlens load --cycle 2026 --build-id "$B26"; } 2>&1 | tee final-load-raw.log | grep -v '^{' | tee final-load.log
 grep -c 'backfill-pending' final-load-raw.log
-{ time docker exec "$(fl pipeline)" fundlens publish --cycle 2026 --build-id "$B26"; } 2>&1 | grep -v '^{' | tee final-publish.log
-{ time docker exec "$(fl pipeline)" fundlens dataset --snapshot; } 2>&1 | grep -v '^{' | tee final-snapshot.log
+{ time docker exec "$W" fundlens publish --cycle 2026 --build-id "$B26"; } 2>&1 | grep -v '^{' | tee final-publish.log
+{ time docker exec "$W" fundlens dataset --snapshot; } 2>&1 | grep -v '^{' | tee final-snapshot.log
 ```
 
 **Expected:** the PR's merge SHA, then `[]`. Then the load: a `<table>: <n> rows` line per gold table and `loaded
@@ -1000,7 +1005,7 @@ gh workflow list --repo neuroticsasquat-ch/fundlens --all | grep dependencies
 ```bash
 # VM
 df -h / | tee disk-after.txt
-docker exec "$(fl pipeline)" sh -c 'du -sh /data/fundlens/* 2>/dev/null; du -sc /data/fundlens | tail -1' | tee -a disk-after.txt
+docker exec "$W" sh -c 'du -sh /data/fundlens/* 2>/dev/null; du -sc /data/fundlens | tail -1' | tee -a disk-after.txt
 pg -Atc "select pg_size_pretty(pg_database_size('fundlens')), round(pg_database_size('fundlens') / 1e9, 2)" | tee -a disk-after.txt
 py r2size.py | tee r2-after.txt
 ```
@@ -1052,7 +1057,7 @@ Then, in one PR, `docs(runbooks): log the every-FEC-dollar backfill (NEU-2180)`:
    figures and each 2004–2016 cycle's, step 5, step 7's `races.txt` and the three pages, step 8's lines, step 9's disk, every deviation, and
    each ticket filed.
 
-Merging it redeploys `pipeline`, which is safe now that nothing is running.
+Merging it deploys nothing: it changes only docs.
 
 ## Log
 

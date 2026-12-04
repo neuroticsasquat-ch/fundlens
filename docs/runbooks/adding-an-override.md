@@ -22,7 +22,7 @@ model or normalization.
 | Host | `music-box-dancer` (tailnet `hetzner-01`) |
 | Resource UUID | `lvch8zyndujjzkz16ksys8im` ([coolify-setup.md](coolify-setup.md) Log) |
 | Overrides file | `resolution/overrides.yaml` in the repo; `/app/resolution/overrides.yaml` in the image (`OVERRIDES_PATH`) |
-| Where the keys come from | resolution's DuckDB working file, `/data/fundlens/resolution/resolve.duckdb` in `pipeline`: the `contributor` table (every cycle's silver `contributor` partition as one table, one row per key) and the `crosswalk` table (each key's `donor_id`), both as the last `fundlens resolve --full` left them. The file also holds `edge` (the predicted pairs) and `component` (linkage's components before re-clustering, NEU-2122) |
+| Where the keys come from | resolution's DuckDB working file, `/data/fundlens/resolution/resolve.duckdb` in the worker: the `contributor` table (every cycle's silver `contributor` partition as one table, one row per key) and the `crosswalk` table (each key's `donor_id`), both as the last `fundlens resolve --full` left them. The file also holds `edge` (the predicted pairs) and `component` (linkage's components before re-clustering, NEU-2122) |
 | What applies the overrides | `fundlens resolve --full`, after clustering and re-clustering and before the crosswalk (`fundlens recluster` applies them too, to the working file alone). An override is applied unconstrained: a merge may build a cluster over the cluster cap (`RESOLVE_MAX_CLUSTER_KEYS`) or holding two first names the model vetoes, which re-clustering would not. Nothing else: there is no weekly run yet (`fundlens run` is NEU-2061, the schedule NEU-2063) and no incremental resolution (spec §6.10), so an override takes effect when this runbook's step 5 runs it by hand |
 | What stops a run | a malformed file, a key in two entries, a key that is in no cycle's silver, a split `from` that is no donor_id the crosswalk gave. The run stops before the crosswalk changes and names every problem. A key in no cycle's silver includes one the blank-entity-type classifier (NEU-2132) now calls an organization: its rows are organization receipts and the key no longer exists. The fix is a PR removing the entry |
 
@@ -42,16 +42,17 @@ ssh hetzner-01
 
 ```bash
 # VM
-# Container names change on every deploy: look each one up when it is used (coolify-setup Log).
-fl() { docker ps --format '{{.Names}}' | grep "^$1-lvch8zyndujjzkz16ksys8im" | head -1; }
+# The worker, where every hand command runs (weekly.md Facts). A deploy of the worker renames its container:
+# run this line again after one.
+W=$(docker ps --format '{{.Names}}' | grep '^fundlens-worker-edepgc6do1ev7elxvkpmkpnv' | head -1); echo "$W"
 # A query from stdin against resolution's working file, read-only; `$surname` in it is the first argument.
-rq() { docker exec -i "$(fl pipeline)" python -c 'import sys, duckdb; duckdb.connect("/data/fundlens/resolution/resolve.duckdb", read_only=True).sql(sys.stdin.read(), params={"surname": sys.argv[1]}).show(max_width=250, max_rows=200)' "$1"; }
+rq() { docker exec -i "$W" python -c 'import sys, duckdb; duckdb.connect("/data/fundlens/resolution/resolve.duckdb", read_only=True).sql(sys.stdin.read(), params={"surname": sys.argv[1]}).show(max_width=250, max_rows=200)' "$1"; }
 # psql in the fundlens database: the Coolify resource `fundlens-db`, whose container is named by its UUID
 # (database-move.md Facts). `-i`, so a query can come from stdin (`pg < file.sql`).
 pg() { docker exec -i oyz6158qcyhfzgb2masioluy psql -U fundlens -d fundlens "$@"; }
 ```
 
-**Expected:** no output. `rq` fails with `Could not set lock on file` while a `resolve --full` is running:
+**Expected:** one line, the worker's container, `fundlens-worker-edepgc6do1ev7elxvkpmkpnv-…`. `rq` fails with `Could not set lock on file` while a `resolve --full` is running:
 the working file has one writer at a time. Wait for it to finish.
 
 ## 1. Find the keys
@@ -158,22 +159,22 @@ when it is reviewed. Coolify deploys `main`, which copies the file into the imag
 
 ## 5. Apply it
 
-On the VM, once the deploy has finished:
+On the VM, once the deploy has finished (a deploy renames the worker's container, so run the `W=` line of the session setup again first):
 
 ```bash
 # VM
 git ls-remote https://github.com/neuroticsasquat-ch/fundlens main
-docker exec "$(fl pipeline)" printenv OTEL_RESOURCE_ATTRIBUTES
-docker exec "$(fl pipeline)" tail -n 5 /app/resolution/overrides.yaml
+docker exec "$W" printenv OTEL_RESOURCE_ATTRIBUTES
+docker exec "$W" tail -n 5 /app/resolution/overrides.yaml
 ```
 
 **Expected:** the `service.version=<sha>` in `OTEL_RESOURCE_ATTRIBUTES` is the SHA `ls-remote` prints,
-and the file ends with your entry. If not: Coolify → the `fundlens` resource → *Deploy*, wait for it to
-finish, and run this step again.
+and the file ends with your entry. If not: the merge's deploy of the worker was refused, or has not finished. With nothing
+running in the worker, Coolify → `fundlens-worker` → *Deploy*, wait for it to finish, run the `W=` line again, and run this step again.
 
 ```bash
 # VM, in tmux: a full resolution over every cycle takes as long as the last one did (docs/capacity.md)
-time docker exec "$(fl pipeline)" fundlens resolve --full 2>&1 | tee resolve-override.log
+time docker exec "$W" fundlens resolve --full 2>&1 | tee resolve-override.log
 ```
 
 **Expected:** exit 0, and an `overrides:` line counting your entry, e.g.
@@ -192,8 +193,8 @@ pg -c "select old_donor_id, donor_id from app.donor_redirect where old_donor_id 
 
 The itemized contributions read the new ids from silver at once. Gold carries them after its cycle is
 loaded and published again: for each cycle `resolve` printed (`<cycle>: build <build>`), run
-`docker exec "$(fl pipeline)" fundlens load --cycle <cycle> --build-id <build>` and then
-`docker exec "$(fl pipeline)" fundlens publish --cycle <cycle>`.
+`docker exec "$W" fundlens load --cycle <cycle> --build-id <build>` and then
+`docker exec "$W" fundlens publish --cycle <cycle>`.
 
 `publish` ends with `kuma push (up) failed: HTTPError: HTTP Error 404: Not Found` while the Kuma monitors are paused
 (coolify-setup step 12, until NEU-2063's schedule): Kuma refuses a push to a paused monitor. Leave them paused.
