@@ -1,0 +1,15 @@
+src/**
+sql/**
+resolution/**
+migrations/**
+docs/dataset/**
+orchestration/**
+scripts/**
+Dockerfile
+.dockerignore
+docker-compose.prod.yml
+docker-compose.worker.yml
+pyproject.toml
+uv.lock
+alembic.ini
+README.md
