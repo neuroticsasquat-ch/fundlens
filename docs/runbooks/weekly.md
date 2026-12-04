@@ -33,7 +33,7 @@ current one are built once, by [backfill.md](backfill.md), and rebuilt only by
 | Host | `music-box-dancer` (tailnet `hetzner-01`) |
 | The API's resource | `fundlens`, UUID `lvch8zyndujjzkz16ksys8im` ([coolify-setup.md](coolify-setup.md) Log): a Docker Compose resource from `docker-compose.prod.yml`, with `api` alone since 2026-12-04 (NEU-2724, Log). Nothing of the pipeline runs in it. It created the four volumes the worker mounts, which keep its UUID in their names. `fl api` names `api`'s container |
 | The worker | `fundlens-worker`, UUID `edepgc6do1ev7elxvkpmkpnv`, a Docker Compose resource of its own in project `fundlens` since 2026-12-03 (NEU-2720), from `docker-compose.worker.yml`: the same image as the API's, the four volumes `bronze`, `silver`, `scratch` and `resolution` (the `lvch8zyndujjzkz16ksys8im_*` volumes the API's resource created, declared `external`), `mem_limit: 40g`. Its process is a Prefect worker on pool `fundlens-jobs`, which registers deployment `fundlens-weekly/scheduled` at every start, its schedule active since the cutover (2026-12-04, NEU-2723). **The weekly run and every hand command run in it,** as `docker exec "$W" …` (session setup), where the deploy gate sees it. Its pre-deployment command is the gate, `python -m fundlens.deploy_gate`. Auto Deploy is on, with the same watch paths as the API's resource |
-| The two environments | The worker's Coolify environment was copied from `pipeline`'s on 2026-12-03, plus `PREFECT_API_URL` (`http://prefect-server:4200/api`) and `PREFECT_API_AUTH_STRING` (vault item `prefect-server`). Every variable only the pipeline reads (`CLOUDFLARE_*`, `DEEPINFRA_API_KEY`, `ADJUDICATE_MODEL`, `KUMA_PUSH_*`, `DUCKDB_*`, `DATASET_COPY_WORKERS`) is read by the worker alone: since `pipeline` left, nothing in the API's resource reads one. The rest, `DATABASE_URL`, the `R2_*`, `LOG_LEVEL`, `SENTRY_DSN` and `OTEL_EXPORTER_OTLP_ENDPOINT`, are read by `api` too. **A value changed in one resource's Coolify UI that the other also reads must be changed in the other's,** `DATABASE_URL` most of all. [Checking the two environments agree](#checking-the-two-environments-agree) compares them without printing a value |
+| The two environments | The worker's Coolify environment was copied from `pipeline`'s on 2026-12-03, plus `PREFECT_API_URL` (`http://prefect-server:4200/api`) and `PREFECT_API_AUTH_STRING` (vault item `prefect-server`). Every variable only the pipeline reads (`CLOUDFLARE_*`, `DEEPINFRA_API_KEY`, `ADJUDICATE_MODEL`, `KUMA_PUSH_*`, `DUCKDB_*`, `DATASET_COPY_WORKERS`) is read by the worker alone: since `pipeline` left, nothing in the API's resource reads one, and since 2026-12-04 none is in the API's Coolify UI. Keep it so: Coolify passes every UI entry of a resource to each of its containers, whether its compose file names the variable or not, and an entry deleted from the UI stays in the containers until the resource is redeployed (Log, 2026-12-04). The rest, `DATABASE_URL`, the `R2_*`, `LOG_LEVEL`, `SENTRY_DSN` and `OTEL_EXPORTER_OTLP_ENDPOINT`, are read by `api` too. **A value changed in one resource's Coolify UI that the other also reads must be changed in the other's,** `DATABASE_URL` most of all. [Checking the two environments agree](#checking-the-two-environments-agree) compares them without printing a value |
 | A refused deploy | While anything runs in the worker (a hand command, an open shell, a flow run), the deploy gate exits 1 and Coolify's deployment of `fundlens-worker` reads **failed**. Its log holds one `deploy refused: pid <n> is running: <command>` line per process, Coolify posts the failed deployment to `#alerts`, and the old container keeps running: `docker ps` shows it under its old deploy timestamp. Coolify does not retry. **Redeploy by hand** once the run ends: `docker exec "$W" python -m fundlens.deploy_gate; echo "exit=$?"` prints `nothing is running in the worker; the deploy may proceed` and `exit=0`, then Coolify → `fundlens-worker` → *Redeploy*, and run the `W=` line of step 0 again: a deploy renames the container. The next merge that deploys carries the change too. Until then the worker runs an older image than the API: step 1.1 reads the worker's commit |
 | The database | `fundlens-db`, a Coolify PostgreSQL resource of its own since 2026-12-03, `postgres:18`. Its container is named by its UUID, `oyz6158qcyhfzgb2masioluy`, with no deploy timestamp, so `pg()` below names it as a literal. Its tuning (`shared_buffers` and three more, and a 1 GB `/dev/shm`) is set in the Coolify UI, not in git: [database-move.md](database-move.md) Facts is where it is written down |
 | The schedule | The Prefect deployment `fundlens-weekly/scheduled` on the shared Prefect server (ops `docs/runbooks/prefect-server.md`), pool `fundlens-jobs`, since 2026-12-04 (NEU-2723). Its flow runs `/usr/local/bin/opentelemetry-instrument /usr/local/bin/fundlens run --scheduled --dataset` in the worker, `0 3 * * 0`, with a 6 h timeout (21600 s), and maps the command's exit code to the flow run's state (deploy-hardening spec §4.7). Its one source is the table in `orchestration/flows/deployments.py`, which the worker registers at every start, so a toggle in the Prefect UI lasts only until the worker next starts. **To turn it off,** set `FUNDLENS_SCHEDULES_ACTIVE` to `false` in the worker's Coolify UI and redeploy the worker; empty it and redeploy to turn it back on. The entry exists because `docker-compose.worker.yml` names it (NEU-2724); a redeploy is refused while anything runs in the worker. The Coolify task `fundlens weekly` that ran it until then was disabled on 2026-12-04 (NEU-2723); there is no way back to it since `pipeline` left (Log) |
@@ -62,12 +62,13 @@ envhash() { docker exec "$1" python -c "import os,hashlib; [print(k, hashlib.sha
 LC_ALL=C join <(envhash "$(fl api)") <(envhash "$W") | awk '$2"" != $3"" {print $1}'
 ```
 
-**Expected:** only the names `HOSTNAME`, `OTEL_RESOURCE_ATTRIBUTES` (each names its service, `fundlens-api` or
-`fundlens-pipeline`, and its commit) and Coolify's own per-resource variables, such as `COOLIFY_APP_NAME`,
-`COOLIFY_CONTAINER_NAME` and `COOLIFY_RESOURCE_UUID`. Nothing is written to disk. Any other name is a value that
-differs: copy it from the resource that is right into the other's Coolify UI, redeploy that resource, and check
-again. The output is names only; never paste a value, or the hash of a secret, anywhere. This form, against `api`,
-has not been run yet (2026-12-04, Log): until 2026-12-04 the check compared the worker with `pipeline`.
+**Expected:** these seven names, as on 2026-12-04 (Log): `COOLIFY_APP_NAME`, `COOLIFY_CONTAINER_NAME`,
+`COOLIFY_FQDN`, `COOLIFY_RESOURCE_UUID`, `COOLIFY_URL` (Coolify's own, per resource), `HOSTNAME` and
+`OTEL_RESOURCE_ATTRIBUTES` (each names its service, `fundlens-api` or `fundlens-pipeline`, and its commit). Nothing
+is written to disk. Any other name is a value that differs: copy it from the resource that is right into the other's
+Coolify UI, redeploy that resource, and check again. A pipeline-only name, such as `DUCKDB_MEMORY_LIMIT`, means the
+API's Coolify UI holds that entry again, or held it at `api`'s last deploy: delete it there and redeploy the API
+(Facts → *The two environments*). The output is names only; never paste a value, or the hash of a secret, anywhere.
 
 ## 0. Session setup
 
@@ -957,3 +958,21 @@ Written from `main` at `be3084f` (NEU-2062 merged). Found while writing, against
 - **[Checking the two environments agree](#checking-the-two-environments-agree) compares the worker with `api`,**
   over the names both containers have. It has not been run in this form; its expected names are reasoned from the
   earlier diff against `pipeline`, not seen.
+
+### 2026-12-04 — Coolify passes every UI entry to every container (NEU-2724)
+
+- **The bullet *The off switch reaches the worker from this PR's deploy on* above is wrong** about how Coolify
+  passes a UI entry. The first run of the environment check against `api`, after NEU-2724's deploy, named
+  `ADJUDICATE_MODEL`, `DATASET_COPY_WORKERS` and `DUCKDB_MEMORY_LIMIT` beside the expected names. `api`, started
+  at 19:07:03 UTC by that deploy, held all nine pipeline-only variables, six of them set, though
+  `docker-compose.prod.yml` then named none of them. So Coolify passes every entry in a resource's UI to each of
+  its containers, named in the compose file or not. Before NEU-2724, `FUNDLENS_SCHEDULES_ACTIVE` could have been
+  added to the worker's UI by hand and would have reached the flow; naming it in `docker-compose.worker.yml` only
+  seeds the entry, so the switch is in the UI to be found. The compose file's comment says so now.
+- **An entry deleted from the UI stays in the containers until the resource is redeployed.** The nine were
+  deleted from the API's UI at about 19:25 UTC, and `api` still had them until the API was redeployed at
+  19:33 UTC. Only `DUCKDB_THREADS` is one `api` reads, at the worker's value, so nothing ran differently.
+- **The check, run again after that redeploy, printed seven names:** `COOLIFY_APP_NAME`, `COOLIFY_CONTAINER_NAME`,
+  `COOLIFY_FQDN`, `COOLIFY_RESOURCE_UUID`, `COOLIFY_URL`, `HOSTNAME` and `OTEL_RESOURCE_ATTRIBUTES`. [Checking
+  the two environments agree](#checking-the-two-environments-agree) now lists them as its expected output, and
+  Facts → *The two environments* says the API's UI holds no pipeline-only entry. The evidence is on NEU-2724.

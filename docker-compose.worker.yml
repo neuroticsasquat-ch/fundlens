@@ -77,8 +77,9 @@ services:
       PREFECT_API_AUTH_STRING: "${PREFECT_API_AUTH_STRING}"
       # The weekly run's off switch (orchestration/flows/register.py): `false` in the Coolify UI,
       # then a redeploy, registers every schedule inactive whatever the table says. Empty, as
-      # seeded, leaves the table's `active` alone. Coolify passes a UI entry to the container only
-      # when this file names it, so the entry is named here.
+      # seeded, leaves the table's `active` alone. Coolify passes every UI entry of a resource to
+      # each of its containers, named here or not (docs/runbooks/weekly.md, Log, 2026-12-04); it is
+      # named here so that Coolify seeds the entry, and the switch is in the UI to be found.
       FUNDLENS_SCHEDULES_ACTIVE: "${FUNDLENS_SCHEDULES_ACTIVE:-}"
     # The local cache volumes (spec §3.4; R2 is the copy of record, ADR-0002), at the paths
     # `pipeline` had, on the volumes the API's resource created (below).
