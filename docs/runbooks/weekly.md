@@ -853,3 +853,37 @@ Written from `main` at `be3084f` (NEU-2062 merged). Found while writing, against
 - **The R2 client now waits 300 s for an answer** (`READ_TIMEOUT_SECONDS` in `src/fundlens/r2.py`, NEU-2781). R2
   answers a server-side copy only once it has copied it, and with 16 copies in flight that outlasted 60 s.
 - **The build's `latest/` is retaken after the deploy,** by NEU-2722's hand resume.
+
+### 2026-12-04 — The first runs Prefect started, and the deploy gate during one (NEU-2722)
+
+- **Both runs are hand runs, started with *Run* on `fundlens-weekly/scheduled`.** Its command carries `--scheduled`,
+  so each reported to `fundlens/weekly`, as the 2026-12-02 hand run did.
+- **The deploy gate refused a redeploy during a flow run.** Redeploy was pressed on `fundlens-worker` under a minute
+  into the first run. At 04:59:17 UTC Coolify's deployment read `failed`, with `deploy refused: pid 3821 is running:
+  /opt/prefect-venv/bin/python -m prefect.engine` and `deploy refused: pid 3836 is running: /usr/local/bin/python
+  /usr/local/bin/fundlens run --scheduled --dataset`. The old container kept running, and the run went on to publish.
+- **The first run failed after its publish, and the gate was not the cause.** Flow run `spicy-agama`
+  (`f4ca68c8-3b2f-4d2b-a972-970bab8352e7`), 04:58:30 to 06:18:12 UTC on `99ece76`, published build
+  `20261204T045835Z` at 05:54:39 UTC, 55 minutes after the refusal, and took `v1/2026-12-04/`. It then failed in
+  the latest pass on R2's read timeout, as the 2026-12-02 hand run had in `pipeline` (NEU-2781, the entry above).
+  After the first resume failed, a second, on `98250d6`, copied `latest/` in `real` 7m49.453s.
+- **The second run completed.** Flow run `voracious-mongrel` (`12bf7b32-46bc-4a06-868b-b30bee19d1e9`), started with
+  *Run* at 08:18:46 UTC on `98250d6`, logged `build 20261204T081851Z of 2026`, then `finished build 20261204T081851Z
+  of 2026: ran extract, transform, resolve, load, publish`, then `weekly exited 0 after 3876 s` and `Finished in
+  state Completed()` at 09:23:22 UTC. The API's ETag, which it reads from `gold.meta`, names the build. Kuma's
+  `fundlens/weekly` and `fundlens/publish` went green at 09:23 UTC.
+- **So the refusal and the `Completed` end are two runs', not one's.** Nobody pressed Redeploy during the second
+  run. The first run's own evidence stands in: it published 55 minutes after the refusal, and its failure repeated
+  with no redeploy at all.
+- **A day's snapshot is taken once.** The second run logged `already took snapshot 2026-12-04 of build
+  20261204T045835Z` and `latest/: already the newest`. `data.fundlens.org/v1/latest/manifest.json` reads
+  `2026-12-04` and `20261204T045835Z`, the first run's build. `20261204T081851Z` reaches the dataset in Sunday's
+  run.
+- **3,876 s is the Coolify task's time, give or take two minutes,** with no snapshot copied. The Sunday of 2026-11-29
+  took 3,739 s before its snapshot, a sum of its steps' markers (capacity.md Triggers), which leaves out the
+  process's own start and finish. So capacity.md gains no Per cycle row.
+- **A websocket traceback mid-run is Prefect's own.** At 09:13:07 UTC the worker logged
+  `FlowRunSuspendingObserver websocket failed … keepalive ping timeout`, two chained tracebacks, and
+  `reconnected to the events stream` a second later. It does not fail the run.
+- **Nothing was switched over.** At 07:28:57 UTC, before the second run, the deployment read `'active': False`
+  and `coolify-db` read `fundlens weekly|t`. The cutover is NEU-2723.
