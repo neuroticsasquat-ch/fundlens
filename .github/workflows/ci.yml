@@ -23,6 +23,7 @@ jobs:
     permissions: { contents: read, pull-requests: read }
     outputs:
       frontend: ${{ steps.filter.outputs.frontend }}
+      orchestration: ${{ steps.filter.outputs.orchestration }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -33,6 +34,14 @@ jobs:
           filters: |
             frontend:
               - "frontend/**"
+              - ".github/workflows/ci.yml"
+            # Prefect's project, the root config its ruff and pyright come from, and the Python
+            # both use.
+            orchestration:
+              - "orchestration/**"
+              - "pyproject.toml"
+              - "uv.lock"
+              - ".python-version"
               - ".github/workflows/ci.yml"
 
   # uv sync, ruff check, ruff format --check, pyright, the Alembic head and drift checks
@@ -109,6 +118,30 @@ jobs:
             exit 1
           fi
 
+  # Prefect's own uv project (orchestration/, deploy hardening spec §4.6), written here rather than
+  # in the shared workflows: python.yml checks the app's environment only. Ruff and pyright come
+  # from the app's dev group, as in the container's `task lint` and `task typecheck`; pytest runs on
+  # Prefect's interpreter, as `task test:flows` does.
+  orchestration:
+    needs: changes
+    if: needs.changes.outputs.orchestration == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # Pinned to the exact tag: setup-uv publishes no floating major tag. Python comes from
+      # .python-version, which uv reads when it syncs.
+      - uses: astral-sh/setup-uv@v10.4.0
+      - name: Sync the app's dev group and Prefect's environment
+        run: |
+          uv sync --locked --only-group dev
+          uv sync --locked --project orchestration
+      - run: .venv/bin/ruff check orchestration
+      - run: .venv/bin/ruff format --check orchestration
+      - run: .venv/bin/pyright -p orchestration --pythonpath orchestration/.venv/bin/python
+      - run: orchestration/.venv/bin/python -m pytest orchestration/tests
+
   # Builds the prod image (the Dockerfile's last stage) without pushing, checks it doesn't run
   # as root, and runs .github/ci/smoke.sh on it. Coolify builds and deploys it from main.
   image:
@@ -116,9 +149,9 @@ jobs:
 
   ci: # the one required check; the name is the contract
     if: always()
-    # Every other job, extras included. `changes` is here too: if it fails, `js` is skipped, and
-    # the gate passes a skip.
-    needs: [changes, python, js, prod-check, openapi-drift, image]
+    # Every other job, extras included. `changes` is here too: if it fails, `js` and
+    # `orchestration` are skipped, and the gate passes a skip.
+    needs: [changes, python, js, prod-check, openapi-drift, image, orchestration]
     runs-on: ubuntu-latest
     steps:
       - uses: neuroticsasquat-ch/workflows/actions/gate@v1

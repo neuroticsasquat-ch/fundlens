@@ -13,6 +13,13 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 # resource attributes come from the deploy env (spec §10.1).
 ENV OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 
+# tini: in the worker, `prefect worker start` runs under it as PID 1 (the start script comes with
+# NEU-2719, deploy hardening spec §4.4), so a flow run's child processes are reaped and a stop
+# signal reaches Prefect's process.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends tini \
+    && rm -rf /var/lib/apt/lists/*
+
 RUN pip install --no-cache-dir uv
 
 WORKDIR /app
@@ -22,6 +29,15 @@ WORKDIR /app
 # --locked fails the build when the lockfile is stale, as it fails CI. --inexact keeps what
 # the lockfile doesn't list -- pip and uv itself -- in /usr/local.
 COPY pyproject.toml uv.lock README.md ./
+
+# Prefect's own environment (deploy hardening spec §4.6): the shared server fixes Prefect's version,
+# and Prefect pins its FastAPI, so it cannot share the app's system Python. `uv` builds a virtualenv
+# at /opt/prefect-venv on the image's own Python 3.13, which is not on PATH: `python` and `fundlens`
+# stay the app's, and Prefect is always called by its full path, /opt/prefect-venv/bin/prefect.
+# Its dev group (pytest) is the dev stage's.
+COPY orchestration/pyproject.toml orchestration/uv.lock orchestration/
+RUN UV_PROJECT_ENVIRONMENT=/opt/prefect-venv \
+    uv sync --locked --no-cache --no-dev --project orchestration
 
 
 FROM base AS dev
@@ -33,6 +49,10 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 # The `dev` dependency group installs by default (`--no-dev` keeps it out of prod).
 RUN uv sync --locked --inexact --no-cache --no-install-project
+# Prefect's environment again, now with its dev group, for `task test:flows`. orchestration/ itself
+# comes from the bind-mounted repo (docker-compose.yml).
+RUN UV_PROJECT_ENVIRONMENT=/opt/prefect-venv \
+    uv sync --locked --no-cache --project orchestration
 # Bake the node download into the image so the first pre-commit run does not pay for it
 # (and does not need the network).
 RUN pyright --version
@@ -60,6 +80,11 @@ COPY docs/dataset/ docs/dataset/
 # `alembic upgrade head` runs from /app in the pipeline container (spec §7.3).
 COPY alembic.ini ./
 COPY migrations/ migrations/
+# The flows the worker registers and runs on Prefect's interpreter, and the worker's start script
+# (spec §4.6). Root-owned with the checkout's modes, so user `fundlens` reads them and cannot change
+# them; .github/ci/smoke.sh checks it can read them.
+COPY orchestration/ orchestration/
+COPY scripts/ scripts/
 
 RUN uv sync --locked --inexact --no-cache --no-dev --no-editable
 

@@ -50,13 +50,21 @@ task up          # app, Postgres 18 and MinIO (the R2 stand-in), waits until hea
 task test        # pytest (task test:unit / task test:integration for one suite)
 task lint        # ruff check
 task format      # ruff format
-task typecheck   # pyright, strict
+task typecheck   # pyright, strict (the app, then orchestration/ on Prefect's interpreter)
+task test:flows  # orchestration/'s tests, on Prefect's interpreter
 task shell       # bash inside the app container
 task db:seed     # the synthetic 2024 cycle through every pipeline step, into MinIO + Postgres
 ```
 
 `docker compose exec app fundlens --help` runs the CLI. After changing dependencies
 (`task deps:add -- <pkg>`), run `task build`.
+
+Prefect has an environment of its own: `orchestration/` is a second uv project, synced into
+`/opt/prefect-venv` in the image, because Prefect pins a FastAPI older than the app's and its
+version is fixed by the shared Prefect server. `python` and `fundlens` stay the app's; Prefect is
+always called by its full path, `/opt/prefect-venv/bin/prefect`. The app never imports Prefect,
+and a flow never imports `fundlens`. Its `prefect` pin is the tag in ops `prefect/Dockerfile`; a
+dependency change there is `task deps:lock:flows`, then `task build`.
 
 ### FEC header files
 
