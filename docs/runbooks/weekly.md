@@ -59,9 +59,11 @@ diff <(envhash "$(docker ps --format '{{.Names}}' | grep '^pipeline-lvch8zyndujj
 ```
 
 **Expected:** only the names `HOSTNAME`, `PREFECT_API_URL`, `PREFECT_API_AUTH_STRING` and Coolify's own
-per-resource variables (`COOLIFY_*`); and `SOURCE_COMMIT` and `OTEL_RESOURCE_ATTRIBUTES` while the two resources
-run different commits (step 1.1). Nothing is written to disk. Any other name is a value that differs: copy it from the resource that is right
-into the other's Coolify UI, redeploy that resource, and check again. The output is names only; never paste a value,
+per-resource variables: `COOLIFY_APP_NAME`, `COOLIFY_CONTAINER_NAME`, `COOLIFY_RESOURCE_UUID`, and the
+`SERVICE_FQDN_*`, `SERVICE_NAME_*` and `SERVICE_URL_*` that name each resource's services (`API`, `PIPELINE`,
+`FUNDLENS_WORKER`); and `OTEL_RESOURCE_ATTRIBUTES` while the two resources run different commits (step 1.1). Nothing
+is written to disk. Any other name is a value that differs: copy it from the resource that is right into the other's
+Coolify UI, redeploy that resource, and check again. The output is names only; never paste a value,
 or the hash of a secret, anywhere.
 
 ## 0. Session setup
@@ -827,3 +829,15 @@ Written from `main` at `be3084f` (NEU-2062 merged). Found while writing, against
   [re-resolving](#re-resolving-with---full) disk guard restarts the worker, where that run now is.
 - **[Checking the two environments agree](#checking-the-two-environments-agree)** is new: a value changed in one
   resource's Coolify UI must be changed in the other's.
+
+### 2026-12-04 — The worker stood up behind its gate (NEU-2720)
+
+- **`fundlens-worker` runs `99ece76`,** healthy, with the deploy gate as its pre-deployment command and Auto Deploy
+  on. Its four mounts are `pipeline`'s volumes, named as they were.
+- **The environment check's real diff** named Coolify's `SERVICE_FQDN_*`, `SERVICE_NAME_*` and `SERVICE_URL_*` too,
+  beside `COOLIFY_*`, and no `SOURCE_COMMIT`, which neither container has at run time. [Checking the two environments
+  agree](#checking-the-two-environments-agree) now lists them. No application setting differed.
+- **The gate refused a redeploy** pressed during a hand `fundlens validate --cycle 2024`: Coolify's deployment read
+  `failed` with `deploy refused: pid 157 is running: /usr/local/bin/python /usr/local/bin/fundlens validate --cycle
+  2024`, the old container kept running, and `validate` finished. A redeploy with nothing running went through.
+  The evidence is on NEU-2720.
