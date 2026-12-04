@@ -77,7 +77,8 @@ services:
     build:
       context: .
       target: prod
-    # Idle: Coolify scheduled tasks and the runbooks `docker exec` the CLI in it (spec §3.2).
+    # Idle: the runbooks `docker exec` the CLI in it (spec §3.2). The weekly run is the Prefect
+    # worker's, scheduled in orchestration/flows/deployments.py (deploy hardening spec §4.10).
     command: ["sleep", "infinity"]
     # So `sleep`, which ignores SIGTERM as PID 1, stops at once on a redeploy.
     init: true
