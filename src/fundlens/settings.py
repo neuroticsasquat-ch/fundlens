@@ -46,7 +46,7 @@ class Settings(BaseSettings):
     dataset_copy_workers: int = Field(default=16, ge=1, alias="DATASET_COPY_WORKERS")
 
     # DuckDB's limits in transform (spec §3.2, §3.4). The memory limit and thread count are set
-    # on the pipeline service alone (docker-compose.prod.yml), so the API's in-process DuckDB
+    # on the worker alone (docker-compose.worker.yml), so the API's in-process DuckDB
     # never inherits them; unset, DuckDB picks its own. Spill under `scratch/` stops at 60 GB.
     duckdb_memory_limit: str | None = Field(default=None, alias="DUCKDB_MEMORY_LIMIT")
     duckdb_max_temp_directory_size: str = Field(

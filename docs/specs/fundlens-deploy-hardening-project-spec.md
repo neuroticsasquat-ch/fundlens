@@ -754,6 +754,7 @@ last step, with the switch's dump kept until the project ends; `pg()` naming the
 | NEU-2717 | Run the weekly command from a flow and map its exit to the run's state | fundlens | §4.7 | NEU-2716 |
 | NEU-2718 | Register `fundlens-weekly` from a table in code, inactive | fundlens | §4.8 | NEU-2717 |
 | NEU-2722 | Start one `fundlens-weekly` run by hand midweek, and prove the gate refuses a deploy during it | fundlens | §4.10 | NEU-2720 |
+| NEU-2781 | Give the R2 client's server-side copies a read timeout longer than botocore's 60 s (created 2026-12-04, when NEU-2722's first run failed on it) | fundlens | §4.10 | — |
 
 Shared contracts: the names in §5; the gate's command, exit codes, log lines and allow
 list, with `HEALTH_PROBE_ARGV` defined once (§4.3); the command and its exit map (§4.7); a

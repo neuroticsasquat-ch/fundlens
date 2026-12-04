@@ -1,14 +1,16 @@
 # Runbook: the weekly run
 
 How fundlens rebuilds its current cycle every Sunday without anyone watching, and what to do when it doesn't
-(NEU-2063; spec §5.1, §5.5, §5.6, §10.3, §10.5). Steps 1–8 are done once, top to bottom: a hand run of the current
-cycle, a rollback and roll forward, the Coolify scheduled task, the two Kuma monitors resumed, a forced failure
-through the task, and the first two unattended Sundays checked. The sections after them are procedures, used when
-they are needed: [reading a run's output](#reading-a-runs-output), [a run missed](#a-run-missed),
+(NEU-2063; spec §5.1, §5.5, §5.6, §10.3, §10.5; deploy-hardening spec §4.7–§4.11). Prefect starts the run in the
+worker every Sunday at 03:00 UTC ([Facts](#facts)). Steps 1–8 were done once, top to bottom, in November 2026: a
+hand run of the current cycle, a rollback and roll forward, the task that started the run then, the two Kuma
+monitors resumed, a forced failure through the task, and the first two Sundays checked. They are the record of that
+setup and are not run again (2026-12-04, NEU-2724: that task was a Coolify scheduled task in `pipeline`, which has
+since left). The sections after them are procedures, used when they are needed: [reading a run's output](#reading-a-runs-output), [a run missed](#a-run-missed),
 [rolling back](#rolling-back) and [re-resolving with `--full`](#re-resolving-with---full). Append to the
 [Log](#log) at the bottom; never rewrite it.
 
-**Not in this runbook:** the dataset snapshot. Since 2026-11-18 the task runs `fundlens run --scheduled --dataset`,
+**Not in this runbook:** the dataset snapshot. Since 2026-11-18 the weekly run is `fundlens run --scheduled --dataset`,
 which takes `fundlens dataset --snapshot` (NEU-2064) once every step has finished; its launch, and the check of the
 first Sunday that publishes one, are [dataset-launch.md](dataset-launch.md) (NEU-2067). The cycles before the
 current one are built once, by [backfill.md](backfill.md), and rebuilt only by
@@ -29,42 +31,43 @@ current one are built once, by [backfill.md](backfill.md), and rebuilt only by
 | What | Value |
 | --- | --- |
 | Host | `music-box-dancer` (tailnet `hetzner-01`) |
-| The API's resource | `fundlens`, UUID `lvch8zyndujjzkz16ksys8im` ([coolify-setup.md](coolify-setup.md) Log): a Docker Compose resource from `docker-compose.prod.yml`, with `api` and the idle `pipeline`. `pipeline` stays until the cutover (deploy-hardening spec §4.10) only because the scheduled task runs in it. `fl api` names `api`'s container |
-| The worker | `fundlens-worker`, UUID `edepgc6do1ev7elxvkpmkpnv`, a Docker Compose resource of its own in project `fundlens` since 2026-12-03 (NEU-2720), from `docker-compose.worker.yml`: the same image as the API's, the four volumes `pipeline` mounts (the same `lvch8zyndujjzkz16ksys8im_*` volumes, declared `external`), `mem_limit: 40g`. Its process is a Prefect worker on pool `fundlens-jobs`, which registers deployment `fundlens-weekly/scheduled` with its schedule inactive until the cutover. **Every hand command runs in it,** as `docker exec "$W" …` (session setup), where the deploy gate sees it. Its pre-deployment command is the gate, `python -m fundlens.deploy_gate`. Auto Deploy is on, with the same watch paths as the API's resource |
-| The two environments | The worker's Coolify environment is `pipeline`'s, copied in the developer view, plus `PREFECT_API_URL` (`http://prefect-server:4200/api`) and `PREFECT_API_AUTH_STRING` (vault item `prefect-server`). **A value changed in one resource's Coolify UI must be changed in the other's,** `DATABASE_URL` most of all. [Checking the two environments agree](#checking-the-two-environments-agree) compares them without printing a value |
+| The API's resource | `fundlens`, UUID `lvch8zyndujjzkz16ksys8im` ([coolify-setup.md](coolify-setup.md) Log): a Docker Compose resource from `docker-compose.prod.yml`, with `api` alone since 2026-12-04 (NEU-2724, Log). Nothing of the pipeline runs in it. It created the four volumes the worker mounts, which keep its UUID in their names. `fl api` names `api`'s container |
+| The worker | `fundlens-worker`, UUID `edepgc6do1ev7elxvkpmkpnv`, a Docker Compose resource of its own in project `fundlens` since 2026-12-03 (NEU-2720), from `docker-compose.worker.yml`: the same image as the API's, the four volumes `bronze`, `silver`, `scratch` and `resolution` (the `lvch8zyndujjzkz16ksys8im_*` volumes the API's resource created, declared `external`), `mem_limit: 40g`. Its process is a Prefect worker on pool `fundlens-jobs`, which registers deployment `fundlens-weekly/scheduled` at every start, its schedule active since the cutover (2026-12-04, NEU-2723). **The weekly run and every hand command run in it,** as `docker exec "$W" …` (session setup), where the deploy gate sees it. Its pre-deployment command is the gate, `python -m fundlens.deploy_gate`. Auto Deploy is on, with the same watch paths as the API's resource |
+| The two environments | The worker's Coolify environment was copied from `pipeline`'s on 2026-12-03, plus `PREFECT_API_URL` (`http://prefect-server:4200/api`) and `PREFECT_API_AUTH_STRING` (vault item `prefect-server`). Every variable only the pipeline reads (`CLOUDFLARE_*`, `DEEPINFRA_API_KEY`, `ADJUDICATE_MODEL`, `KUMA_PUSH_*`, `DUCKDB_*`, `DATASET_COPY_WORKERS`) is read by the worker alone: since `pipeline` left, nothing in the API's resource reads one. The rest, `DATABASE_URL`, the `R2_*`, `LOG_LEVEL`, `SENTRY_DSN` and `OTEL_EXPORTER_OTLP_ENDPOINT`, are read by `api` too. **A value changed in one resource's Coolify UI that the other also reads must be changed in the other's,** `DATABASE_URL` most of all. [Checking the two environments agree](#checking-the-two-environments-agree) compares them without printing a value |
 | A refused deploy | While anything runs in the worker (a hand command, an open shell, a flow run), the deploy gate exits 1 and Coolify's deployment of `fundlens-worker` reads **failed**. Its log holds one `deploy refused: pid <n> is running: <command>` line per process, Coolify posts the failed deployment to `#alerts`, and the old container keeps running: `docker ps` shows it under its old deploy timestamp. Coolify does not retry. **Redeploy by hand** once the run ends: `docker exec "$W" python -m fundlens.deploy_gate; echo "exit=$?"` prints `nothing is running in the worker; the deploy may proceed` and `exit=0`, then Coolify → `fundlens-worker` → *Redeploy*, and run the `W=` line of step 0 again: a deploy renames the container. The next merge that deploys carries the change too. Until then the worker runs an older image than the API: step 1.1 reads the worker's commit |
 | The database | `fundlens-db`, a Coolify PostgreSQL resource of its own since 2026-12-03, `postgres:18`. Its container is named by its UUID, `oyz6158qcyhfzgb2masioluy`, with no deploy timestamp, so `pg()` below names it as a literal. Its tuning (`shared_buffers` and three more, and a 1 GB `/dev/shm`) is set in the Coolify UI, not in git: [database-move.md](database-move.md) Facts is where it is written down |
-| Scheduled task | `fundlens weekly` on the `pipeline` service: `opentelemetry-instrument fundlens run --scheduled --dataset` (`--dataset` since 2026-11-18, NEU-2067), `0 3 * * 0` |
-| Schedule's timezone | Coolify's, **UTC**: Sunday 03:00 UTC, 04:00 on the VM's own clock (CET) or 05:00 in CEST (ops `docs/runbooks/uptime-kuma-monitors.md`, *Schedules*) |
-| The cycle it builds | `run` picks it: the next even year from today's, 2026 until 2027-01-01, then 2028 (spec §5.6). From the first Sunday of 2027 the task builds 2028 and 2026 is no longer rebuilt |
-| `--scheduled` | The task's flag only. It is the only thing that makes `run` push `fundlens/weekly`, so hand runs, reruns and resumes neither reset the deadman nor alert as a failed Sunday. A hand resume of a failed Sunday passes it, so the monitor recovers ([A run missed](#a-run-missed)) |
+| The schedule | The Prefect deployment `fundlens-weekly/scheduled` on the shared Prefect server (ops `docs/runbooks/prefect-server.md`), pool `fundlens-jobs`, since 2026-12-04 (NEU-2723). Its flow runs `/usr/local/bin/opentelemetry-instrument /usr/local/bin/fundlens run --scheduled --dataset` in the worker, `0 3 * * 0`, with a 6 h timeout (21600 s), and maps the command's exit code to the flow run's state (deploy-hardening spec §4.7). Its one source is the table in `orchestration/flows/deployments.py`, which the worker registers at every start, so a toggle in the Prefect UI lasts only until the worker next starts. **To turn it off,** set `FUNDLENS_SCHEDULES_ACTIVE` to `false` in the worker's Coolify UI and redeploy the worker; empty it and redeploy to turn it back on. The entry exists because `docker-compose.worker.yml` names it (NEU-2724); a redeploy is refused while anything runs in the worker. The Coolify task `fundlens weekly` that ran it until then was disabled on 2026-12-04 (NEU-2723); there is no way back to it since `pipeline` left (Log) |
+| Schedule's timezone | **UTC**, the table's cron: Sunday 03:00 UTC, 04:00 on the VM's own clock (CET) or 05:00 in CEST (ops `docs/runbooks/uptime-kuma-monitors.md`, *Schedules*) |
+| A late start | A run the scheduler created that starts more than 30 min after 03:00 UTC (a worker down at 03:00 and back later) runs nothing and ends `Cancelled`, named `Missed` (`orchestration/flows/late.py`). `fundlens/weekly` then goes silent and fires at about 15:00 UTC: [A run missed](#a-run-missed). A hand run started with *Run* in the Prefect UI is never missed |
+| The cycle it builds | `run` picks it: the next even year from today's, 2026 until 2027-01-01, then 2028 (spec §5.6). From the first Sunday of 2027 the weekly run builds 2028 and 2026 is no longer rebuilt |
+| `--scheduled` | The deployment's flag. It is the only thing that makes `run` push `fundlens/weekly`, so hand runs, reruns and resumes neither reset the deadman nor alert as a failed Sunday. A hand run started with *Run* on the deployment in the Prefect UI passes it too, the deployment's command being the same, and so does a hand resume of a failed Sunday, so the monitor recovers ([A run missed](#a-run-missed)) |
 | Resolution | Incremental: the cycle's new contributor keys against the live model and the working file (spec §6.10). A scheduled run never starts `resolve --full` by itself. With no live model or working file it stops with exit 1, unless also given `--yes` |
 | Push monitors | `fundlens/weekly` (pushed by `run --scheduled` and `crash-test`) and `fundlens/publish` (pushed by every `publish`, scheduled or not, and by `publish --rollback`). Both at 648000 s (7 d + 12 h), retries 0, `Discord #alerts`. Paused by [coolify-setup.md](coolify-setup.md) §12 until step 5 |
 | Why 7 d + 12 h for both | A Sunday's push lands when the run ends, and that varies. A 7 d interval would alert on any Sunday that ended later than the one before. The 12 h grace means a Sunday that never finished alerts at about 15:00 UTC the same day |
-| A run's output | In Coolify's own database, `coolify-db`, table `scheduled_task_executions`, column `message`. Not in `docker logs`: a scheduled task is a `docker exec`, not the container's main process ([Reading a run's output](#reading-a-runs-output)) |
+| A run's output | The worker's container log, `docker logs "$W"`, and SigNoz → *Logs*, service `fundlens-pipeline`: the flow's command inherits the worker's stdout and stderr. Prefect holds the flow run's state and a few lines of its own (the command, its exit code and duration), never the output. A deploy of the worker replaces its container and its log with it; SigNoz keeps it ([Reading a run's output](#reading-a-runs-output)) |
 | How long a run takes | About 45 min plus the incremental resolution: 2026's extract, seats and transform (7 + 5 + 981 s) and the load and publish of every cycle (1,402 + 157 s), `capacity.md`. Step 2 measures the incremental resolution for the first time. Then about 16 minutes for the dataset snapshot, `--dataset` (16m26s by hand on 2026-11-18, `capacity.md` → *Dataset snapshot*) |
-| What a merge does | A merge to `main` that changes a path in `deploy/watch-paths.txt` deploys both resources: Coolify recreates the API's two containers, `api` and `pipeline`, and deploys the worker unless its gate refuses ([A refused deploy](#facts)). One that changes none of them (runbooks, specs, `frontend/`, `tests/`) deploys nothing, from when the list is in each resource's *Watch Paths* (NEU-2715, [coolify-setup.md](coolify-setup.md) Log). A merge does not touch the database, which is a resource of its own (2026-12-03, Log). It kills a running `docker exec` in `pipeline`, and the scheduled task is one: **don't merge on Sunday between 03:00 UTC and the run's end** (2026-12-02, Log). That window stays until the cutover moves the run into the worker (deploy-hardening spec §4.10). A merge during a hand run or resume no longer kills it, since the run is in the worker: the worker's deploy is refused, and is redeployed by hand when the run ends. `/doit` merges as soon as CI passes, so check the clock before starting one. Dependabot's auto-merge runs daily at 11:00 UTC and on Saturdays from 13:00 to 23:30 UTC (`.github/workflows/dependencies.yml`), so it never overlaps the Sunday run |
+| What a merge does | Three resources, and a merge touches two at most. One that changes a path in `deploy/watch-paths.txt` deploys the API's resource, which recreates `api`, and the worker's, whose pre-deployment command is the deploy gate. One that changes none of them (runbooks, specs, `frontend/`, `tests/`) deploys nothing (NEU-2715, [coolify-setup.md](coolify-setup.md) Log). A merge never touches `fundlens-db`, a resource of its own (2026-12-03, Log). While anything runs in the worker, the weekly run or a hand command, the gate refuses the worker's deploy: the run goes on, and the worker stays on its older code until it is redeployed by hand ([A refused deploy](#facts)). So no hour is closed to merging; a merge during a run only means a redeploy by hand afterwards, and step 1.1 then shows the worker behind `api`. Dependabot's auto-merge runs daily at 11:00 UTC and on Saturdays from 13:00 to 23:30 UTC (`.github/workflows/dependencies.yml`), into its own branch, never `main` |
 | The nightly backup | `backup-postgres.sh` runs at 03:00 on the VM's clock, 02:00 UTC, and dumps `fundlens-db` (container `oyz6158qcyhfzgb2masioluy`, the script's `FUNDLENS_DB_CONTAINER` since NEU-2712) without its `gold*` schemas (`--exclude-schema='gold*'`, spec §10.4: only `app` needs keeping; gold is rebuilt from silver). That dump was about 0.7 GB when NEU-2405 measured it, on the old container. A merge no longer ends it. A failed dump is retried once, 10 minutes later, before the night is marked failed (ops `backups/postgres.md`, NEU-2405). It takes no lock on a gold table, so it cannot hold up `publish`'s swap, which gives up after about 40 s of waiting for its locks (`SWAP_ATTEMPTS`, `LOCK_TIMEOUT`, `SWAP_RETRY_SECONDS`, `src/fundlens/publish/gold.py`). A script installed before NEU-2405 still dumps `gold*` and holds those locks until it ends. Step 1.3 checks which script is installed, and that it ran |
 
 ### Checking the two environments agree
 
 After changing a value in either resource's Coolify UI, and after either resource is created again. In the session
-of step 0, print each variable's name with the first 12 characters of its value's SHA-256, in `pipeline` and in the
-worker, and diff the two:
+of step 0, print each variable's name with the first 12 characters of its value's SHA-256, in `api` and in the
+worker, and print the names the two containers share whose values differ. A name only one of them has is not
+compared: the pipeline's own variables are the worker's alone (Facts → *The two environments*).
 
 ```bash
 # VM, in tmux
 envhash() { docker exec "$1" python -c "import os,hashlib; [print(k, hashlib.sha256(v.encode()).hexdigest()[:12]) for k, v in sorted(os.environ.items())]"; }
-diff <(envhash "$(docker ps --format '{{.Names}}' | grep '^pipeline-lvch8zyndujjzkz16ksys8im' | head -1)") <(envhash "$W") | grep '^[<>]' | awk '{print $2}' | sort -u
+LC_ALL=C join <(envhash "$(fl api)") <(envhash "$W") | awk '$2"" != $3"" {print $1}'
 ```
 
-**Expected:** only the names `HOSTNAME`, `PREFECT_API_URL`, `PREFECT_API_AUTH_STRING` and Coolify's own
-per-resource variables: `COOLIFY_APP_NAME`, `COOLIFY_CONTAINER_NAME`, `COOLIFY_RESOURCE_UUID`, and the
-`SERVICE_FQDN_*`, `SERVICE_NAME_*` and `SERVICE_URL_*` that name each resource's services (`API`, `PIPELINE`,
-`FUNDLENS_WORKER`); and `OTEL_RESOURCE_ATTRIBUTES` while the two resources run different commits (step 1.1). Nothing
-is written to disk. Any other name is a value that differs: copy it from the resource that is right into the other's
-Coolify UI, redeploy that resource, and check again. The output is names only; never paste a value,
-or the hash of a secret, anywhere.
+**Expected:** only the names `HOSTNAME`, `OTEL_RESOURCE_ATTRIBUTES` (each names its service, `fundlens-api` or
+`fundlens-pipeline`, and its commit) and Coolify's own per-resource variables, such as `COOLIFY_APP_NAME`,
+`COOLIFY_CONTAINER_NAME` and `COOLIFY_RESOURCE_UUID`. Nothing is written to disk. Any other name is a value that
+differs: copy it from the resource that is right into the other's Coolify UI, redeploy that resource, and check
+again. The output is names only; never paste a value, or the hash of a secret, anywhere. This form, against `api`,
+has not been run yet (2026-12-04, Log): until 2026-12-04 the check compared the worker with `pipeline`.
 
 ## 0. Session setup
 
@@ -148,12 +151,12 @@ git merge-base --is-ancestor 99029ab "$SHA" && echo "incremental resolution depl
 resolution deployed` (`99029ab` is NEU-2062). If the line is missing: Coolify → `fundlens-worker` → *Deploy*, wait
 for it to finish, run the `W=` line of step 0 again, and run this step again. Write the SHA in the Log.
 
-The worker's SHA is the code a hand run runs. `api`'s is the API's resource's, which `pipeline` and so the
-scheduled task share. The two SHAs can differ with the same code: a deploy by hand builds `main`'s tip, while a
+The worker's SHA is the code the weekly run and a hand run run. `api`'s is the API's resource's. The two SHAs can
+differ with the same code: a deploy by hand builds `main`'s tip, while a
 merge deploys only when it changes a watch path. And they differ in code after a refused deploy of the worker (Facts →
 *A refused deploy*): redeploy the worker before a hand run that needs the newer code.
 
-Once the resource has its watch paths (NEU-2715, Facts → *What a merge does*), the SHA is the last commit that
+Since the resources have their watch paths (NEU-2715, Facts → *What a merge does*), the SHA is the last commit that
 changed the image, not `main`'s tip: Coolify deploys only a merge that changes a path in `deploy/watch-paths.txt`,
 so one that touched only docs, `frontend/` or tests leaves the running SHA behind `main`, and `SOURCE_COMMIT`,
 `service.version` and the Bugsink release with it.
@@ -314,6 +317,10 @@ curl -sS https://api.fundlens.org/v1/meta | jq -r .build_id
 
 ## 4. The scheduled task
 
+> **2026-12-04 (NEU-2724):** the record of how the Coolify task was set up in November 2026, not a step to repeat.
+> The task was disabled on 2026-12-04 (NEU-2723), and `pipeline`, its container, has left. The schedule is now the
+> Prefect deployment `fundlens-weekly/scheduled`: [Facts](#facts) → *The schedule*.
+
 1. Coolify → `fundlens` → `production` → the resource → *Scheduled Tasks* → *+ Add*:
 
    | Field | Value |
@@ -349,6 +356,9 @@ alone: 7 d + 12 h is the point (Facts).
 sends them both.
 
 ## 6. A forced failure, through the task
+
+> **2026-12-04 (NEU-2724):** the record of a check done once, through the Coolify task in `pipeline`. Neither exists
+> now. The same crash through the Prefect deployment would need a deployment that runs `crash-test`; there is none.
 
 The path a real Sunday crash takes: Coolify runs the command in `pipeline`, it crashes, `fundlens/weekly` goes down,
 Bugsink gets the event tagged with the step, and both post to `#alerts`.
@@ -392,6 +402,9 @@ crash reads as new.
 
 ## 7. The ops monitor list
 
+> **2026-12-04 (NEU-2724):** the record of the ops PR of NEU-2063. The two rows naming the Coolify task are
+> rewritten for the Prefect deployment and the worker by ops NEU-2725.
+
 `uptime-kuma-monitors.md` in the ops repo is the written copy of every monitor, and its fundlens rows still say
 *none yet (NEU-2063)*. In the ops repo, on a branch, replace its `### fundlens` table with:
 
@@ -409,6 +422,9 @@ Commit it as `docs(kuma): fundlens monitors are pushed by the weekly task (NEU-2
 NEU-2063, and merge it.
 
 ## 8. The first two Sundays
+
+> **2026-12-04 (NEU-2724):** the record of the Coolify task's first Sundays (Log, 2026-12-02). A Sunday under Prefect
+> is read as [Reading a run's output](#reading-a-runs-output) says.
 
 On each of the two Sundays after step 4, once the run has had time to finish (from about 05:00 UTC), or on the
 Monday:
@@ -453,22 +469,35 @@ After the second, record them, in one PR, `docs(weekly): record the first two sc
 2. **`capacity.md` → Triggers:** the weekly run's measured length beside the estimate in its *Weekly run* row.
 3. **This runbook → Log:** an entry per Sunday.
 
-Merge it on a weekday: the merge redeploys `pipeline`.
+Merge it on a weekday: a merge then redeployed `pipeline`.
 
 ---
 
 ## Reading a run's output
 
-A scheduled task's output is in `coolify-db`, `scheduled_task_executions.message`, written when the run ends.
-`docker logs` on `pipeline` shows the container's own process (`sleep infinity`), not the task. fundlens's output
-carries no secrets: the Kuma push URL is never logged (`src/fundlens/heartbeat.py`).
+A run is in two places. Prefect has the flow run: its state, when it started and ended, and the flow's own lines
+(the command, `weekly exited <code> after <s> s`, `Finished in state …`). The worker's container log has the
+command's output, every line `fundlens` prints, because the flow's command inherits the worker's stdout and stderr;
+SigNoz has the same, under service `fundlens-pipeline`. Prefect never holds the output (deploy-hardening spec
+§4.7). fundlens's output carries no secrets: the Kuma push URL is never logged (`src/fundlens/heartbeat.py`).
+
+**The flow runs:** Prefect UI → *Runs*, flow `fundlens-weekly`. Or, in the session of step 0:
 
 ```bash
-# VM. The newest runs, without their output:
-cdb -c "SELECT e.id, e.status, e.created_at, e.updated_at - e.created_at AS took FROM scheduled_task_executions e JOIN scheduled_tasks t ON t.id = e.scheduled_task_id WHERE t.name = 'fundlens weekly' ORDER BY e.created_at DESC LIMIT 5"
-# One run's output, whole:
-cdb -At -c "SELECT e.message FROM scheduled_task_executions e WHERE e.id = <id>" | less
+# VM, in tmux. The newest runs: the next three scheduled first, then the ones that ran.
+docker exec "$W" /opt/prefect-venv/bin/prefect flow-run ls --flow-name fundlens-weekly --limit 8
 ```
+
+**One run's output,** from its start time:
+
+```bash
+# VM, in tmux. S is the run's start, in UTC, as Prefect shows it.
+S=2026-12-06T03:00:00Z
+docker logs --since "$S" "$W" 2>&1 | grep -v '^{' | tee "run-${S%%T*}.log" | less
+```
+
+The container log is the container's: a deploy of the worker replaces it, and the old one's log goes with it. For a
+run before the newest deploy, use SigNoz → *Logs*, service `fundlens-pipeline`, from the run's start to its end.
 
 How to read it:
 
@@ -476,23 +505,38 @@ How to read it:
 - A step skipped because its marker exists prints `<step>: skipped, done already`.
 - A crash is a `step <name> failed` log line, then a traceback ending in the exception. The Bugsink event
   carries `pipeline_mode=<name>`, the step that crashed.
-- The last line of a run that finished is `finished build <B> of <cycle>: ran …`.
-- Logs are JSON lines with the stdout lines between them. `grep -v '^{'` keeps only the latter.
+- The last line of a run that finished is `finished build <B> of <cycle>: ran …`, and the flow then logs
+  `weekly exited 0 after <s> s`.
+- Logs are JSON lines with the stdout lines between them. `grep -v '^{'` keeps only the latter. The worker's own
+  Prefect lines (`| INFO | prefect…`) sit between them too.
 
-While a run is going, `status` is `running` and `message` is empty. Read its progress from the markers
-(`builds 2026`) or from SigNoz → *Logs*, service `fundlens-pipeline`.
+While a run is going, its state is `Running`. Read its progress from the markers (`builds 2026`), from the log as
+above, or from SigNoz.
+
+What a flow run's state means:
+
+| State | Means |
+| --- | --- |
+| `Completed` | The command exited 0: every step finished, and `run` pushed `fundlens/weekly` up |
+| `Failed` | The command exited 1 (a step crashed or stopped; `run` pushed down) or 2 (a usage error: the table is wrong) |
+| `Failed`, named `Timed out` | The flow's 6 h timeout stopped the command, and the flow pushed `fundlens/weekly` down |
+| `Failed`, named `Killed` | The command died by a signal (an out-of-memory kill, most likely), and the flow pushed down |
+| `Crashed` | The worker stopped mid-run (a host reboot, a deploy forced past the gate). Told to stop, the flow first pushes `fundlens/weekly` down with `weekly: stopped with the flow's process`. Killed outright (SIGKILL), nothing is pushed, and `fundlens/weekly` fires at about 15:00 UTC. Prefect's server marks the run `Crashed` after 540 s without a heartbeat |
+| `Cancelled`, named `Missed` | The scheduler's run started more than 30 min late and ran nothing (Facts → *A late start*) |
 
 ## A run missed
 
-`#alerts` has a `fundlens/weekly` **down** (a step failed and said so), or `fundlens/weekly` timed out (no run
-finished in 7 d + 12 h), or step 8's check found no `success`. Work down the list:
+`#alerts` has a `fundlens/weekly` **down** (a step failed and said so, or the flow pushed it down), or
+`fundlens/weekly` timed out (no run finished in 7 d + 12 h), or the Sunday's flow run is not `Completed`. Work down
+the list:
 
-1. **What ran.** The newest executions ([Reading a run's output](#reading-a-runs-output)). No row for the Sunday
-   means the task didn't start: check it is still *Enabled* in Coolify, and that its command and container match
-   step 4 (Coolify settings have reverted after upgrades before). A `running` row long after 03:00 UTC means it is
-   still going or hung: `docker top "$(docker ps --format '{{.Names}}' | grep '^pipeline-lvch8zyndujjzkz16ksys8im' | head -1)"`
-   shows a `fundlens run` if it is going (the task runs in `pipeline`, not in the worker). A row with no output
-   and a `failed` status after a deploy means the deploy killed it.
+1. **What ran.** The newest flow runs ([Reading a run's output](#reading-a-runs-output)), and the state of the
+   Sunday's. No run for the Sunday, or one still `Scheduled` or `Late` after 03:30 UTC, means the worker was not taking
+   work: `docker ps` for `$W`, and the worker's log for its start (`registered fundlens-weekly/scheduled (…),
+   schedule active: True`, or `unchanged` in place of `registered`); `schedule active: False` means `FUNDLENS_SCHEDULES_ACTIVE=false` is set on it (Facts →
+   *The schedule*). `Cancelled`, named `Missed`, means the worker came back too late: nothing ran. `Running` long
+   after 03:00 UTC means it is still going or hung: `docker top "$W"` shows a `fundlens run` if it is going.
+   `Crashed` means the worker's container went away mid-run: `docker ps` shows when the new one started.
 2. **Which build, and how far it got.** The output's first line, or, if there is none, `builds 2026`: the newest
    build and the markers it has.
 3. **Why it stopped,** from the output's end and Bugsink. Then the row below.
@@ -516,9 +560,10 @@ finished in 7 d + 12 h), or step 8's check found no `success`. Work down the lis
 | `the working file holds <n> keys of other cycles … that app.crosswalk does not`, or `the working file's clusters are not the crosswalk's donors (…)`, each ending `run fundlens resolve --full` | The working file and the crosswalk disagree | Only a person resolves in full over it: [re-resolving with `--full`](#re-resolving-with---full) steps 1–4, then step 4 here. `--yes` does not override this |
 | `no live model to resolve with`, `no working file to resolve against` or `the working file holds no clusters to resolve against` | Run by hand without `--scheduled`, which resolves in full by itself when it can: these come from `resolve` alone | As the row for the scheduled run's message above |
 | `build <B> of 2026 is older than its newest transformed build, <N>: resume <N> with --build-id <N>, or start a new build` | Someone transformed a newer build of the cycle since this one started | Don't resume `<B>`. Find out who made `<N>` and whether it is meant to go live; then resume `<N>`, or run a new build (`run --scheduled`, with no `--build-id`) |
-| `too many open files` (Bugsink, often opening a Parquet), then `IOException: Cannot open file "…/scratch/load-<C>-<B>/<table>.csv": No such file or directory` in `load` | Most likely the container's open-file soft limit: a load opens every cycle's live silver build plus DuckDB's spill files. 2024's load died this way under Docker's default 1,024 and passed with 65536 (NEU-2147's run, `reported-totals-run.md` Log), so `docker-compose.prod.yml` sets `nofile` to 65536 on `pipeline` and `api` (NEU-2399), and `docker-compose.worker.yml` on the worker | `docker exec "$W" sh -c 'ulimit -Sn'; docker exec "$(fl api)" sh -c 'ulimit -Sn'`: the resume runs in the worker, and `api` shares `pipeline`'s deploy. `1024`: that deploy lacks the limit. Coolify → `fundlens-worker` or the `fundlens` resource → *Deploy* (the latter not during a Sunday run, Facts), check it again, and if it still prints `1024`, a ticket: Coolify dropped `ulimits`. Once it prints `65536`, step 4 (it resumes at `load`). `65536` already: something else ran out of files, so a ticket, and step 4 once it is fixed |
+| `too many open files` (Bugsink, often opening a Parquet), then `IOException: Cannot open file "…/scratch/load-<C>-<B>/<table>.csv": No such file or directory` in `load` | Most likely the container's open-file soft limit: a load opens every cycle's live silver build plus DuckDB's spill files. 2024's load died this way under Docker's default 1,024 and passed with 65536 (NEU-2147's run, `reported-totals-run.md` Log), so `docker-compose.worker.yml` sets `nofile` to 65536 on the worker, and `docker-compose.prod.yml` on `api`, whose DuckDB reads the same silver (NEU-2399) | `docker exec "$W" sh -c 'ulimit -Sn'; docker exec "$(fl api)" sh -c 'ulimit -Sn'`: the resume runs in the worker. `1024`: that container's deploy lacks the limit. Coolify → `fundlens-worker` or the `fundlens` resource → *Deploy*, check it again, and if it still prints `1024`, a ticket: Coolify dropped `ulimits`. Once it prints `65536`, step 4 (it resumes at `load`). `65536` already: something else ran out of files, so a ticket, and step 4 once it is fixed |
 | `LockNotAvailable` in `publish` | A session held a `gold_prev` table (the swap drops them) or `gold_build.meta` (it updates it) for the swap's 40 s. Not the nightly backup, which leaves out `gold*` since NEU-2405 (Facts), unless the VM's `/usr/local/bin/backup-postgres.sh` predates that change | `ps -o pid,lstart,args -C pg_dump` on the VM, and `grep -c exclude-schema /usr/local/bin/backup-postgres.sh` (0: reinstall it from the ops repo). Then step 4 (it resumes at `publish`) |
-| Nothing: killed by a deploy, or by the task's 6 h timeout | The process died without pushing | A deploy: step 4. The timeout: read SigNoz's logs for the step it was in before resuming, and log how long it had run |
+| Nothing in the output: a `Crashed`, or a `Failed` named `Timed out` or `Killed` | The worker went away mid-run, or the flow's 6 h timeout stopped the command, or it died by a signal | A worker that went away: step 4. The timeout: read SigNoz's logs for the step it was in before resuming, and log how long it had run. A signal: `dmesg -T \| grep -i oom` on the VM for an out-of-memory kill, then step 4 |
+| Nothing at all: `Cancelled`, named `Missed`, or no run | The scheduler's run started too late, or never started | No build was made: run a new one, `docker exec "$W" opentelemetry-instrument fundlens run --scheduled --dataset`, or press *Run* on `fundlens-weekly/scheduled` in the Prefect UI, after fixing why the worker was down |
 | `build <B> of <C> is having its donor ids rewritten: snapshot it once fundlens resolve has finished`, or `no crosswalk snapshot for the live build <B>`, exit 1 after `finished build` | `--dataset`'s snapshot: a resolve was still rewriting the live build, or its publish never took the crosswalk snapshot | The build is live; only the snapshot is missing. Once the resolve has finished (or after `fundlens publish --cycle <C> --build-id <B>` for the crosswalk), run `fundlens dataset --snapshot` |
 
 A `warning: <n> keys that stood were re-pointed` line in a run that finished is not a miss: the run published.
@@ -552,8 +597,8 @@ gold_prev holds no build` means there is no earlier gold to go to.
 What it leaves behind:
 
 - **The next run rebuilds the bad build's cycle from scratch and the others from their live builds.** A load reads
-  `markers/live.json`, which now names `<prev>`. Fix the cause before Sunday, or turn the task off (Coolify →
-  the task → *Enabled* off), and back on once it is fixed.
+  `markers/live.json`, which now names `<prev>`. Fix the cause before Sunday, or turn the schedule off (Facts →
+  *The schedule*), and back on once it is fixed.
 - **The next publish drops the bad build:** it replaces `gold_prev`. Until then, `publish --rollback` returns to
   it.
 - **Rolling back past a `--full`** puts the earlier donor_ids live only until the next load. `resolve --full`
@@ -579,7 +624,7 @@ donor_ids. Historical cycles are not extracted or transformed again.
 ran.
 
 1. **Pick the time, and freeze merges.** Not within 4 h of Sunday 03:00 UTC: two pipeline runs at once don't fit
-   the box. Otherwise turn the task off (Coolify → the task → *Enabled* off) and turn it on at step 6. Then:
+   the box. Otherwise turn the schedule off (Facts → *The schedule*) and turn it on at step 6. Then:
 
    ```bash
    # laptop
@@ -700,7 +745,7 @@ ran.
    gh workflow enable dependencies --repo neuroticsasquat-ch/fundlens
    ```
 
-   **Expected:** model `<M>` with step 4's figures and today's `published_at`. Turn the task back on if step 1
+   **Expected:** model `<M>` with step 4's figures and today's `published_at`. Turn the schedule back on if step 1
    turned it off, and stop the guard. Record the run in `capacity.md` (a Resolution row, and a Per cycle row for
    step 5), and in this runbook's Log.
 
@@ -887,3 +932,28 @@ Written from `main` at `be3084f` (NEU-2062 merged). Found while writing, against
   `reconnected to the events stream` a second later. It does not fail the run.
 - **Nothing was switched over.** At 07:28:57 UTC, before the second run, the deployment read `'active': False`
   and `coolify-db` read `fundlens weekly|t`. The cutover is NEU-2723.
+
+### 2026-12-04 — `pipeline` leaves, and the runbook follows the run into the worker (NEU-2724)
+
+- **The schedule is Prefect's.** NEU-2723 registered `fundlens-weekly/scheduled` active on 2026-12-04, its first
+  scheduled run due Sunday 2026-12-06 at 03:00 UTC, and disabled the Coolify task `fundlens weekly` before its merge.
+  Facts → *Scheduled task* became *The schedule*, with a way to turn it off (`FUNDLENS_SCHEDULES_ACTIVE=false` and a
+  redeploy of the worker), and gained *A late start*.
+- **The off switch reaches the worker from this PR's deploy on.** No compose file named `FUNDLENS_SCHEDULES_ACTIVE`,
+  and Coolify passes a UI entry to a container only when its compose file names it, so before NEU-2724 the switch
+  that `orchestration/flows/register.py` reads could not be set from Coolify. `docker-compose.worker.yml` now names
+  it, seeded empty. It has not been turned off and on yet.
+- **`pipeline` left the API's resource.** NEU-2724's PR removes the service from `docker-compose.prod.yml`, and the
+  declarations of `bronze`, `scratch` and `resolution` with it. `silver` stays, for `api`. The volumes themselves stay
+  on the box: the worker mounts all four as external volumes. So there is no going back to the Coolify task: it was
+  disabled, and its container is gone. A Sunday that fails is [A run missed](#a-run-missed), in the worker.
+- **No no-merge window remains.** The Sunday window existed because a merge killed the task's `docker exec` in
+  `pipeline`. Every run is now in the worker, whose deploy the gate refuses while anything runs in it. Facts →
+  *What a merge does* is rewritten for the three resources and a refused deploy.
+- **A run's output is `docker logs` on the worker and SigNoz,** not `coolify-db`. [Reading a run's
+  output](#reading-a-runs-output) and [A run missed](#a-run-missed) are rewritten for Prefect's flow runs and their
+  states, and [rolling back](#rolling-back) and [re-resolving](#re-resolving-with---full) turn the schedule off
+  instead of the task. Steps 4, 6, 7 and 8 carry a note that they are the record of the Coolify task's setup.
+- **[Checking the two environments agree](#checking-the-two-environments-agree) compares the worker with `api`,**
+  over the names both containers have. It has not been run in this form; its expected names are reasoned from the
+  earlier diff against `pipeline`, not seen.

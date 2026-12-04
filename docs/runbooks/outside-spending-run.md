@@ -3,6 +3,10 @@
 > **2026-12-03 (NEU-2713):** this runbook is the record of a run that happened, and it is not kept current. Its
 > commands name `fundlens-postgres`, the compose service that held the database until 2026-12-03. The database is
 > now the Coolify resource `fundlens-db`: [weekly.md](weekly.md) → *Facts* says where things run now.
+>
+> **2026-12-04 (NEU-2724):** `pipeline`, where its commands run, has left the API's resource. Hand commands run in
+> the worker, `fundlens-worker`, and the weekly run is the Prefect deployment `fundlens-weekly/scheduled`, not a
+> Coolify task: [weekly.md](weekly.md) → *Facts*.
 
 How to put all of 2024's outside spending live on real data (NEU-2171; every-FEC-dollar spec §6). Transform a new
 2024 build with the 24/48-hour file's rows in `independent_expenditure` and the new `electioneering_communication`,

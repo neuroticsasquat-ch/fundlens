@@ -107,8 +107,8 @@ less, stop and free space first.
 
 ## 2. Download the file
 
-The file goes into the `scratch` volume, under `scratch/dime-raw/`. Not under `reference/`: the `pipeline`
-container mounts volumes only for `bronze`, `silver`, `scratch` and `resolution` (`docker-compose.prod.yml`), so
+The file goes into the `scratch` volume, under `scratch/dime-raw/`. Not under `reference/`: the worker
+mounts volumes only for `bronze`, `silver`, `scratch` and `resolution` (`docker-compose.worker.yml`), so
 anything else under `/data/fundlens` lives in the container and a redeploy deletes it (a 19 GB download was lost
 that way on 2026-11-01). Not under `scratch/dime-<cycle>/` either: that is the import's own working directory,
 deleted when it ends.
