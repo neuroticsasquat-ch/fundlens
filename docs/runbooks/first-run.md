@@ -3,6 +3,10 @@
 > **2026-12-03 (NEU-2713):** this runbook is the record of a run that happened, and it is not kept current. Its
 > commands name `fundlens-postgres`, the compose service that held the database until 2026-12-03. The database is
 > now the Coolify resource `fundlens-db`: [weekly.md](weekly.md) → *Facts* says where things run now.
+>
+> **2026-12-04 (NEU-2724):** `pipeline`, where its commands run, has left the API's resource. Hand commands run in
+> the worker, `fundlens-worker`, and the weekly run is the Prefect deployment `fundlens-weekly/scheduled`, not a
+> Coolify task: [weekly.md](weekly.md) → *Facts*.
 
 How to run the pipeline for the first time on real data (NEU-2046; spec §5.1, §5.5, §10.5, §10.6). It runs
 the 2024 cycle on `music-box-dancer`, one step at a time, and checks each step: `extract`, `seats`,

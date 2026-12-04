@@ -3,6 +3,10 @@
 > **2026-12-03 (NEU-2713):** this runbook is the record of a run that happened, and it is not kept current. Its
 > commands name `fundlens-postgres`, the compose service that held the database until 2026-12-03. The database is
 > now the Coolify resource `fundlens-db`: [weekly.md](weekly.md) → *Facts* says where things run now.
+>
+> **2026-12-04 (NEU-2724):** `pipeline`, where its commands run, has left the API's resource. Hand commands run in
+> the worker, `fundlens-worker`, and the weekly run is the Prefect deployment `fundlens-weekly/scheduled`, not a
+> Coolify task: [weekly.md](weekly.md) → *Facts*.
 
 How to put organization money live on real data (NEU-2136; spec §4, §7.1; ADR-0011). Run 2024's silver again
 with NEU-2131's `organization_receipt` and NEU-2132's blank-entity-type classifier, then resolve, validate, load

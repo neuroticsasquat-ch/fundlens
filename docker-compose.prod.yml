@@ -1,5 +1,11 @@
-# Production: the Coolify compose resource in project `fundlens`, built from `main` (spec §3.2,
-# §10.1). Set up by docs/runbooks/coolify-setup.md. Local dev is docker-compose.yml.
+# Production: the API's Coolify compose resource `fundlens` in project `fundlens`, built from `main`
+# (spec §3.2, §10.1). Set up by docs/runbooks/coolify-setup.md. Local dev is docker-compose.yml.
+#
+# It holds `api` alone (deploy hardening spec §4.1, ADR-0014). Every pipeline step, scheduled or by
+# hand, runs in the worker, the resource of its own in docker-compose.worker.yml, whose deploys the
+# deploy gate refuses while anything runs in it. Prefect schedules the weekly run there
+# (orchestration/flows/deployments.py). The `pipeline` service that ran them here left on
+# 2026-12-04 (NEU-2724).
 #
 # Coolify gotcha (ops `docs/runbooks/backend-telemetry-env.md`): Coolify reads each `${NAME:-default}`
 # once, stores it as a UI entry, and from then on the UI entry is what reaches the container.
@@ -12,8 +18,8 @@
 #
 # The database is not in this file. It is the Coolify PostgreSQL resource `fundlens-db`, a resource
 # of its own in the same project, so no deploy of this one recreates it (ADR-0014). Its tuning lives
-# in the Coolify UI and is written down in docs/runbooks/database-move.md (Facts). Neither service
-# waits for it to start: `fundlens health` below reports whether it answers, and the API's pool
+# in the Coolify UI and is written down in docs/runbooks/database-move.md (Facts). `api` does not
+# wait for it to start: `fundlens health` below reports whether it answers, and the API's pool
 # replaces a connection that a restart of it has severed (`fundlens.load.db.create_pool`).
 services:
   api:
@@ -28,7 +34,7 @@ services:
     expose:
       - "8000"
     # Docker's default soft limit is 1,024 open files. The API's in-process DuckDB reads the same
-    # silver Parquet as `pipeline`'s load, so it gets the same limit (NEU-2399).
+    # silver Parquet as the worker's load, so it gets the same limit (NEU-2399).
     ulimits:
       nofile:
         soft: 65536
@@ -73,62 +79,9 @@ services:
       retries: 3
       start_period: 30s
 
-  pipeline:
-    build:
-      context: .
-      target: prod
-    # Idle: the runbooks `docker exec` the CLI in it (spec §3.2). The weekly run is the Prefect
-    # worker's, scheduled in orchestration/flows/deployments.py (deploy hardening spec §4.10).
-    command: ["sleep", "infinity"]
-    # So `sleep`, which ignores SIGTERM as PID 1, stops at once on a redeploy.
-    init: true
-    # Spec §3.2: 40 GB of the box's 62 GB, with DuckDB held to 32 GB inside it (NEU-2060's backfill).
-    mem_limit: 40g
-    # Docker's default soft limit is 1,024 open files. A load reads every cycle's live silver
-    # build plus DuckDB's spill files (the silver cache held 7,062 Parquet files on 2026-11-19).
-    # 2024's load failed with "too many open files" under 1,024 and passed under 65536, so the
-    # limit is the likely cause (NEU-2399). The hard limit is the one the box already gives.
-    ulimits:
-      nofile:
-        soft: 65536
-        hard: 524288
-    environment:
-      # The same UI entry as `api`'s: one value, so the two cannot point at different databases.
-      DATABASE_URL: "${DATABASE_URL}"
-      R2_ENDPOINT: "${R2_ENDPOINT}"
-      R2_ACCESS_KEY_ID: "${R2_ACCESS_KEY_ID}"
-      R2_SECRET_ACCESS_KEY: "${R2_SECRET_ACCESS_KEY}"
-      R2_BUCKET: "${R2_BUCKET:-fundlens-data}"
-      R2_PUBLIC_BUCKET: "${R2_PUBLIC_BUCKET:-fundlens-public}"
-      DATA_DIR: "/data/fundlens"
-      LOG_LEVEL: "${LOG_LEVEL:-INFO}"
-      # Zone purge on publish (spec §5.5). The token is scoped to purge only.
-      CLOUDFLARE_ZONE_ID: "${CLOUDFLARE_ZONE_ID:-}"
-      CLOUDFLARE_API_TOKEN: "${CLOUDFLARE_API_TOKEN}"
-      # Batch adjudication (spec §6). Time a model before changing it.
-      DEEPINFRA_API_KEY: "${DEEPINFRA_API_KEY}"
-      ADJUDICATE_MODEL: "${ADJUDICATE_MODEL:-deepseek-ai/DeepSeek-V4-Flash}"
-      # Pipeline only: the API's in-process DuckDB must not inherit a 32 GB limit.
-      DUCKDB_MEMORY_LIMIT: "${DUCKDB_MEMORY_LIMIT:-32GB}"
-      # The box has 8 cores (`nproc`, 2026-10-29); two stay with the API and the other apps.
-      DUCKDB_THREADS: "${DUCKDB_THREADS:-6}"
-      # Objects a dataset snapshot copies at once (NEU-2067): set by the prod re-time.
-      DATASET_COPY_WORKERS: "${DATASET_COPY_WORKERS:-16}"
-      SENTRY_DSN: "${SENTRY_DSN}"
-      OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector-b144lcfm2xe4mxo73dg7b8z9:4318}"
-      OTEL_RESOURCE_ATTRIBUTES: "service.name=fundlens-pipeline,deployment.environment=production,service.version=${SOURCE_COMMIT:-unknown}"
-      # One Uptime Kuma push monitor per job family: `fundlens/weekly`, `fundlens/publish`.
-      KUMA_PUSH_WEEKLY: "${KUMA_PUSH_WEEKLY}"
-      KUMA_PUSH_PUBLISH: "${KUMA_PUSH_PUBLISH}"
-    # The local cache volumes (spec §3.4); R2 is the copy of record (ADR-0002).
-    volumes:
-      - bronze:/data/fundlens/bronze
-      - silver:/data/fundlens/silver
-      - scratch:/data/fundlens/scratch
-      - resolution:/data/fundlens/resolution
-
+# `silver` only: the API reads it. The resource created `bronze`, `scratch` and `resolution` too, for
+# the `pipeline` service that left it on 2026-12-04 (NEU-2724). The volumes stay on the box, under
+# their `lvch8zyndujjzkz16ksys8im_*` names, because docker-compose.worker.yml mounts all four as
+# external volumes. Removing a declaration here does not delete its volume.
 volumes:
-  bronze:
   silver:
-  scratch:
-  resolution:

@@ -3,6 +3,10 @@
 > **2026-12-03 (NEU-2713):** this runbook is the record of a run that happened, and it is not kept current. Its
 > commands name `fundlens-postgres`, the compose service that held the database until 2026-12-03. The database is
 > now the Coolify resource `fundlens-db`: [weekly.md](weekly.md) → *Facts* says where things run now.
+>
+> **2026-12-04 (NEU-2724):** `pipeline`, where its commands run, has left the API's resource. Hand commands run in
+> the worker, `fundlens-worker`, and the weekly run is the Prefect deployment `fundlens-weekly/scheduled`, not a
+> Coolify task: [weekly.md](weekly.md) → *Facts*.
 
 How to put 2024's leadership PACs, lobbyist/registrant PACs and lobbyist bundling live on real data (NEU-2179;
 every-FEC-dollar spec §7). Transform a new 2024 build with the three new silver tables, `leadership_pac`,

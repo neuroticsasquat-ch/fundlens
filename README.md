@@ -111,12 +111,24 @@ pre-commit install
 
 ## Production
 
-`docker-compose.prod.yml` is deployed by Coolify (`api` and an idle `pipeline`). Postgres 18 is a Coolify
-database resource of its own, `fundlens-db`, which no deploy recreates
-([docs/runbooks/database-move.md](docs/runbooks/database-move.md), ADR-0014). The services were set up
+Production is three Coolify resources on one box (ADR-0014,
+[the deploy-hardening spec](docs/specs/fundlens-deploy-hardening-project-spec.md)):
+
+- **The API,** `docker-compose.prod.yml`: `api` alone.
+- **The worker,** `docker-compose.worker.yml`: the same image, running a Prefect worker on the
+  shared Prefect server. Prefect starts the weekly run in it every Sunday at 03:00 UTC (deployment
+  `fundlens-weekly/scheduled`, `orchestration/flows/deployments.py`), and every hand step is a
+  `docker exec` into it. Its pre-deployment command, `python -m fundlens.deploy_gate`, refuses a
+  deploy while anything runs in it, so a merge never ends a run.
+- **The database,** `fundlens-db`: a Coolify PostgreSQL resource that no deploy recreates
+  ([docs/runbooks/database-move.md](docs/runbooks/database-move.md)).
+
+A merge deploys the API and the worker only when it changes a path in `deploy/watch-paths.txt`.
+[docs/runbooks/weekly.md](docs/runbooks/weekly.md) is the weekly run, and its *Facts* say where
+everything runs. The services were first set up
 with [docs/runbooks/coolify-setup.md](docs/runbooks/coolify-setup.md), after Part A of
 [docs/runbooks/cloudflare-setup.md](docs/runbooks/cloudflare-setup.md) (DNS, R2, tokens, the SPA's
-Worker). `task prod:check` validates the file, as CI does. The first data run, 2024 end to end, is
+Worker). `task prod:check` validates both compose files, as CI does. The first data run, 2024 end to end, is
 [docs/runbooks/first-run.md](docs/runbooks/first-run.md); what each run costs is recorded in
 [docs/capacity.md](docs/capacity.md).
 
@@ -128,14 +140,14 @@ pyright, the Alembic head and drift checks and the whole pytest suite against Po
 MinIO that `.github/ci/setup.sh` starts), `js` (oxlint, `tsc -b`, vitest and the build, only when
 `frontend/` or the workflow changes) and `image` (builds the prod image, checks it doesn't run as
 root, then `.github/ci/smoke.sh`). Two jobs of this repo's own sit beside them: `prod-check`
-validates `docker-compose.prod.yml`, and `openapi-drift` regenerates `openapi.json` and the
+validates both compose files, and `openapi-drift` regenerates `openapi.json` and the
 frontend's client types and fails if either changed. The `ci` job gathers them all, and it is the
 only required check, set by the `neuroticsasquat-ch` org rulesets.
 Dependabot opens its PRs against the long-lived `updates/dependencies` branch.
 `.github/workflows/dependencies.yml` keeps that branch synced with `main` and auto-merges the PRs
-into it once `ci` passes. It never promotes the branch to `main`, because every merge to `main`
-redeploys `pipeline` and kills whatever runbook step is running in it. A person merges the
-promotion PR when nothing is in flight.
+into it once `ci` passes. It never promotes the branch to `main`: a merge that deploys while a
+runbook step runs in the worker is refused there, and the worker stays on older code until it is
+redeployed by hand. A person merges the promotion PR when nothing is in flight.
 
 ## License
 

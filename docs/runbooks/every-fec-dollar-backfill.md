@@ -79,7 +79,7 @@ says); adjudicating new clusters; scoring other cycles against DIME.
   again after one. Step 1.1 turns off Dependabot's auto-merge until step 9.
   Between two cycles, merge only a fix this run needs, or docs; step 2.1 records the SHA each cycle is built from.
   A merge that changes silver is a reason to rebuild the cycles built before it: decide in the Log.
-- **Not over Sunday's weekly run.** The scheduled task starts at Sunday 03:00 UTC and runs about 80 minutes with
+- **Not over Sunday's weekly run.** Prefect starts it at Sunday 03:00 UTC, and it runs about 80 minutes with
   its snapshot ([weekly.md](weekly.md) Facts). Two pipeline runs at once do not fit the box. Start no cycle after
   Sunday 01:00 UTC until the weekly has published (step 2.1 checks the clock). A cycle may run through the nightly
   backup (02:00–02:30 UTC): the dump takes no lock on a gold table, but steps run slower while it does.

@@ -3,6 +3,10 @@
 > **2026-12-03 (NEU-2713):** this runbook is the record of a run that happened, and it is not kept current. Its
 > commands name `fundlens-postgres`, the compose service that held the database until 2026-12-03. The database is
 > now the Coolify resource `fundlens-db`: [weekly.md](weekly.md) → *Facts* says where things run now.
+>
+> **2026-12-04 (NEU-2724):** `pipeline`, where its commands run, has left the API's resource. Hand commands run in
+> the worker, `fundlens-worker`, and the weekly run is the Prefect deployment `fundlens-weekly/scheduled`, not a
+> Coolify task: [weekly.md](weekly.md) → *Facts*.
 
 How to stand up fundlens's production services on Coolify (NEU-2032; spec §3.2, §10.1, §10.3, §10.4):
 the `api`, the idle `pipeline` and `fundlens-postgres` from `docker-compose.prod.yml`, their environment,

@@ -17,8 +17,9 @@ concurrency:
 
 jobs:
   # Syncs updates/dependencies with main and auto-merges Dependabot PRs into it. It never
-  # promotes to main: every merge to main redeploys `pipeline` and kills any runbook step running
-  # in it (a publish, 2026-11-02), so a person merges the promotion PR when nothing is in flight.
+  # promotes to main: a merge to main that deploys while a runbook step runs in the worker is
+  # refused there and leaves the worker on older code until it is redeployed by hand
+  # (docs/runbooks/weekly.md, Facts), so a person merges the promotion PR when nothing is in flight.
   dependency-branch:
     uses: neuroticsasquat-ch/workflows/.github/workflows/dependency-branch.yml@v1
     with:
