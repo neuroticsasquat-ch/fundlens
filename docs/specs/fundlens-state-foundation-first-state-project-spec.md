@@ -1,0 +1,191 @@
+# fundlens: state foundation + first state — project spec
+
+Linear initiative: fundlens (I-16). Project: P-NEU-141. Team: NEU. Glossary: `CONTEXT.md`. Decisions: `docs/adr/`, above all ADR-0015 (layout), ADR-0016 (local races) and ADR-0017 (donors across jurisdictions). Original brief: `docs/campaign-finance-handover.md` (its Phase C).
+This spec is the shared reference for every ticket in the project. It is read with the v1 spec ("v1 §n") and the every-FEC-dollar spec ("EFD §n"), which stand unchanged for federal data. A ticket needs its own `/planit` spec only where this document is silent.
+
+## 1. Purpose
+
+fundlens covers federal races only. Nobody offers a free view of one person's federal and state giving together (handover §2). This project carries jurisdiction through the pipeline, gold, API, site and dataset, then ships **Massachusetts** as the first state: every office and kind of money its regulator publishes, every cycle since 2002, ballot measures with the money on each side, and donors matched across federal and state. It ends with a playbook for adding a state and a ranked survey of the others.
+
+**Non-goals**, each with its reason:
+
+- Any other state: each later state, or batch of similar states, is a project of its own, opened from the playbook (§12).
+- Election results: the state's winner flag is not read.
+- State lobbying data: not campaign finance.
+- Candidates who file with a town or city clerk. The regulator's year files do not have their money: 2024's hold no municipal report (types 110–116). City councilors file with the state only in cities over 65,000.
+- Industry coding, payee resolution and organization resolution: ADR-0011 and ADR-0012 stand.
+
+## 2. Decisions
+
+All made by Tom on 2026-12-17.
+
+| Area | Decision | Rejected, and why |
+|---|---|---|
+| Project boundary | One project: the foundation and one state, end to end. | A project per state from the start (the first would carry the shared work unannounced); one project for all states (it never closes, and its spec would precede knowing what they publish). |
+| First state | Massachusetts. | Washington: about ten years of data, employer on 30% of individual rows, and a commercial-use condition. Texas: employer fill unmeasured. New York: almost no employer. Pennsylvania: no record ids or contributor types. Colorado: no candidate ids, offices or districts. |
+| Money | Every kind the federal site shows, where the state publishes it (§5). | Receipts only. |
+| Offices | Every office in the regulator's files. | Statewide and legislature only. |
+| Races | State seats from a seat calendar. Any other race exists only where the state marks a filer as on the ballot (§6, ADR-0016). | Races made from filings alone: they invent elections in off years. |
+| Race candidates | Whoever's filings in the cycle name that office and district as the one sought, with a ballot flag where the state gives one. | Ballot flag required: the flags have gaps, and the legislative list does not apply them. |
+| Time | The same two-year cycles as federal. Odd-year elections are in the even cycle that holds them. | The state's own periods, or calendar years: a donor's federal and state giving could not be added up by cycle. |
+| Ballot measures | A party to money of their own, beside race, with a page (§7). | Treating a measure as a race; committee pages only. |
+| Donor totals | One total, split by jurisdiction. The page names the jurisdictions fundlens holds. | Separate totals never summed. |
+| Donor matching | Joined on public pages only once a hand-checked sample reaches **95% precision** (§8, ADR-0017). | The federal figure (about 0.81) as the pass mark: it is scored against DIME's own imperfect labels. |
+| Site | A section per state. Federal URLs do not change. | One mixed cycle page; a site per state. |
+| Launch | Live in stages. Every state page says what is not loaded yet. | Hidden until complete. |
+| Weekly run | Each jurisdiction has its own build. A failed state keeps its live build, the rest publishes, and the state's own monitor alerts. | Failing the whole run; a separate schedule, which would rebuild gold twice a week. |
+| Dataset | Same tables, state files under `jurisdiction=<ST>/`. Federal paths do not change (ADR-0015). | Mixing state rows into the cycle folders; a `v2/`. |
+| Terms | CC BY 4.0 for fundlens's work, and a notice per state. Where a state's law limits use of contributor lists, write to its agency before its rows enter the dataset. | Leaving restricted states out of the dataset. No such limit was found for Massachusetts: a keyword scan of M.G.L. c.55 §§1–37, not a legal opinion. |
+| History | Every cycle from 2002, the first year published. 2024 first, the rest as a backfill. | 2020 onward. |
+
+## 3. Foundation
+
+### 3.1 Layout and builds
+
+- A build belongs to one jurisdiction and one cycle. `US` is the default everywhere, so every existing command means what it meant.
+- Federal keys stay as they are (v1 §3.4). A state's keys put `jurisdiction=<ST>/` before `cycle=`: `bronze/jurisdiction=MA/cycle=2024/<file>/<date>.zip`, `silver/contribution/jurisdiction=MA/cycle=2024/build=<b>/…`, `markers/jurisdiction=MA/cycle=2024/build=<b>/<step>.json`. Local paths mirror them. `paths.py` is the only place that knows this.
+- `markers/live.json` gains `"jurisdictions": {"MA": {"2024": "<build>"}}` beside `cycles`, which stays federal. `gold.meta` gains a `jurisdictions` jsonb of the same shape as `cycles`.
+- CLI: `--jurisdiction MA` on `extract`, `seats`, `transform`, `resolve`, `load`, `publish` and `run`.
+
+### 3.2 Ids
+
+- A state id is `<ST>-<the regulator's id>`: `MA-15637`. It serves as `committee_id` and `candidate_id`. Massachusetts gives a candidate and their committee one filer number, so that candidate has a row in each table under the same id.
+- `source_record_id` is the regulator's item id; `source` is `ocpf`, `jurisdiction` is `MA`. Silver's `(cycle, source, source_record_id)` keys already hold.
+
+### 3.3 Code shape
+
+- A state is a package `src/fundlens/states/<st>/` (catalogue, extract, seats) and a folder `sql/silver/<st>/`, whose models write the canonical silver tables. No plugin system: the interface is the silver schema, and one shared set of checks every jurisdiction's build must pass.
+- Federal models and checks stay where they are. A check that states a rule of FEC's runs for `US` only; a check that states a rule of the schema runs for every jurisdiction.
+
+### 3.4 Gold, API, site
+
+- Gold: `jurisdiction` on `race`, `candidate`, `committee`, `cycle`, `reconciliation`, `search_entity` and every table whose key is a cycle with something jurisdictions share: `cycle` is keyed `(jurisdiction, cycle)`, `donor_cycle` `(donor_id, jurisdiction, cycle)` and `payee_cycle` `(payee_id, jurisdiction, cycle)`. A table keyed by a committee, candidate or race id needs no new key, since the ids carry the state. New `donor_jurisdiction(donor_id, jurisdiction, amount, contribution_count)`. `donor.total_all_cycles` is their sum.
+- **The equality check** is a command, `fundlens compare-gold`: for each table, both `EXCEPT ALL` directions between two gold schemas over the columns they share, on `US` rows, reported per table. `gold.meta` is left out.
+- A federal page's figures never include state money, and the reverse. The donor page, search and payees are the places the two meet.
+- API: existing routes are unchanged and federal. New: `/v1/states`, `/v1/states/{state}/cycles/{cycle}`, `/v1/states/{state}/cycles/{cycle}/races`, `/v1/states/{state}/races/{cycle}/{office}/{place}`, `/v1/states/{state}/measures/{cycle}/{number}`. `/v1/candidates/{id}`, `/v1/committees/{id}` and `/v1/donors/{id}` accept state ids and carry `jurisdiction`.
+- Site: `/ma`, `/ma/<cycle>`, `/ma/<cycle>/<office>/<place>` (`/ma/2024/house/3rd-suffolk`), `/ma/<cycle>/question/<number>`. The first segment matches only a state `/v1/states` lists, so it never shadows another route. Candidate, committee, donor and payee pages are shared. `/ma` and `/ma/<cycle>` reuse the federal home and cycle pages' components: the cycle's totals, the coverage note, then its races grouped by office (statewide, Governor's Council, Senate, House, then local offices by place), each with its candidates' totals.
+- Coverage note: `/v1/states` says, per state, which kinds of money are loaded, the cycles and the source date. Every state page shows it.
+
+### 3.5 Weekly run
+
+`fundlens run --scheduled --dataset` runs the federal steps through resolve as now, then each state's extract to resolve for the current cycle, then one load, one publish and one snapshot. A state's failure is caught at its boundary, reported to Bugsink and to its own Kuma monitor (`KUMA_PUSH_STATE_MA`), and the load reads its live build. Exit codes do not change: a state's failure alone exits 0. A federal failure fails the run, as now.
+
+### 3.6 Dataset
+
+State files join the dataset with their first production build; `donor_id` is null until §8's check passes. They go to `v1/<snapshot>/<table>/jurisdiction=MA/cycle=<c>/`. `contribution/cycle=*/` therefore reads the rows it always did. `donor.parquet` and `crosswalk.parquet` stay shared; the CHANGELOG says that `donor` totals now include state giving, and adds a `total_federal` column. A new table (§7) follows EFD §8.
+
+## 4. Massachusetts: sources
+
+Regulator: the Office of Campaign and Political Finance (OCPF). Measured on 2026-12-17 from its 2024 files.
+
+| File | Where | Holds |
+|---|---|---|
+| `reports` | `https://ocpf2.blob.core.windows.net/downloads/data2/ocpf-<yyyy>-reports.zip`, 2002–, rebuilt nightly | `reports.txt` (one row per report, with its totals) and `report-items.txt` (every item). 2024: 42,835 reports, 535,058 items, 19.0 MB |
+| `filers` | `…/data2/ocpf-filers.zip` | Every filer, as it stands today: 10,227 |
+| `outside_spending` | `…/data2/independent-spending-report-data.zip` | Reports by spenders that are not registered committees: 2,990 reports, 14,062 items, 2006– |
+| `ballot_measures` | `https://api.ocpf.us/reports/ballotQuestions/byQuestion/<yyyy>` | Each state question with its supporting and opposing committees, 2006– |
+| `ballot_flags` | `https://api.ocpf.us/reports/…?onBallot=true`: `statewide/ytd/<y>`, `county/ytd/<y>`, `mayoral/depository/<y>`, `cc/ytd/<y>` | Filers on the ballot that year |
+| `special_elections` | `https://api.ocpf.us/reports/specialelections/<yyyy>` | Each special election's office, district code and dates. Entries found from 2010; none for 2004 |
+| `districts` | `https://api.ocpf.us/districts` | 365 district codes and names |
+
+- Files are UTF-8, tab-delimited, with quoted text, CRLF and some embedded newlines. They hold the latest version of each report only, so no amendment rule is needed.
+- A cycle's bronze is its two year files and a dated copy of the others.
+- **The API is the website's own and undocumented.** Each run saves its responses to bronze. A failed or malformed response is not fatal: the transform reads the newest good copy, and the run reports it to Bugsink and the state's monitor.
+- Fetches use a generic client name.
+
+## 5. Massachusetts: counting rules
+
+**Bank-reported committees file the same money three ways**: deposit reports (type 60) itemize gifts, bank reports (70) list every credit and debit, and year-end reports (11) give totals. Everyone else itemizes on periodic reports. Each dollar is counted from one of them.
+
+| Silver table | From | Notes |
+|---|---|---|
+| `contribution` | Items 201, 401; 206 and 332 as self-funding | A 201 or 401 in the candidate's own name is self-funding (2024: 232 deposit items, $111,391.57) |
+| `committee_transfer` | 202, 402, 209 | `Related_CPF_ID` names the giver on 3,665 of 2024's 4,967 items 202. One without it is a committee by name match, else an organization |
+| `organization_receipt` | 203, 211, 403, 405 | ADR-0011 |
+| `operating_expenditure` | 311 from bank reports; 301–304, 307, 308, 310, 314, 316, 317 and 320 from periodic reports | Payee is `Clarified_Name` where filled (15,273 of 61,088 items 311), else `Name` |
+| `independent_expenditure` | 315; `outside_spending` type IE | §9 |
+| `electioneering_communication` | `outside_spending` type EC | §9 |
+| `reported_total` | Report totals: 11, 12 and 14, or the year's bank reports while no year-end exists; periodic reports summed for everyone else | Periodic reports cover consecutive periods and do not overlap |
+
+Never counted as money:
+
+- Late contribution reports (61) and their items: 102 of the 103 receipts on 2024's repeat another report's.
+- Sub-items (312, 318, 351, 354, 951, 952) and the reports that hold only them (63, 65, 66, 80, 90). As in EFD §5.2, the parent counts.
+- Bank credits (801), savings activity (207, 7xx) and liabilities (5xx).
+- Interest and other non-contribution receipts (204, 205) are in the reported total and in no gift total.
+
+**Unitemized money**: items 210, 220 and 420, and a report's unitemized totals. An item 210 is a lump from many members ("Voluntary Contribution All $50 or Less"): never a contributor, never resolved.
+
+**The cycle of an item** is its file's report year, as FEC's is its file's.
+
+**What 2024 shows**: bank reports equal year-end receipts within $1 at 951 of 957 committees, and year-end spending at 953. Deposits less card fees (319) and refunds (305) are within 1% of year-end receipts at 836, $34,262,690 against $34,224,440 in all. ZIP is filled on 98.1% of items 201, employer on 84.7%, and on 98.5% of those of $200 or more.
+
+**Older years** are measured before they are built (§10): legislators appear in the bank-reported lists only from 2020.
+
+## 6. Races and candidates
+
+- **Seat calendar** (`states/ma/seats.py`): the six statewide offices every fourth year (2022, 2026), eight Governor's Council, 40 Senate and 160 House seats every cycle, and specials from `special_elections`. District names change with redistricting, so districts are vendored per map. The seats ticket confirms terms and maps against the state's own sources.
+- **Every other office** (mayor, city council, district attorney, sheriff, clerks, registers, county commissioner) has a race only where `ballot_flags` marks a filer for that office and district in the cycle (ADR-0016). Flags found, read from the API on 2026-12-17: county offices in every even year from 2012; statewide in 2014, 2018, 2022 and 2026; councilors in every odd year from 2017; mayors in 33 or 34 cities in each of 2021, 2023 and 2025, in 8 in 2017 and 6 in 2019.
+- **Candidate of a race**: a filer whose latest report in the cycle names the office and district (`OCPF_District_Code`). `on_ballot` is true, false, or null where the state gives no flag. The legislative list ignores the flag, so it is null there.
+- A filer whose office is not up in the cycle has a page and totals and is in no race. It is recorded as an unmatched filing, as federal ones are.
+- A city's council seats are one race: the files give a councilor the city's code (`5035`, Boston) and no ward.
+- `race_id` is `MA-<cycle>-<office>-<district code>[-special]`; the slug is the URL's path.
+
+## 7. Ballot measures
+
+Ballot measure committees reported $47.5M of receipts in 2024, more than the $35.2M every candidate and PAC deposited.
+
+- Silver `ballot_measure(cycle, jurisdiction, measure_id, number, title, election_date)` and `ballot_measure_committee(measure_id, committee_id, side)`, `side` ∈ {support, oppose}.
+- Gold `ballot_measure` and `ballot_measure_top_donor`: money for, money against, each side's committees, and its top donors and organizations.
+- A committee on several measures has its money shown on each page, labelled as shared, and never split or summed across measures.
+- Spending on a measure by non-committees is `outside_spending` type BQS, which names the question and the side itself.
+- Local questions have no page: the API lists state questions only.
+- Every measure's two sides are checked against the API's own committee totals.
+
+## 8. Donors across jurisdictions
+
+- One `donor_id` space, one crosswalk, the live model. The contributor key has no jurisdiction in it, so a state gift whose key is already known takes that donor at once.
+- **The trial.** `resolve` writes to `app.crosswalk` as it runs, and the crosswalk is published. So a state's first resolve is a trial: `fundlens resolve --jurisdiction MA --trial` links against a copy of the working file and writes its joins to `resolution/trial/jurisdiction=MA/` in R2, never to `app.crosswalk`, the working file or silver. The real run follows the check, at the threshold that passed.
+- **Until the check passes, a state's silver has no `donor_id`**: receipts go live without donor lists, as a build loaded before resolve always has.
+- New keys are resolved incrementally against everything resolved before. No full retrain.
+- **The check** (`fundlens validate --jurisdiction MA`): about 400 pairs, each a state key and a federal donor, half joined and half just under the threshold, weighted to common names and large totals. The LLM adjudicator labels them, Tom labels every pair it is unsure of and a random 50 of the rest, and the labels are kept in the private bucket under `resolution/labels/jurisdiction=MA/`. **The repo is public: no labelled name goes in git, a PR or Linear, only counts.** If NEU-3101 has merged its three-model labeller by then, the check uses that in place of the adjudicator. Precision is the plain share of the sample's joined pairs labelled the same person, and must be at least 95%. It is not weighted back to all joins: the sample leans to hard cases, so the true figure is likely higher. It runs on the trial, before any publish, in one sitting.
+- If it fails, raise the threshold for joining a state key to a federal donor (a setting of its own; federal thresholds do not move), and run it again. An exact key match is in the sample too, since it is a join like any other.
+- The methodology page gives the state's figure beside DIME's, and says how each was measured.
+
+## 9. Spending and outside spending
+
+- Spending reuses EFD §5: the categories, payee keys and payee pages. A payee's page lists committees of every jurisdiction, with its total split by jurisdiction. Bank-reported descriptions are terse, so the classifier is measured on them first. A name that is a bank's or a withdrawal, not a payee's, joins `payee_no_page`.
+- An IEPAC's item 315 names its candidate (`Related_CPF_ID` on all 351 in 2024) and its side. Items by other spenders name theirs by id on 1,439 of 1,629 in 2014 and on all but 4 since. None of the 6,983 items before 2014 has one. An item with no candidate id counts for its spender and in the cycle's total, and in no race; the page says so. Names are not matched to candidates.
+- **A spender with no filer number**: 2,987 of the 2,990 reports by spenders that are not registered committees give none, under about 200 names. Such a spender is grouped by its organization key, exactly, as payees are (ADR-0012), with the id `MA-x<first 12 hex characters of the key's SHA-256>` and a page like any non-committee spender's.
+- The kinds are EFD §6's. Massachusetts has no communication cost or party coordinated kind, so those are absent, not zero.
+
+## 10. History
+
+2024 is built, checked and published first, then 2026, which the weekly run keeps current. 2002–2022 follow in one backfill, after a measurement of the older report types, record types and district maps. Estimated at under 10 million items in all, against federal's hundreds of millions.
+
+## 11. Verification
+
+| Check | How | When |
+|---|---|---|
+| Federal data is untouched | Rebuild federal gold on the new layout from the live builds; every table equals live gold's, the added columns aside | By hand, in the foundation's own tickets. No waiting |
+| A committee's items match its reported total | Silver check: within 1% for at least 85% of bank-reported committees, and within 1% overall. 2024 gives 87% and 0.1% | Asserted by the pipeline in every build |
+| A dollar is counted once | Silver checks: no item in two tables; none from a type 61 or sub-item report | Asserted by the pipeline in every build |
+| Measure totals | Each side against the API's figure | Asserted by the pipeline in every build |
+| Donor joins | §8's sample | One sitting, before the publish that joins them |
+| A state failure does not stop the weekly | Run the weekly command by hand with the state's source address broken: federal publishes, the state's monitor goes down | One sitting. No waiting for a Sunday |
+| Gold memory | Peak of the load that adds the state, against the 40 GiB limit. It was 36.76 GiB before the state (`docs/capacity.md`) | With the first production load |
+| History | The backfill's builds and checks, and the capacity record | **Slow**: a validation ticket |
+
+## 12. Playbook and survey
+
+- `docs/runbooks/adding-a-state.md`: the steps Massachusetts took, the questions a first measurement must answer, the checks a state must pass, and a ticket breakdown to copy. Written from what was built, as the last ticket.
+- `docs/measurements/state-survey.md`: the other 49 states and DC. For each: access, years, record ids, employer fill, amendments, offices, totals and terms, ranked into easy (batch several to a project) and hard (one each). The 2026-12-17 look at Washington, Colorado, Texas, Pennsylvania and New York starts it. It blocks nothing.
+
+## 13. Milestones (outline; detail in Linear)
+
+1. **M1 Foundation** — jurisdiction through paths, markers, CLI, gold, API and dataset, with federal output proved unchanged.
+2. **M2 Massachusetts receipts** — 2024 and 2026: sources, silver, races, reported totals, the state section, the weekly run.
+3. **M3 Donors across jurisdictions** — resolution, the 95% check, the split donor page.
+4. **M4 Ballot measures** — measures, sides, pages.
+5. **M5 Spending and outside spending** — spending, payees, independent and electioneering spending.
+6. **M6 History and playbook** — 2002–2022, the playbook, the survey.

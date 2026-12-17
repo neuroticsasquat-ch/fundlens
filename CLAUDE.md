@@ -11,6 +11,7 @@ linear_repo: fundlens
 Project: P-NEU-105 "fundlens v1: federal races, resolved donors, public dataset" (initiative I-16)
 Project: P-NEU-107 "fundlens: every FEC dollar" (initiative I-16)
 Project: P-NEU-125 "fundlens: deploy hardening" (initiative I-16)
+Project: P-NEU-141 "fundlens: state foundation + first state" (initiative I-16)
 
 ## Docs
 
@@ -19,8 +20,9 @@ specs_dir: docs
 Project spec: `docs/specs/fundlens-v1-federal-races-resolved-donors-public-dataset-project-spec.md` — the shared reference for every ticket; read it before implementing anything.
 Every FEC dollar spec: `docs/specs/fundlens-every-fec-dollar-project-spec.md` — the shared reference for P-NEU-107's tickets, read with the v1 project spec: the file catalogue, the milestones' shared contracts, and how a new silver table joins the dataset.
 Deploy hardening spec: `docs/specs/fundlens-deploy-hardening-project-spec.md` — the shared reference for P-NEU-125's tickets: the database as its own Coolify resource, the gated worker, and the weekly run on the shared Prefect server (ADR-0014). Built: §4 is how production runs, and `docs/runbooks/weekly.md` → *Facts* is where it is written down.
+State foundation spec: `docs/specs/fundlens-state-foundation-first-state-project-spec.md` — the shared reference for P-NEU-141's tickets, read with the v1 project spec: jurisdiction through the pipeline, Massachusetts' sources and counting rules, and donors across federal and state.
 Glossary: `CONTEXT.md` (terms are enforced in code and tickets; avoid the listed synonyms).
-Decisions: `docs/adr/` (0001 batch ELT on one machine, 0002 R2 is the source of truth, 0003 monorepo + Worker frontend, 0004 earmarks count once, 0005 overrides in git / crosswalk in Postgres, 0006 itemized via DuckDB in the API, 0007 gold loads by DuckDB → CSV → `COPY`, 0008 Mantine is the SPA's component library, 0009 resolution quality is scored against DIME by FEC ids, 0010 clusters are re-clustered by constrained single-linkage, 0011 organizations are grouped by normalized name, not resolved, 0012 payees are grouped like organizations and get pages; people and sub-items do not, 0013 a payee with no page is looked up by name across committees, not indexed, 0014 Prefect schedules the weekly run from a gated worker).
+Decisions: `docs/adr/` (0001 batch ELT on one machine, 0002 R2 is the source of truth, 0003 monorepo + Worker frontend, 0004 earmarks count once, 0005 overrides in git / crosswalk in Postgres, 0006 itemized via DuckDB in the API, 0007 gold loads by DuckDB → CSV → `COPY`, 0008 Mantine is the SPA's component library, 0009 resolution quality is scored against DIME by FEC ids, 0010 clusters are re-clustered by constrained single-linkage, 0011 organizations are grouped by normalized name, not resolved, 0012 payees are grouped like organizations and get pages; people and sub-items do not, 0013 a payee with no page is looked up by name across committees, not indexed, 0014 Prefect schedules the weekly run from a gated worker, 0015 a state's files sit beside the federal layout, 0016 a local race needs a ballot flag, 0017 state and federal giving is joined after a labelled sample passes).
 Original brief: `docs/campaign-finance-handover.md`.
 
 ## Layout
