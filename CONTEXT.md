@@ -82,6 +82,10 @@ _Avoid_: building fund, soft money, special account
 An individual's counted money, or an organization's, that the regulator files on a line other than 11(a)(i) and outside a non-contribution account: a party account's, a loan, a transfer or other receipt (18G, 18U, 18H) or a Form 9 donation, or a row whose filer's transaction id (`TRAN_ID`) names line 11(b), 11(c), 12 to 17 or Schedule L, as a super PAC's gift from another political organization on 11(c) often does whatever its type. Not one naming 17(a): that is a presidential committee's individuals' line. Kept, as contributions or organization receipts, in the donor's figures (an individual's), the committee's own figure and no individual or organizations' total; a candidate's own money is self-funding whatever its line. A returned cost is other-lines money too.
 _Avoid_: off-book money, non-itemized money
 
+**Filed line**:
+The line of its form a raw filing puts a row on, such as 11(a)(i) for an individual's gift to a party or PAC, or 17 for its other federal receipts. The committee's own statement, which the regulator's bulk files drop: without the raw filing the line is inferred from the row's type, memo and transaction id. Line numbers are each form's own.
+_Avoid_: line number (which form's is unsaid), actual line, true line
+
 **Returned cost**:
 A receipt whose memo names a cost coming back to the committee, not a gift: a tax, vendor, media, expense or fee refund, rebate or reimbursement, as the tax authority refunding a party's payroll tax, filed as a gift from the treasury. Told by the memo's words, never the payer's name; a memo naming a refund alone is a gift the committee refunded later, and counts. Kept, on the regulator's line 15 as other-lines money where its type would put it on 11(a)(i), and on its own line otherwise (a non-contribution account's, a party account's); an organization's is on no top-organization list, whatever its line, since the organization gave nothing.
 _Avoid_: offset, refund received
@@ -309,6 +313,10 @@ _Avoid_: global file, cycle-less file, shared file
 **24/48-hour file**:
 The regulator's file of 24- and 48-hour reports of independent expenditures: what a spender reports within a day or two of spending, often as an estimate, and restates later in a periodic report. It keeps a report beside the amendment that replaced it, and it holds hoax filings. The file catalogue names it `ie_24_48`: the regulator's own name for it, `independent_expenditure`, is the table's.
 _Avoid_: the independent expenditure file (the table of that name holds more than this file gives it), 24-hour file, Schedule E file
+
+**Raw filing**:
+One report as its committee or spender filed it, electronically or on paper, before the regulator turns it into rows of its bulk files. It holds what those files drop: the filed line, cents, a memo line's parent, and whole schedules such as loans and debts. An amendment is a raw filing of its own, beside the one it amends.
+_Avoid_: `.fec` file, e-filing (paper reports are raw filings too), report (a filing can hold a notice or a registration), source filing
 
 **Bronze**:
 Raw regulator bulk files exactly as downloaded.
