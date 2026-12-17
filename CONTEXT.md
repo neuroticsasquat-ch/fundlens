@@ -154,11 +154,11 @@ Whoever an operating expenditure names as paid: a firm, a person, a card issuer 
 _Avoid_: vendor (staff and card issuers are payees too), recipient (that is the committee a contribution goes to), contractor
 
 **Spender**:
-Whoever made outside spending, of any kind, identified by its regulator ID. Always listed among the committees, whether or not it is one.
+Whoever made outside spending, of any kind, identified by its regulator ID, or by the name it reports under where the regulator gives it none. Always listed among the committees, whether or not it is one.
 _Avoid_: sponsor (the regulator's word for an electioneering communication's spender), filer (that is whoever files any report), outside group
 
 **Non-committee spender**:
-A spender that is no political committee: a person, group, corporation or union that reports only its outside spending to the regulator, on Form 5 (independent expenditures), Form 7 (communication costs) or Form 9 (electioneering communications). It has a regulator ID and a page like a committee's.
+A spender that is no political committee: a person, group, corporation or union that reports only its outside spending to the regulator, on Form 5 (independent expenditures), Form 7 (communication costs) or Form 9 (electioneering communications). It has a page like a committee's. The FEC gives it an ID; Massachusetts does not, so there it is grouped by name, as a payee is.
 _Avoid_: outside group, dark money group, individual spender
 
 **Leadership PAC**:
@@ -179,7 +179,7 @@ A person seeking an office in a cycle, identified by their regulator ID.
 ### Structure
 
 **Cycle**:
-The two-year federal election period, named by its even year (2024). Historical cycles are frozen; the current cycle is rebuilt weekly.
+The two-year federal election period, named by its even year (2024), used for every jurisdiction. A state's odd-year election is in the even cycle that holds it: November 2025 is in 2026. Historical cycles are frozen; the current cycle is rebuilt weekly.
 _Avoid_: election year, period
 
 **Current cycle**:
@@ -191,11 +191,24 @@ One contest for one seat in one cycle, keyed by cycle, jurisdiction, office, sta
 _Avoid_: seat, contest, election
 
 **Jurisdiction**:
-The regulator whose rules and IDs a record follows: federal (FEC) in v1; a state later.
+The regulator whose rules and IDs a record follows: federal (`US`, the FEC) or a state (`MA`, its Office of Campaign and Political Finance). A city or county race is in its state's jurisdiction, since it files there.
+_Avoid_: region, level; never the place a race is for
 
 **Seat calendar**:
-The generated list of every seat up in a cycle (all House districts under that cycle's apportionment, the Senate class plus specials, President every fourth year). It is the race universe; candidates attach to it, they do not create it.
+The generated list of every seat up in a cycle (all House districts under that cycle's apportionment, the Senate class plus specials, President every fourth year). For a state it lists the seats the state itself elects: statewide offices, the legislature and, in Massachusetts, the Governor's Council. It is the race universe, local races aside; candidates attach to it, they do not create it.
 _Avoid_: race list, ballot
+
+**Local race**:
+A race for an office outside the seat calendar: a mayor, a city councilor, a county officer. It exists only where a ballot flag names that office and district in the cycle, never because someone filed for it.
+_Avoid_: municipal race (a sheriff's is one too), downballot race
+
+**Ballot flag**:
+The state's own mark that a filer was on the ballot for an office and district in a year. Unknown, not false, where the state gives none.
+_Avoid_: qualified, active candidate
+
+**Ballot measure**:
+A question put to voters in a cycle, with committees that support it and committees that oppose it. It has no candidate and no seat, so it is never a race.
+_Avoid_: ballot question (the Massachusetts regulator's word), referendum, proposition, initiative
 
 **Conduit**:
 A committee (ActBlue, WinRed) that forwards earmarked contributions to their final recipient. Flagged on the contribution. A recipient in fundlens only of gifts to itself (tips), net of the tips it refunds: its own side of an earmark, and its refund of one, are dropped (ADR-0004).
@@ -310,11 +323,11 @@ Pre-aggregated serving tables in Postgres that every page reads from. No page ag
 The atomic swap that makes a freshly built gold schema live, followed by the cache purge.
 
 **Build**:
-One run of the pipeline for one cycle, named by its `build_id` (`YYYYMMDDTHHMMSSZ` of the run start). Every step of a run writes under the same build; `seats`, `transform`, `load` and `publish` must be given the same one.
+One run of the pipeline for one cycle of one jurisdiction, named by its `build_id` (`YYYYMMDDTHHMMSSZ` of the run start). Every step of a run writes under the same build; `seats`, `transform`, `load` and `publish` must be given the same one.
 _Avoid_: run id, version
 
 **Live build**:
-The build `gold.meta.cycles` names for a cycle: the one gold was built from and the one the API resolves silver partitions from. Every publish and rollback copies them to `markers/live.json` in R2, and a load of one cycle rebuilds gold from its new build and every other cycle's live build. The build it replaced sits in `gold_prev` and is the rollback target.
+The build `gold.meta` names for a cycle of a jurisdiction: the one gold was built from and the one the API resolves silver partitions from. Every publish and rollback copies them to `markers/live.json` in R2, and a load of one cycle rebuilds gold from its new build and every other cycle's live build. The build it replaced sits in `gold_prev` and is the rollback target.
 _Avoid_: current build, latest build (the newest build in R2 need not be live)
 
 **Backfill-pending table**:
