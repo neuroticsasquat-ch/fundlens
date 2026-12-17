@@ -98,7 +98,7 @@ A committee's gifts to one candidate that net below zero in a cycle: voids and r
 _Avoid_: negative contribution, refund received, clawback
 
 **Superseded filing**:
-A report a committee filed again as an amendment that changed its form, report type or coverage, so the regulator's bulk data keeps both. Its gifts are counted from the amendment alone, never from it, even where the regulator's own itemized figure adds the two. Told by the amendment repeating at least half of its gifts. Repeats within one filing are separate gifts, and count, unless they are a repeated row.
+A report a committee filed again as an amendment that changed its form, report type or coverage, so the regulator's bulk data keeps both. Its gifts are counted from the amendment alone, never from it, even where the regulator's own itemized figure adds the two. Told, in the bulk data, by the amendment repeating at least half of its gifts; where raw filings are read, by its amendment chain (ADR-0018). Repeats within one filing are separate gifts, and count, unless they are a repeated row.
 _Avoid_: duplicate filing, stale report
 
 **Repeated row**:
@@ -130,7 +130,7 @@ A donor's net gifts to one candidate's committees in a cycle, the amount that pl
 _Avoid_: contribution size, donation size, small-dollar donor
 
 **Bundled contributions**:
-Contributions that registered lobbyists, registrants or their PACs collected from others and passed to a committee, or were credited by it with raising, as the committee reports them to the regulator in total. Each gift is already counted as its giver's contribution: a bundled total is context, never added to a receipt total, and it names no bundler and no donor.
+Contributions that registered lobbyists, registrants or their PACs collected from others and passed to a committee, or were credited by it with raising, as the committee reports them to the regulator in total. Each gift is already counted as its giver's contribution: a bundled total is context, never added to a receipt total, and it names no donor. The regulator's bulk file names no bundler either; a raw filing of the report does (Bundler).
 _Avoid_: lobbyist contributions (a lobbyist's own gift is an ordinary contribution), bundled receipts, bundle
 
 **Bundling report**:
@@ -175,7 +175,7 @@ _Avoid_: owner, leader (most sponsors hold no leadership post); never an electio
 
 **Lobbyist/registrant PAC**:
 A committee set up or run by a registered lobbyist, or by a firm or organization registered to lobby, as it declares itself to the regulator. A fact about who runs the committee: it says nothing of what was lobbied for, for whom or at what cost.
-_Avoid_: lobbying PAC, K Street PAC, lobbyist bundler (that is whoever a bundling report credits, and the report names none)
+_Avoid_: lobbying PAC, K Street PAC, lobbyist bundler (that is a bundler)
 
 **Candidate**:
 A person seeking an office in a cycle, identified by their regulator ID.
@@ -315,11 +315,27 @@ The regulator's file of 24- and 48-hour reports of independent expenditures: wha
 _Avoid_: the independent expenditure file (the table of that name holds more than this file gives it), 24-hour file, Schedule E file
 
 **Raw filing**:
-One report as its committee or spender filed it, electronically or on paper, before the regulator turns it into rows of its bulk files. It holds what those files drop: the filed line, cents, a memo line's parent, and whole schedules such as loans and debts. An amendment is a raw filing of its own, beside the one it amends.
+One document as its committee or spender filed it, electronically or on paper, a report, notice or registration, before the regulator turns it into rows of its bulk files. It holds what those files drop: the filed line, cents, a memo line's parent, and whole schedules such as loans and debts. An amendment is a raw filing of its own, beside the one it amends. One raw filing per amendment chain counts, the latest (ADR-0018).
 _Avoid_: `.fec` file, e-filing (paper reports are raw filings too), report (a filing can hold a notice or a registration), source filing
 
+**Amendment chain**:
+A raw filing and every amendment that names it, followed through each amendment's reference to the filing it amends. Its latest filing is the one counted, and no earlier one ever is, whether or not it is a superseded filing.
+_Avoid_: filing family, report chain, version history
+
+**Loan**:
+Money a committee borrowed, from a bank, its candidate or anyone else, as its raw filings list it: lender, terms and the balance still owed on the latest counted report. Listed again on every report until repaid, so counted once, never summed across reports. Its receipt is already in the committee's reported totals.
+_Avoid_: candidate loan (a loan's lender may be anyone), loan receipt (the bulk row of its arrival)
+
+**Debt**:
+What a committee owes and has not paid, as its raw filings list it: creditor, purpose and the balance on the latest counted report. Counted once, like a loan; never in any total fundlens computes.
+_Avoid_: obligation, outstanding bill, debts owed (the summary files' one figure)
+
+**Bundler**:
+A lobbyist or registrant whom a committee names on Form 3L as having bundled contributions to it, with the amount. Context, like the bundled total: the gifts are already counted as the individuals'.
+_Avoid_: bundling lobbyist, fundraiser
+
 **Bronze**:
-Raw regulator bulk files exactly as downloaded.
+Raw regulator files exactly as downloaded: the bulk files and, from M5, the daily raw-filing archive (ADR-0018).
 
 **Silver**:
 Normalized canonical tables in Parquet, partitioned by cycle.

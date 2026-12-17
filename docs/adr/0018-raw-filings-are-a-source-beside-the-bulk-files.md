@@ -1,0 +1,53 @@
+---
+status: accepted
+---
+
+# Raw filings are a source beside the bulk files, read by our own reader, one filing per amendment chain
+
+**Not yet built:** M5's tickets (NEU-3152 to NEU-3158, NEU-2206, NEU-2404, NEU-2275) build it; until then fundlens reads the bulk files alone.
+
+fundlens read only FEC's bulk files. They drop what committees filed:
+- whole Schedule A rows, and whole reports;
+- cents;
+- the line a row was filed on, and a memo line's parent;
+- loans and debts in detail, and Form 3L's bundlers by name.
+
+FEC publishes every electronic filing as filed, in a daily archive. NEU-2181 measured it for 2024 (`docs/spikes/raw-electronic-filings.md`, 2026-12-17). Conduits apart, the bulk files lack 2,584,765 itemized-line rows ($293.1M) from reports they hold, and 394 reports ($125.9M) whole. With these recovered, 13,385 of 13,671 committees fall within 1% of FEC's itemized figure, against 11,571 on bulk rows alone.
+
+## Decision
+
+1. **Raw filings are a source beside the bulk files.**
+   - Extract keeps FEC's daily electronic-filing zips in bronze as downloaded (ADR-0002). It lists FEC's bucket and downloads a day again when its size or `Last-Modified` changes, because FEC adds filings to past days.
+   - Paper filings since 2019 that the bulk files name are fetched by file number from docquery.
+   - FEC's paper archive is not read.
+2. **Where both hold a row, the bulk row stays and the raw filing corrects it.** A row joins its raw record by (`FILE_NUM`, `TRAN_ID`).
+   - The raw record gives the filed amount with cents, the filed line and the memo parent.
+   - A counted filing's Schedule A row that no bulk row has is added, marked as from a raw filing.
+   - Where no raw filing is read (paper before 2019, cycles not yet backfilled), the bulk rules stand: `fec_line`, the orphaned-attribution rule, whole dollars.
+3. **The parser is our own.** DuckDB reads each file's records. FEC's column list for the file's format version names each record's columns; the lists are vendored. Dollar fields are found by name. A line that is not UTF-8 is read again as Latin-1. No dependency is added.
+4. **One filing counts per amendment chain: the latest.** A chain is a filing and every amendment that names it, through the header's `FEC-<number>`. A paper filing joins a chain by committee and coverage end. No earlier filing of a chain counts, even where FEC's own figure adds it (a superseded filing, `CONTEXT.md`). Where two chains of one committee end on the same coverage end, only the later chain counts: a committee sometimes files a report again as a new filing that names nothing (Q6h).
+5. **What is read:** Schedule A, Schedules C and D (each loan and debt once, at its latest balance), and Form 3L's bundlers. Form 5's and Form 9's contributors are not read.
+
+## Considered options
+
+- **The bulk files alone**, with heuristics for what they drop. This was the state before: `fec_line` infers the line, and the orphaned-attribution rule infers the parent. The raw filings show the heuristics wrong on 17,753 rows ($242.2M) for the line, and the rule double-counting 40 lines it should not count.
+- **The raw filings in place of the bulk files.** Declined: the bulk files carry FEC's keying of paper reports, which no raw filing replaces before 2019, and every rule fundlens has is written against them.
+- **`fastfec` or `fecfile` as the parser.** `fastfec` gave the same rows and dollars on every record type, but it is a dependency, 8× slower in the spike, and a new FEC format waits on its maintainers. `fecfile` is in early testing, and double-counted one filing.
+- **Other which-filing rules**, each scored over 13,673 committees (Q6):
+
+  | Rule | Within 1% | Why declined |
+  | --- | --- | --- |
+  | The latest electronic filing of each chain, paper left out | 13,391 | Counts the electronic original that a paper amendment replaced |
+  | Latest per coverage end | 13,400 | Closer in dollars only because it counts superseded filings, as FEC does (FEC flags 51 of its 54 extra filings most recent, Q6h) |
+  | Latest with itemized rows | 13,376 | |
+  | The filings the bulk files name | 13,282 | Misses the reports the bulk files lack, the DSCC's June 2024 among them |
+
+- **FEC's API** for loans, debts and missing rows. It is limited to 60 calls an hour, and its Schedule C endpoint ignores the cycle.
+- **FEC's paper archive.** Over 99% of its Schedule A money is 2006–2018's, 64% of it Senate campaigns'. FEC keys paper receipts into the bulk files, as Q1g finds for 2024's; that was not measured for 2006–2018. What it alone would add is old Senate loans and debts. Since 2019 it holds almost none of the paper filings FEC lists.
+
+## Consequences
+
+- **Bronze grows** by 39 GB for the 2023-on window, and by about 57 GB more if 2008–2022 is backfilled, which needs `docs/capacity.md`'s check first.
+- **A weekly run re-reads the days FEC changed**, mostly the last few days, plus FEC's occasional bursts of old days.
+- **FEC's format 8.5 has no published column lists** in its archive. The reader reads it with 8.4's until FEC's lists are vendored, and a test guards that their field counts match.
+- **A row's amount, line and parent can differ by cycle in kind:** filed values where a raw filing is read, bulk values and inferences where none is.

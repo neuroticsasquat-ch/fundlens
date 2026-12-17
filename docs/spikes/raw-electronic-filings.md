@@ -22,15 +22,15 @@ read. The work directory, its downloads and the API key were deleted at the end 
 | `independent_expenditure_2024.csv`, `CommunicationCosts_2024.csv`, `ElectioneeringComm_2024.csv` | `Thu, 17 Dec 2026 10:14:12`, `10:12:48`, `10:12:56 GMT`; 19,534,174, 237,322 and 18,370 bytes |
 | `lobbyist_bundle.csv` | `…/data.fec.gov/lobbyist_bundle.csv`, `Thu, 17 Dec 2026 10:11:47 GMT`, 350,601 bytes |
 | Parsers | fundlens's own reader (below), `fastfec` 0.4.1 (MIT, 2025-09-15), `fecfile` 0.9.1 (Apache-2.0, 2025-05-03), both in a throwaway venv, never in `pyproject.toml` |
-| FEC's API | `api.open.fec.gov/v1`, an api.data.gov key at 60 calls an hour, sent as `X-Api-Key` from the shell; 41 calls in all |
+| FEC's API | `api.open.fec.gov/v1`, an api.data.gov key at 60 calls an hour, sent as `X-Api-Key` from the shell; 42 calls in all |
 
 ## Headline
 
 - **Raw filings are worth reading, electronic first.** They recover what the bulk files drop, for
   every committee: 2,584,765 itemized-line rows ($293.1M) the bulk files leave out of reports they
   hold, and 394 whole reports ($125.9M) they leave out altogether, conduits and two impossible
-  reports apart (Q7). With them, 13,365 of 13,671 committees land within 1% of FEC's itemized
-  figure, against 11,534 on the bulk rows alone.
+  reports apart (Q7). With them, 13,385 of 13,671 committees land within 1% of FEC's itemized
+  figure, against 11,571 on the bulk rows alone.
 - **The adopted parser is fundlens's own reader**, DuckDB over the records split by type with FEC's
   column lists: it equals `fastfec` on every record type's rows and dollars over the race week's
   7,328 filings, at 4.27 GB peak on the box (Q2, Q11). `fecfile` double-counts one filing. No
@@ -39,19 +39,21 @@ read. The work directory, its downloads and the API key were deleted at the end 
   header's `FEC-<number>`, paper included (R1). It puts 13,432 of 13,673 committees within 1% of
   `INDV_ITEM_CONTB`. Of the 241 it misses, 144 hold a paper filing neither archive has, 21 are FEC
   adding a superseded report, and 7 are FEC lacking a report the filings hold, the NRCC's
-  September among them (Q6).
+  September among them (Q6). FEC's own most-recent flag agrees with R1 on the 54 superseded filings
+  only a coverage-end rule would count, and disagrees on 6 filings a later filing replaced without
+  naming them; the reader needs a tie-break for two chains of one committee and coverage end (Q6h).
 - **Schedules worth reading: loans (C), debts (D) and Form 3L's bundlers.** 10,313 loans
   ($1.07B original, $719M still owed), 9,384 of them a candidate's; 16,153 debts at their latest
   balance; 502 bundled gifts ($53.2M) by name at 67 committees. The raw rows overstate loans
   5.6 times and debts 5.4 times, because each report restates them (Q5). Form 5's donors are 98.5%
   in `indiv` already, and 2024 has 13 Form 9 donor rows.
 - **The filed line and the memo parent replace two inferences.** `fec_line` disagrees with the
-  filed line about 11(a)(i) on 17,715 non-memo rows ($242.0M) (Q8). The orphan rule's 1,041
+  filed line about 11(a)(i) on 17,753 non-memo rows ($242.2M) (Q8). The orphan rule's 1,041
   lines split by their raw parent: 831 ($77.3M) have a non-memo parent the bulk files omit, so the
   rule is right; 40 have their parent in bulk, so it double-counts $56,498.
 - **Paper: not the archive.** The paper archive is a Senate archive: 2006–2018 hold over 99% of its
-  Schedule A money, and after 2019 it holds almost nothing. It lacks most paper filings since: every one of
-  the 20 2024 bulk filings found in neither archive is a paper filing that docquery serves under
+  Schedule A money, and after 2019 it holds almost nothing. It lacks most paper filings since: all 20 sampled of
+  the 502 2024 bulk filings found in neither archive are paper filings that docquery serves under
   `/paper/posted/` (Q1, Q9).
 - **FEC moved to format 8.5 on 2025-09-02 and published no column lists for it** in the archive.
   Its money records have 8.4's widths, and the 8.4 lists read them with no dollar field failing
@@ -1065,7 +1067,8 @@ unzipped, all format 8.4. Each parser ran alone in the same container.
 | Parser | Wall | CPU | Peak memory | Failures | Notes |
 | --- | --- | --- | --- | --- | --- |
 | Own reader, `MEM=8GB` | ~89 s (unzip ~19 s, parse ~70 s) | | 8.22 GB | 0 | 7 lines Latin-1, in filings 1805132 and 1805244, rewritten and read |
-| Own reader, `MEM=4GB` | | | 4.30 GB | 0 | |
+| Own reader, `MEM=4GB` | not recorded | not recorded | 4.30 GB | 0 | |
+| Own reader on the box (Q11), `MEM=4GB`, 6 threads | 185 s (unzip 30 s, parse 155 s) | 371 s | 4.27 GB | 0 | 450 MB of Parquet for the week |
 | Own reader, `MEM=2GB` | | | 2.32 GB | 0 | the largest day parses in 38 s |
 | `fastfec` 0.4.1, Python binding, one process | 742.3 s | 738.6 s | 0.03 GB | 0 | CSV per filing and form type, 8.6 GB of output |
 | `fecfile` 0.9.1, one process | 759 s (89.3 s on 07-15, 670.0 s on the rest) | | 0.03 GB | 0 | Python objects only |
@@ -1629,7 +1632,7 @@ and 40,482 (registrations, letters) by archive day. Every record maps to a colum
 75,267 rows with none are letters' text lines. No dollar field failed to cast. Q3c's 21.4% for
 line 11(a)(i) is the conduits: their 166M itemized-line rows reach `indiv` as 6.9M earmark
 rows (`24T`), and are counted at the recipient. Lines 15 (3.3% in bulk), 14 (1.0%) and 20A (0.1%)
-are other receipts and offsets that the bulk files hardly hold. Schedule B's line 17 and 21B
+are other receipts that the bulk files hardly hold. Schedule B's line 17 and 21B
 reach `oppexp` almost whole; line 23, contributions to other committees, reaches `oth`/`pas2`
 rather than `oppexp`.
 
@@ -1642,7 +1645,7 @@ type (SA 45–46, SB 44–45, H4 33–34, F3X 123–124); F99 (15 against 17–1
 **In no file fundlens reads,** one line each:
 - **SC, SC1, SC2** — loans, their lenders, terms, guarantors and balances; the bulk files hold only
   the receipt of the loan (`16C`–`16R`).
-- **SD** — debts and obligations, with creditor, purpose and balance.
+- **SD** — debts, with creditor, purpose and balance.
 - **SH1–SH6** — how a party or PAC split costs between federal and non-federal money.
 - **SL** — the Levin fund summary; its receipts are Schedule A lines.
 - **F65** — 48-hour notices of large late gifts to a candidate, reported again on the next
@@ -1756,15 +1759,15 @@ Output, run 2026-12-17T15:18:44Z:
 - **(`FILE_NUM`, `TRAN_ID`) is unique among a filing's Schedule A rows**: no repeat in 321.8M
   raw rows. The bulk files repeat 18,554 keys (37,394 rows).
 - **The raw filing's number is the bulk row's `FILE_NUM`** for 75,986 filings (Q1g).
-- Q4b's 246M raw-only rows are mostly superseded reports (amendments restate a whole report, and
+- Q4b's 247.5M raw-only rows are mostly superseded reports (amendments restate a whole report, and
   the bulk files keep the last), and the conduits' itemized-line rows. Q4d's bulk-only rows on
   electronic filings in the cycle are mostly not Schedule A at all: refunds (`22Y`), contributions
   made (`24K`), independent expenditures (`24A`, `24E`).
 - **Cents.** 23.5M matched rows differ from their filed amount, 22.8M of them by under a dollar:
-  the bulk files round to whole dollars. 415,740 have their sign flipped.
-- **Q9's six parties, reproduced** (Q4f) to the row for the DNC, DSCC, NRSC and RNC. The NRCC is
-  one row ($75) under Q9f. The DCCC is 1,935 rows ($52,195) under. `indiv24.zip` was rewritten
-  on 2026-12-13, after Q9's copy of 2026-11-01, and the likely reason is that it now holds those rows; not checked row by row.
+  the bulk files round to whole dollars. 415,742 have their sign flipped.
+- **Q9's six parties, reproduced** (Q4f) to the row and the dollar for the DCCC, DNC, DSCC, NRSC and RNC. The
+  NRCC is one row ($75) under Q9f: `indiv24.zip` was rewritten on 2026-12-13, after Q9's copy,
+  and the likely reason is that it now holds that row; not checked.
 
 ## Q5. The named schedules
 
@@ -2087,7 +2090,7 @@ show("Q5l. FEC's API against the raw filings, five filers per schedule (2024)", 
 
 </details>
 
-Output, run :
+Output, run 2026-12-17:
 calls 13
 
 **Q5l. FEC's API against the raw filings, five filers per schedule (2024)  (0 s)**
@@ -2114,7 +2117,8 @@ calls 13
   `oth`), with no lender's terms or balance. **API:** `schedule_c` filters neither by `cycle` nor
   `report_year` (both return the committee's every cycle: 2,937 rows for C00581926, against our
   974 for 2024), so a full pull is the whole table, 7,681 calls; every API row read that sits on
-  a 2024 filing is in the raw filings. **Page question:** *who lent this campaign its money, on
+  a 2024 filing is in the raw filings. Q5b counts a loan once per (committee, lender, date incurred, original amount), and Q5e a
+  debt once per (committee, creditor, purpose). **Page question:** *who lent this campaign its money, on
   what terms, and how much is still owed?* — David Trone's $9.95M still owed to himself on his last
   report of the cycle.
 - **Debts (Schedule D).** 110,701 rows are 16,153 debts: $1.07B as rows, $199M at their latest
@@ -2137,6 +2141,34 @@ calls 13
   `lobbyist_bundle` holds only each report's two totals. No API endpoint. **Page question:**
   *which lobbyists bundled money for this candidate, and how much?* — Bob Casey's 14 bundled rows,
   $912,876.
+
+Loans and debts carry their names and amounts on nearly every row:
+
+<details><summary><code>q5m.py</code></summary>
+
+```python
+show("Q5m. Loans and debts on counted filings: fill rates", """
+SELECT 'SC loans' AS sheet, count(*) AS rows, round(100.0 * count(*) FILTER (WHERE nullif(trim(lender), ',') IS NOT NULL) / count(*), 1) AS pct_name,
+    round(100.0 * count(*) FILTER (WHERE entity IS NOT NULL AND entity <> '') / count(*), 1) AS pct_entity,
+    round(100.0 * count(*) FILTER (WHERE incurred IS NOT NULL AND incurred <> '') / count(*), 1) AS pct_date,
+    round(100.0 * count(*) FILTER (WHERE original IS NOT NULL) / count(*), 1) AS pct_amount,
+    round(100.0 * count(*) FILTER (WHERE balance IS NOT NULL) / count(*), 1) AS pct_balance, NULL AS pct_purpose FROM loan
+UNION ALL
+SELECT 'SD debts', count(*), round(100.0 * count(*) FILTER (WHERE nullif(trim(creditor), ',') IS NOT NULL) / count(*), 1),
+    round(100.0 * count(*) FILTER (WHERE entity IS NOT NULL AND entity <> '') / count(*), 1), NULL, NULL,
+    round(100.0 * count(*) FILTER (WHERE balance IS NOT NULL) / count(*), 1),
+    round(100.0 * count(*) FILTER (WHERE purpose IS NOT NULL AND purpose <> '') / count(*), 1) FROM debt""")
+```
+
+</details>
+
+Output, run 2026-12-17T15:49:36Z:
+**Q5m. Loans and debts on counted filings: fill rates  (0 s)**
+
+| sheet | rows | pct_name | pct_entity | pct_date | pct_amount | pct_balance | pct_purpose |
+|---|---|---|---|---|---|---|---|
+| SC loans | 59,829 | 100.00 | 99.90 | 100.00 | 100.00 | 100.00 |  |
+| SD debts | 110,701 | 100.00 | 100.00 |  |  | 100.00 | 99.70 |
 
 ## Q6. Which filing counts
 
@@ -2335,34 +2367,11 @@ Output, run 2026-12-17T15:22:20Z:
 | R2b only | 54 | 3,814,687.23 |
 
 FEC's most-recent flag (`/v1/filings/`, 100 file numbers a call), on 200 filings the rules R1–R3
-disagree on:
+disagree on (its first lines are Q9's paper count):
 
-Output, run :
+Output, run 2026-12-17:
 paper 2024 filings (API): 33547 None | of them F3X: 2968
 calls 22 | rule-disagreement filings sent 200 returned 200
-
-**Q5l. FEC's API against the raw filings, five filers per schedule (2024)  (0 s)**
-
-| sheet | filer | api_rows | calls_full_pull | our_counted_rows | api_rows_read | found_in_raw | on_counted_filings |
-|---|---|---|---|---|---|---|---|
-| SC | (all filers) | 768,080 | 7,681 |  |  |  |  |
-| SC | C00581926 | 2,937 |  | 974 | 100 | 23 | 23 |
-| SC | C00447474 | 2,203 |  | 814 | 100 | 72 | 72 |
-| SC | C00495507 | 2,928 |  | 740 | 100 | 39 | 39 |
-| SC | C00721548 | 1,297 |  | 561 | 100 | 21 | 21 |
-| SC | C00565366 | 2,272 |  | 536 | 100 | 3 | 3 |
-| SD | (all filers) | 1,161,591 | 11,616 |  |  |  |  |
-| SD | C00700187 | 4,027 |  | 1,736 | 100 | 0 | 0 |
-| SD | C00691931 | 4,245 |  | 1,684 | 100 | 0 | 0 |
-| SD | C00606962 | 4,562 |  | 1,510 | 100 | 0 | 0 |
-| SD | C00495010 | 6,758 |  | 1,396 | 100 | 0 | 0 |
-| SD | C00869073 | 1,709 |  | 1,285 | 100 | 0 | 0 |
-| F56 | (all filers) | 10,856 | 109 |  |  |  |  |
-| F56 | C90022229 | 10,856 |  | 32 | 100 | 0 | 0 |
-| F56 | C90017898 | 10,856 |  | 21 | 100 | 0 | 0 |
-| F56 | C90019472 | 10,856 |  | 20 | 100 | 0 | 0 |
-| F56 | C90022666 | 10,856 |  | 20 | 100 | 0 | 0 |
-| F56 | C90018300 | 10,856 |  | 20 | 100 | 0 | 0 |
 
 **Q6g. FEC's most-recent flag on the filings the rules disagree on, by which rules pick each  (0 s)**
 
@@ -2377,6 +2386,59 @@ calls 22 | rule-disagreement filings sent 200 returned 200
   glossary's rule is to count the amendment alone. R3 is over at 73 committees, where passing over
   an amendment with an empty itemized line counts an earlier version of the same report. R4 loses the reports the bulk files lack: the
   DSCC's June 2024.
+Then every electronic filing R1 and R2b disagree on, in one call:
+
+<details><summary><code>api3.py</code></summary>
+
+```python
+import json, os, urllib.request, urllib.error
+K = os.environ["FEC_API_KEY"]
+calls = 0
+def get(path):
+    global calls
+    calls += 1
+    req = urllib.request.Request("https://api.open.fec.gov/v1" + path, headers={"X-Api-Key": K})
+    try:
+        with urllib.request.urlopen(req, timeout=120) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        return {"error": e.code}
+# Every electronic filing exactly one of R1 and R2b picks (Q6f's difference), at most 19 calls.
+con.execute("""CREATE OR REPLACE TABLE r1r2b AS
+    WITH a AS (SELECT DISTINCT filing FROM picks WHERE rule LIKE 'R1%'), b AS (SELECT DISTINCT filing FROM picks WHERE rule LIKE 'R2b%')
+    SELECT filing, 'R1 only' AS picked_by FROM a WHERE filing NOT IN (SELECT filing FROM b)
+    UNION ALL SELECT filing, 'R2b only' FROM b WHERE filing NOT IN (SELECT filing FROM a)""")
+diff = [r[0] for r in con.execute("SELECT filing FROM r1r2b JOIN cov USING (filing) WHERE cov.medium = 'electronic' ORDER BY filing").fetchall()]
+print("electronic filings R1 and R2b disagree on:", len(diff))
+diff = diff[:1900]
+flags = []
+for i in range(0, len(diff), 100):
+    q = "&".join(f"file_number={n}" for n in diff[i:i + 100])
+    d = get(f"/filings/?per_page=100&{q}")
+    flags += [(x["file_number"], x.get("most_recent")) for x in d.get("results", [])]
+con.execute("CREATE OR REPLACE TABLE api_q6h (filing BIGINT, most_recent BOOLEAN)")
+if flags:
+    con.executemany("INSERT INTO api_q6h VALUES (?, ?)", flags)
+print("calls", calls, "| sent", len(diff), "| returned", len(flags))
+show("Q6h. FEC's most-recent flag on every electronic filing R1 and R2b disagree on", """
+SELECT r.picked_by, count(*) AS filings, count(a.filing) AS api_returned,
+    count(*) FILTER (WHERE a.most_recent) AS most_recent_true, count(*) FILTER (WHERE NOT a.most_recent) AS most_recent_false
+FROM r1r2b r JOIN cov USING (filing) LEFT JOIN api_q6h a USING (filing) WHERE cov.medium = 'electronic' GROUP BY 1 ORDER BY 1""")
+```
+
+</details>
+
+Output, run 2026-12-17T15:48:13Z:
+electronic filings R1 and R2b disagree on: 60
+calls 1 | sent 60 | returned 59
+
+**Q6h. FEC's most-recent flag on every electronic filing R1 and R2b disagree on  (0 s)**
+
+| picked_by | filings | api_returned | most_recent_true | most_recent_false |
+|---|---|---|---|---|
+| R1 only | 6 | 5 | 0 | 5 |
+| R2b only | 54 | 54 | 51 | 3 |
+
 - **The DSCC's June 2024** (1804570) is in FEC's figure and the archive, and missing from the bulk
   files: every rule but R4 finds it. **The NRCC's September 2024** (1833804) is in the archive and
   the bulk files lack it, as FEC's figure does: every rule but R4 puts the NRCC $4,778,633 over
@@ -2384,8 +2446,15 @@ calls 22 | rule-disagreement filings sent 200 returned 200
 - **Where R1 still loses:** 144 committees ($4.0M) hold a paper filing neither archive has,
   readable at docquery's `/paper/posted/`; 38 ($0.2M) have no cover of the cycle in the window; 21
   ($4.4M) are FEC adding a filing R1 passes over; 7 ($5.0M) are FEC lacking a report; 31 ($0.2M)
-  are other, Steve Garvey's Senate campaign the largest. FEC's API marks all 198 filings R1, R2 and
-  R2b agree on `most_recent`, and neither filing only R3 picks.
+  are other, the Republican Party of Minnesota ($83,850 over) the largest. FEC's API marks all 198
+  filings R1, R2 and R2b agree on `most_recent`, and neither filing only R3 picks (Q6g).
+- **R1 against R2b, filing by filing (Q6h).** FEC marks 51 of the 54 filings only R2b picks as most
+  recent: they are superseded filings, an original whose amendment changed its coverage, which
+  FEC counts beside the amendment and the glossary does not. It marks none of the 5 it returned of
+  the 6 only R1 picks: each is a chain of one, a report that the committee later filed again as
+  a new filing (an N or T form) for the same coverage end, without naming it, so R1 counts both. That is a gap in R1 as measured
+  ($233,487 on the six). The rule NEU-3153 builds takes R1, then, where two chains of one committee
+  share a coverage end, the later chain alone.
 
 **Decision line: R1, the latest filing of each amendment chain, paper included.**
 
@@ -2488,11 +2557,12 @@ Output, run 2026-12-17T15:19:14Z:
 Over R1's counted covers, the itemized line's rows the bulk files lack, conduits apart: **2,584,765
 rows ($293.1M) in reports the bulk files hold, and 394 reports ($125.9M) they lack whole.** Two
 more "reports", $384M at C00796938 with no committee summary, are impossible and left out. The
-largest gaps are partnership gifts (Fairshake's $68.4M, America PAC's $52.6M), joint fundraising
-committees (Jeffries Victory Fund, Harris Victory Fund) and the parties (DCCC
-$10.2M, DSCC $7.6M, NRCC $6.7M). **Cents:** $4.63M net, $4.71M gross, sign errors apart (36 rows,
-$266,470). **Recovered,** 13,365 committees fall within 1% of FEC's itemized figure, against
-11,534 on the bulk rows alone.
+largest gaps are partnership gifts (Fairshake's $68.4M, America PAC's $52.6M), the DCCC ($80.3M in
+650,250 rows and 16 reports), campaigns and their joint fundraising committees (Harris Victory Fund
+$24.3M, Bob Casey's Senate campaign $19.1M, Harris for President $11.4M), and the DSCC ($7.6M)
+and NRCC ($6.7M). **Cents:** $4.63M net, $4.71M gross, sign errors apart (35 rows, $166,470).
+**Recovered,** 13,385 committees fall within 1% of FEC's itemized figure, against 11,571 on the
+bulk rows alone (Q7d).
 
 ## Q8. The filed line and the memo parent (2024)
 
@@ -2666,20 +2736,20 @@ Output, run 2026-12-17T15:20:46Z:
 | SA15 | False | 1,291 | 6 | 136,692.00 |
 | SA17A | False | 36 | 9 | 46,561.00 |
 
-- **Filed line against `fec_line`,** on `indiv`'s non-memo rows of counted filings: 12,750 rows
-  ($223.2M) at 303 committees that `fec_line` puts on 11(a)(i) were filed elsewhere, mostly line
-  11(c) (other committees, $166.0M) and 17 ($48.0M); 4,965 rows ($18.8M) at 200 committees went the
-  other way. A conduit's `24T` is placed nowhere by design and sits apart.
+- **Filed line against `fec_line`,** on `indiv`'s non-memo rows of counted filings: 12,767 rows
+  ($223.3M) at 305 committees that `fec_line` puts on 11(a)(i) were filed elsewhere, mostly line
+  11(c) (other committees, $166.1M) and 17 ($48.1M); 4,986 rows ($18.9M) at 204 committees went the
+  other way: 17,753 rows, $242.2M. A conduit's `24T` is placed nowhere by design and sits apart.
 - **DemocracyFirst PAC's filing 1748864:** its two rows ($50,000 and $7,496.89), memo `REFUNDED
   EXPENSE`, were filed on line 17; `fec_line` puts them on 15 (`returned_cost`). Neither line is
   counted, so the itemized total does not move.
 - **The orphan rule's 1,041 memo lines, by their raw parent:** 831 ($77.3M) have a non-memo parent
-  the bulk files omit, so counting them is right in sum but credits the members, not the firm; 109
-  ($0.75M) have a parent that is itself a memo line the bulk files omit; 57 ($49.6M) name no
+  the bulk files omit, so counting them is right in sum but credits the members, not the firm; 113
+  ($761,141) have a parent that is itself a memo line the bulk files omit; 57 ($49.6M) name no
   parent; 40 ($56,498) have their parent in the bulk files, where the rule double-counts. The
   Republican Leadership Fund's $50,000 and John Huffman's two lines ($3,200) are attributions of a
   memo line the bulk files omit.
-- **Beyond the rule:** 8,814 memo lines ($28.4M) at 766 committees have a non-memo 11(a)(i)
+- **Beyond the rule:** 8,815 memo lines ($28.8M) at 768 committees have a non-memo 11(a)(i)
   parent the bulk files omit and the rule does not count (Q8g).
 
 ## Q9. Paper
@@ -2949,8 +3019,8 @@ commas). 2002's day is 3.00 and 2.02: 6 of its 901 filings are format 2.02, whos
 `/* Header` block the reader does not read (1,027 records, 0.3%). Coverage dates before 6.x are
 named `(Coverage From)` and `(Coverage To)`: Q10's days were read before the reader below learned
 `(Coverage To)`, so Q10d shows none.
-**The first cycle the reader reads at 99% of filings or better is 2002** (895 of 901); unchanged,
-from 2008.
+**The first cycle the reader reads at 99% of filings or better is 2002** (895 of 901), with the
+comma reading this spike added to it; without it, 2008. NEU-3153's reader starts at 2008 (§ Q12).
 
 ## Q11. The box
 
@@ -3050,8 +3120,8 @@ Parquet is about a third of the zipped size (12 GB for the window), in scratch.
   - filed line: the raw row's line replaces `fec_line` where a raw row exists;
   - memo parent: `BACK_REF_TRAN_ID` replaces the orphan rule's shape test;
   - loans, debts and bundlers: a silver table each, at their latest balance for C and D.
-- **Cycles:** 2024 and 2026 first (the window); 2008 on unchanged; 2002–2006 after the reader
-  learns the comma format and the old cover names.
+- **Cycles:** the 2023-on window first (2024 and 2026); 2008–2022 next, which the reader reads
+  unchanged; 2002–2006 only if wanted, since they need the comma format and the old cover names.
 - **Estimate per ticket, in files touched:** the catalogue and extract, about 4 (catalogue,
   extract, settings, tests); the reader and `raw_filing`, about 6 (a module, vendored lists,
   transform step, two SQL files, tests); each silver use, 2–4 (its SQL, a check, tests); each
@@ -3062,8 +3132,8 @@ Parquet is about a third of the zipped size (12 GB for the window), in scratch.
 | Schedule or use | Read? | Page question | 2024 dollars | Order |
 | --- | --- | --- | --- | --- |
 | Missing rows and reports (NEU-2206) | **Yes** | How much did this committee really raise from individuals? | $293.1M in 2,584,765 rows, $125.9M in 394 reports | 1 |
-| Filed line (NEU-2404) | **Yes** | Which line did the committee itself put this gift on? | $242.0M on 17,715 rows | 2 |
-| Memo parent (NEU-2275) | **Yes** | Who gave: the firm or its partners? | $77.3M of the rule's $127.7M, plus $28.4M it misses | 3 |
+| Filed line (NEU-2404) | **Yes** | Which line did the committee itself put this gift on? | $242.2M on 17,753 rows | 2 |
+| Memo parent (NEU-2275) | **Yes** | Who gave: the firm or its partners? | $77.3M of the rule's $127.7M, plus $28.8M it misses | 3 |
 | Cents | **Yes, with the rows** | (no page of its own) | $4.6M net | with 1 |
 | Loans (Schedule C) | **Yes** | Who lent this campaign money, on what terms, and what is still owed? | $1.07B original, $719M owed, 10,313 loans | 4 |
 | Debts (Schedule D) | **Yes** | What does this committee owe, and to whom? | $199M at latest balance | 5 |
@@ -3075,16 +3145,53 @@ Parquet is about a third of the zipped size (12 GB for the window), in scratch.
 
 ## Proposed tickets
 
-1. **Catalogue and extract FEC's electronic archive.** Day zips into bronze by listing, change
-   by size and `Last-Modified`, the window first. Blocks every other.
-2. **Read raw filings in transform, and count one per chain.** The reader, FEC's 8.x lists
-   vendored (8.5's from FEC's site), per-day Parquet and `raw_filing` with R1's counted flag.
-   Blocked by 1.
-3. **Recover the bulk files' missing rows, reports and cents** (NEU-2206, reshaped). Blocked by 2.
-4. **The filed line replaces `fec_line` where a raw row exists** (NEU-2404, reshaped). Blocked
-   by 2.
-5. **The memo parent from `BACK_REF_TRAN_ID`** (NEU-2275, reshaped). Blocked by 2.
-6. **Loans: Schedule C at its latest balance, on the committee and candidate pages.** Blocked by 2.
-7. **Debts: Schedule D at its latest balance, on the committee page.** Blocked by 2.
-8. **Form 3L bundlers on the candidate page.** Blocked by 2.
-9. **Paper filings since 2019 from docquery, by file number.** Blocked by 2.
+Created in Linear after the checkpoint, in P-NEU-107's M5.
+
+1. **NEU-3152: Catalogue and extract FEC's electronic archive.** Day zips into bronze by listing, a day
+   re-fetched when its size or `Last-Modified` changes; the 2023-on window first. Blocked by
+   nothing.
+2. **NEU-3153: Read raw filings in transform, and count one per chain.** The reader, FEC's 8.x column lists
+   vendored (8.5's from FEC), per-day Parquet and a `raw_filing` table carrying R1's counted flag,
+   with Q6h's tie-break for two chains of one committee and coverage end. Blocked by 1.
+3. **Recover the bulk files' missing rows, reports and cents** (NEU-2206, reshaped). A counted
+   filing's Schedule A row that no bulk row has joins `contribution` or `organization_receipt`,
+   marked as from a raw filing, and the filed amount replaces the bulk one where both exist. Its
+   measurement steps are done here (Q6, Q7). Blocked by 2.
+4. **The filed line replaces `fec_line` where a raw row exists** (NEU-2404, reshaped). Silver
+   `contribution` and `organization_receipt` carry the line the filer used; `fec_line` stays where
+   no raw filing is read. Its measurement is Q8. Blocked by 2.
+5. **The memo parent from `BACK_REF_TRAN_ID`** (NEU-2275, reshaped). A memo line counts only
+   when its parent chain ends in a non-memo row the bulk files omit; the orphan rule stays where no
+   raw filing is read. Q8e and Q8g size it. Blocked by 2.
+6. **NEU-3154: Loans: Schedule C at its latest balance, on the committee and candidate pages.** Blocked by 2.
+7. **NEU-3155: Debts: Schedule D at its latest balance, on the committee page.** Blocked by 2.
+8. **NEU-3156: Form 3L's bundlers by name, on the candidate page.** Blocked by 2.
+9. **NEU-3157: Paper filings since 2019 from docquery, by the file numbers the bulk files name.** Blocked by 2.
+10. **NEU-3158: Backfill 2008–2022 from the archive,** once the capacity check clears about 57 GB more bronze.
+    Blocked by 2.
+
+## Planning's facts, checked
+
+The spike spec's §2 listed four facts as asserted, not measured, and one figure from the listing.
+
+| Asserted at planning | Finding |
+| --- | --- |
+| Record types `SC`, `SC1`, `SC2`, `SD`, `F56`, `F92`, `SA3L` | **Confirmed** (Q3, Q5). `SA3L` is a Schedule A line of Form 3L, read with Schedule A's columns |
+| A raw filing's number is the bulk row's `FILE_NUM`; (`FILE_NUM`, `TRAN_ID`) is unique among a filing's Schedule A rows | **Confirmed** (Q1g, Q4a): 75,986 filings joined by number; no key repeated in 321.8M raw rows |
+| The daily archive holds every electronic filing docquery serves, amendments included | **Confirmed for every filing the 2024 bulk files name** (Q1g, Q1i): all 20 sampled of the 502 found in neither archive are paper; 17,581 window filings are amendments (Q6c). **Corrected for paper:** the paper archive lacks most paper filings since 2019 |
+| Unzipped 2024 fits a day-at-a-time run on the Mac | **Confirmed** (Q2, Q11): the largest day, 2026-01-31 (18.35 GB unzipped), parsed in 397 s at 3.73 GB peak |
+| 508 zips since 2018 modified more than three days after their date | **Corrected:** 503 (Q1c), on the listing of 2026-12-17 11:20 UTC |
+
+## Checkpoint (2026-12-17)
+
+Held after this document was committed (`1129f7b`), one question at a time. The user's answers:
+
+1. **Source:** yes, raw electronic filings become a source beside the bulk files.
+2. **Parser:** fundlens's own reader, with FEC's column lists vendored; no dependency.
+3. **Which filing counts:** R1, the latest filing of each amendment chain, paper included.
+4. **Schedules and order:** missing rows, reports and cents; the filed line; the memo parent;
+   then loans, debts and Form 3L's bundlers. Not Form 5's or Form 9's contributors.
+5. **Paper:** not the archive. Paper filings since 2019 later, from docquery by file number.
+6. **Cycles and bronze:** bronze keeps the day zips as downloaded; the 2023-on window first,
+   2008–2022 after the capacity check.
+7. **Tickets:** as listed above.
