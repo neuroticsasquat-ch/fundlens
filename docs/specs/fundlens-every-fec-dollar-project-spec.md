@@ -17,7 +17,7 @@ v1 tracks itemized money *into* committees: individuals' contributions, committe
 - The Presidential map exports (`<yyyy>_overall_summary.csv`, `Contributions_by_Size.csv`, `Contributions_by_3Zip.csv`): FEC's own summaries of presidential candidates' reported figures and of their contributions by size and by place: aggregates of what the files fundlens reads already hold, in `contribution` and, from M1, the summary files. NEU-2141 may cite `Contributions_by_Size.csv` as a check on its gift-size buckets; it is never a source.
 - `webl` and `candidate_summary`: they repeat figures the files fundlens reads already hold (§3's not-read table).
 
-Paper-filed and electronically filed `.fec` reports are not a non-goal: §9.
+Raw filings, the `.fec` reports themselves, are a source from M5 (§9, ADR-0018): electronic filings from FEC's daily archive, and paper filings since 2019 by file number. FEC's paper archive is not read (§3.2).
 
 ## 2. Decisions
 
@@ -79,8 +79,8 @@ Bulk files are catalogued only in `fundlens.fec.files`: a file outside the file 
 | `FalseFictitiousFilings.csv` | False and fictitious filings | one file, labelled 2016–2026 | No money |
 | Postgres dump files | Postgres database dump files | one listing, "1975 to present" | Schedules A, B and E and committee history again: they duplicate the bulk files |
 | Senate filings at `docquery.fec.gov/senate/` | Senate unofficial electronic filings | 2008–2018 | Already in `indiv` |
-| Daily `.fec` archives under `electronic/` | Electronically filed reports (.fec) | by day | §9: NEU-2181 decides |
-| Daily `.fec` archives under `paper/` | Paper filed reports (.fec) | by day | §9: NEU-2181 decides |
+| Daily `.fec` archives under `electronic/` | Electronically filed reports (.fec) | by day | Read from M5: moves to §3.1 when NEU-3152 catalogues it (§9) |
+| Daily `.fec` archives under `paper/` | Paper filed reports (.fec) | by day | Over 99% of its Schedule A money is 2006–2018's, 64% of it Senate campaigns' receipts, which FEC keys into the bulk files; it holds almost nothing since 2019. The paper filings fundlens lacks are fetched by file number instead (NEU-3157; §9, ADR-0018) |
 
 The page has 26 download entries, each under its own label: v1's six, §3.1's ten and the ten rows above. A file FEC adds to the page later goes in one of the two tables, by the ticket that notices it.
 
@@ -389,7 +389,7 @@ On the measurement's figures, 2024 would list 63 committees over by $1.09M, and 
 | A person by `ENTITY_TP` | filled on 99.98% of dollars | blank on 9.6–29.5% of dollars: the payee name classifier decides (§5.4) | blank on 2.6% | — |
 | `reconciliation` measure | yes | from 2008 | no | — |
 
-Every cycle has the same three lines, the same parent and sub-item links (92–99% of rows with `BACK_REF_TRAN_ID` have their parent in the file) and no paper rows (Q2, Q4c). Memo dollars are 21.22% of 2004's file against 5–8% later; its parents are fully itemized for 79.71% of their dollars, so its memo rows mostly restate their parents (Q2b, Q2c). Senate campaigns filed on paper until 2018 and their operating expenditures are not in the file at all (Q4): a gap in FEC's bulk data, §9's to recover.
+Every cycle has the same three lines, the same parent and sub-item links (92–99% of rows with `BACK_REF_TRAN_ID` have their parent in the file) and no paper rows (Q2, Q4c). Memo dollars are 21.22% of 2004's file against 5–8% later; its parents are fully itemized for 79.71% of their dollars, so its memo rows mostly restate their parents (Q2b, Q2c). Senate campaigns filed on paper until 2018 and their operating expenditures are not in the file at all (Q4): a gap in FEC's bulk data that M5 leaves, since it does not read FEC's paper archive (§9).
 
 ### 5.8 Dataset and older builds
 
@@ -752,9 +752,27 @@ Adds to v1 §9, whose layout, manifest and license stand.
 
 ## 9. Raw filings (M5)
 
-A stub. NEU-2181's spike decides whether and how to ingest FEC's daily `.fec` filings for what no bulk file carries: Schedule C loans and Schedule D debts in detail, the contributors Form 5 spenders and Form 9 electioneering sponsors disclose, and Form 3L's named bundlers. It also decides whether paper-filed reports are part of that: Senate campaigns filed on paper until 2018, and nobody has measured what the paper archive holds that the bulk files lack. NEU-2206 (recovering the itemized receipts the bulk files omit) follows it.
+A **raw filing** (`CONTEXT.md`) is one report as its committee or spender filed it, before FEC turns it into rows of its bulk files. NEU-2181 measured what they hold and what reading them costs (`docs/spikes/raw-electronic-filings.md`, 2026-12-17), and the checkpoint of that day decided the rest. ADR-0018 records the decisions.
 
-**Filled by** NEU-2181's outcome.
+| Area | Decision | Rejected |
+|---|---|---|
+| Source | FEC's daily electronic-filing archive, from its public bucket by key, beside the bulk files. Bronze keeps each day zip as downloaded; a day whose size or `Last-Modified` changes is downloaded again, since FEC adds filings to past days (Q1j: 1,059 filings on 141 late-rewritten window days). | Fetching each filing from docquery (about 380,000 requests for the window); FEC's API (60 calls an hour). |
+| Parser | fundlens's own reader: DuckDB over each file's records, a record type to columns by FEC's vendored column list for the file's version, dollar fields found by name, non-UTF-8 lines reread as Latin-1. It equals `fastfec` on every record type's rows and dollars (Q2c). | `fastfec`: a dependency, 8× slower here, and a new format waits on its maintainers. `fecfile`: early testing, and it double-counts a filing. |
+| Which filing counts | R1: the latest filing of each amendment chain, the chain followed through the header's `FEC-<number>`, and a paper filing joined by committee and coverage end. 13,432 of 13,673 committees within 1% of `INDV_ITEM_CONTB` (Q6a). No earlier filing of a chain counts (`CONTEXT.md`: Amendment chain), and where two chains of one committee share a coverage end, only the later one counts (Q6h). | The latest electronic filing of each chain (13,391: counts an original a paper amendment replaced); the latest filing per coverage end (counts superseded filings, as FEC's figure does); the latest with itemized rows; the filings the bulk files name (misses the DSCC's June 2024). |
+| Where both hold a row | The bulk row stays and the raw filing corrects it: its filed amount with cents, its filed line, its memo parent. A counted filing's Schedule A row no bulk row has by (`FILE_NUM`, `TRAN_ID`) is added, marked as from a raw filing. (`FILE_NUM`, `TRAN_ID`) is unique in the raw filings (Q4a). | Replacing the bulk files with the raw filings: the bulk files carry FEC's own keying of paper reports, which the raw filings lack before 2019. |
+| What is read | Schedule A (the missing rows and reports, cents, the filed line, the memo parent), Schedules C and D (loans and debts, at their latest balance), and Form 3L's `SA3L` bundlers. | Form 5's contributors: 98.5% are in `indiv` already (Q5). Form 9's: 13 rows in 2024. Schedules H and L, Form 6 and the summary pages: no question a page asks. |
+| Paper | Paper filings since 2019 that the bulk files name and bronze lacks, by file number from `docquery.fec.gov/paper/posted/`. | FEC's paper archive (§3.2). |
+| Cycles | The 2023-on window first, which the weekly run keeps current (about a minute a week). Then 2008–2022 by hand, once `docs/capacity.md` clears about 57 GB more bronze. | 2002–2006: comma-delimited formats and older cover names, a reader change for little money. |
+
+The tickets, each blocked by the one before it in this list or by NEU-3153:
+
+1. NEU-3152 catalogues and extracts the archive.
+2. NEU-3153 reads it in transform, and writes silver `raw_filing` with R1's `counted` flag.
+3. NEU-2206 recovers the missing rows, reports and cents; NEU-2404 puts the filed line on `contribution`; NEU-2275 resolves the memo parent.
+4. NEU-3154 (loans), NEU-3155 (debts) and NEU-3156 (bundlers) add a silver table each, with its page; each joins the dataset as §8 says.
+5. NEU-3157 fetches paper filings since 2019; NEU-3158 backfills 2008–2022.
+
+Format 8.5, which FEC has filed in since 2025-09-02, has no column lists in `eFilingFormats.zip`. Its money records have 8.4's field counts, and 8.4's lists read them with no dollar field failing (Q3); NEU-3153 vendors 8.5's lists or tests that it still does.
 
 ## 10. Milestones (outline; detail in Linear)
 
@@ -762,4 +780,4 @@ A stub. NEU-2181's spike decides whether and how to ingest FEC's daily `.fec` fi
 2. **M2 Spending** — `oppexp`, silver `operating_expenditure`, spending categories, committee and race spending, the itemized spending list, payee pages.
 3. **M3 All outside spending** — the 24/48-hour file, electioneering communications, communication costs and party coordinated expenditures, by kind on race and candidate pages.
 4. **M4 Leadership PACs and lobbyist bundling** — `leadership`, `lobbyist` and `lobbyist_bundle`; then the backfill of every new table for every cycle.
-5. **M5 Raw electronic filings (spike)** — NEU-2181 only; work tickets follow its decision.
+5. **M5 Raw electronic filings** — NEU-2181's spike, then the archive into bronze, the reader and `raw_filing`, the bulk files' missing rows, reports and cents, the filed line, the memo parent, loans, debts, Form 3L's bundlers, paper filings since 2019, and the 2008–2022 backfill (§9).
