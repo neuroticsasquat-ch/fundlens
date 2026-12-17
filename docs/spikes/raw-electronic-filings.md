@@ -3100,9 +3100,20 @@ disk went from 171 GB to 169 GB and back. Record counts equal the Mac's.
 
 Against `docs/capacity.md`'s triggers, a one-off backfill of every cycle is 5.3 h, inside one
 weekly run's 6–8 h but not on top of it, so it runs as a hand command. A weekly increment costs
-about a minute. Bronze grows by 39 GB (the window) to 98 GB (every cycle) against 171 GB free on
-2026-12-17, so every cycle needs the capacity ticket first; the window does not. The parsed
-Parquet is about a third of the zipped size (12 GB for the window), in scratch.
+about a minute.
+
+**Storage.** Bronze is in R2, not on the box (ADR-0002: historical raw zips are never kept
+locally), so the day zips cost R2 space, not the box's disk: 39 GB for the window and 98 GB for
+every cycle, against about 111 GB in R2 after NEU-2180's run (bronze 45.8, silver 30.1,
+resolution 35.3 GB). What the box holds is the reader's working files: one day unzipped at a time
+(the largest day, 2.98 GB zipped, is about 19 GB unzipped at the window's ratio of 6.3), and the
+per-day Parquet in scratch, about a third of the zipped size: about 12 GB for the window, 19 GB
+more for 2008–2022. If that Parquet is kept between runs, it is steady-state disk, which
+`docs/capacity.md` caps at about 300 GB before the run moves to an ephemeral runner. The box had
+244 GB used of 436 GB on 2026-12-17 (Q11's `df`), so the window takes it to about 256 GB and
+2008–2022 to about 275 GB. The window needs no capacity check; 2008–2022 does, for the Parquet,
+not the zips. `resolve --full`'s spill, which took free disk to 1 GB on 2026-11-16 before
+NEU-2325, is what that Parquet would compete with.
 
 ## Q12. The shape of an ingest
 
@@ -3167,7 +3178,7 @@ Created in Linear after the checkpoint, in P-NEU-107's M5.
 7. **NEU-3155: Debts: Schedule D at its latest balance, on the committee page.** Blocked by 2.
 8. **NEU-3156: Form 3L's bundlers by name, on the candidate page.** Blocked by 2.
 9. **NEU-3157: Paper filings since 2019 from docquery, by the file numbers the bulk files name.** Blocked by 2.
-10. **NEU-3158: Backfill 2008–2022 from the archive,** once the capacity check clears about 57 GB more bronze.
+10. **NEU-3158: Backfill 2008–2022 from the archive,** once `docs/capacity.md`'s check clears about 19 GB more Parquet on the box's disk (its 57 GB of zips go to R2).
     Blocked by 2.
 
 ## Planning's facts, checked

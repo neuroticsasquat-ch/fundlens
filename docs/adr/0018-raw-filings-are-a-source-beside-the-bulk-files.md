@@ -47,7 +47,7 @@ FEC publishes every electronic filing as filed, in a daily archive. NEU-2181 mea
 
 ## Consequences
 
-- **Bronze grows** by 39 GB for the 2023-on window, and by about 57 GB more if 2008–2022 is backfilled, which needs `docs/capacity.md`'s check first.
+- **Bronze grows in R2** by 39 GB for the 2023-on window, and by about 57 GB more if 2008–2022 is backfilled. The box keeps only the parsed Parquet in scratch, about 12 GB for the window and 19 GB more for 2008–2022; that Parquet, not the zips, is what the backfill's `docs/capacity.md` check is for.
 - **A weekly run re-reads the days FEC changed**, mostly the last few days, plus FEC's occasional bursts of old days.
 - **FEC's format 8.5 has no published column lists** in its archive. The reader reads it with 8.4's until FEC's lists are vendored, and a test guards that their field counts match.
 - **A row's amount, line and parent can differ by cycle in kind:** filed values where a raw filing is read, bulk values and inferences where none is.
