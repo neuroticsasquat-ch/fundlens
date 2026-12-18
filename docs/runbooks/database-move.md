@@ -7,6 +7,11 @@
 > **2026-12-04 (NEU-2724):** `pipeline`, where its commands run, has left the API's resource. Hand commands run in
 > the worker, `fundlens-worker`, and the weekly run is the Prefect deployment `fundlens-weekly/scheduled`, not a
 > Coolify task: [weekly.md](weekly.md) → *Facts*.
+>
+> **2026-12-17 (NEU-3161):** the switch's dump is deleted. It went on 2026-12-04, when the project closed, as this
+> runbook planned (Log, 2026-12-04). The way back to an earlier state of `fundlens-db` is now a nightly Borg archive
+> on the Storage Box: ops `backups/postgres.md`, *Restore*. Where a step below keeps the dump or restores from it,
+> that is the record of the run, not a way back that exists today.
 
 How fundlens's database leaves the compose resource for a standalone Coolify PostgreSQL resource, `fundlens-db`,
 which no merge redeploys (deploy-hardening spec §4.2, ADR-0014). This runbook has the spec's steps in order. Steps
@@ -65,7 +70,7 @@ backup (ops, NEU-2712).
 | Its password | Coolify's generated one, letters and digits only. Vault item `fundlens-db`, in the business vault beside `fundlens Postgres` |
 | Its URL, from step 5 | `postgresql://fundlens:<fundlens-db password>@<fundlens-db UUID>:5432/fundlens` |
 | Today's `DATABASE_URL` | `postgresql://fundlens:<POSTGRES_PASSWORD>@fundlens-postgres:5432/fundlens`. Until step 4 it is built in `docker-compose.prod.yml`. From step 4, `api` and `pipeline` read the Coolify entry of step 3, which holds the same value until step 5 changes it |
-| The switch's dump | `/home/tom/fundlens-db-move/fundlens-switch-20261203.dump` on the VM, 4.10 GB (Log, 2026-12-03). Kept until the project's last ticket closes: the only way back, now that step 6 has deleted the old volume (2026-12-03) |
+| The switch's dump | **Deleted on 2026-12-04** (Log, 2026-12-04). It was `/home/tom/fundlens-db-move/fundlens-switch-20261203.dump` on the VM, 4.10 GB (Log, 2026-12-03), kept until the project closed. The way back to an earlier state of `fundlens-db` is now a nightly Borg archive on the Storage Box (ops `backups/postgres.md`, *Restore*) |
 
 **The tuning.** The same as `fundlens-postgres`'s (v1 spec §10.1). From this resource on, it lives in the Coolify
 UI, not in git, and this table is where it is written down. Step 1.2 corrects the *Where* column if Coolify puts a
@@ -557,7 +562,7 @@ in `null`; three files of some kilobytes each, none empty; and the live build, w
 
 ### 5.3 Dump the old database
 
-As step 2.2, into a file that stays on the VM. From here until step 5.6 the old database must not change.
+As step 2.2, into a file on the VM, which step 5.8 keeps. From here until step 5.6 the old database must not change.
 
 **Ctrl-C does not stop it.** Ctrl-C on a `docker exec` ends the client, not the `pg_dump` or `pg_restore` inside
 the container. To stop one, find it with `docker top` on that container and `docker exec <container> kill <pid>`.
@@ -732,8 +737,9 @@ echo "free: $(free_gb) GB"
 ```
 
 **Expected:** no output from `gh`. The dump's path and its file, about 4.10 GB. **Do not delete it**: once step 6
-deletes the old volume, it is the only way back, and it stays until the project's last ticket closes. Write the
-path in the Log, and in the PR that logs the switch, in the Facts table's *The switch's dump* row.
+deletes the old volume, it is the only copy of the old database, and it is kept until the project's last ticket
+closes (it was deleted on 2026-12-04, Log). Write the path in the Log, and in the PR that logs the switch, in the
+Facts table's *The switch's dump* row.
 
 Then append the Log entry: the date, each step's results as above, the dump's path, and how long the API was down
 (step 5.6).
@@ -871,7 +877,7 @@ block again.
 
 **This cannot be undone.** Do it last, and only when all of these hold: the switch's checks passed (below), steps
 6.2 and 6.4 passed, a dump has come from `fundlens-db` since the switch, and the switch's dump is still on the VM.
-From here the switch's dump is the only way back.
+From here the switch's dump is the only copy of the old database (until it was deleted on 2026-12-04, Log).
 
 **The switch's checks are not all in.** Spec §4.2 lets the volume go "once step 5's checks have passed". Step 5.5's
 comparison passed, but the switch was a hard cutover and left two checks out (Log, 2026-12-03): step 5.2's
@@ -959,11 +965,12 @@ echo "free: $(free_gb) GB"
 and free disk up by about the volume's size. Paste the `0` and the dump's line into the ticket. `volume is in use`
 from `rm` means a container still holds it: find it with the `docker ps -a --filter volume=` line above.
 
-**The way back, from here.** `pg_restore` the switch's dump into an empty `fundlens` database, as step 5.4 does:
-`fundlens-db` emptied as step 5.4's error path shows, or a new `postgres:18`. It holds the database as it was at
-01:27 UTC on 2026-12-03, so whatever a run has written to `app` since is lost, and gold is rebuilt by a `load` and
-a `publish`. The nightly backup holds `app` as of last night (ops `backups/postgres.md`, *Restore*). **Keep the
-dump** until the project's last ticket closes.
+**The way back, as it was on 2026-12-03.** (The dump was deleted on 2026-12-04, so this is the record of the run.
+Today's way back is a nightly Borg archive: ops `backups/postgres.md`, *Restore*.) `pg_restore` the switch's dump
+into an empty `fundlens` database, as step 5.4 does: `fundlens-db` emptied as step 5.4's error path shows, or a
+new `postgres:18`. It holds the database as it was at 01:27 UTC on 2026-12-03, so whatever a run has written to
+`app` since is lost, and gold is rebuilt by a `load` and a `publish`. The nightly backup holds `app` as of last
+night (ops `backups/postgres.md`, *Restore*). The dump was kept until the project's last ticket closed.
 
 Then append the Log entry: the date, each step's results, whether Coolify removed the old container, whether the
 two rollbacks were run or waived, the volume's name and size, and free disk before and after.
@@ -1048,7 +1055,8 @@ and `gold_prev.meta`, not by swapping it in.
 - **5.1:** at 01:27:50 UTC nothing was running in `pipeline`, `fundlens-db` held `public` alone, and 124 GB was free.
   The old database was **35.12 GB**. Dependabot was off.
 - **5.3:** the dump took `real 8m29.020s` (**509.0 s**), `exit=0`. It is **4.10 GB** (4,101,306,814 bytes) with 64
-  `TABLE DATA` entries, at **`/home/tom/fundlens-db-move/fundlens-switch-20261203.dump`**, which stays.
+  `TABLE DATA` entries, at **`/home/tom/fundlens-db-move/fundlens-switch-20261203.dump`**, kept then, and deleted
+  on 2026-12-04 (Log, 2026-12-04).
 - **5.4:** the restore took `real 45m25.455s` (**2,725.5 s**), `exit=0`. That is 11 minutes over the rehearsal's,
   most likely because the nightly backup ran against both databases from 02:00 UTC.
 - **5.5:** 64 tables in each database and `no line differs`. `app.alembic_version` `a3c51f0e7d2b`, `gold.meta`
@@ -1132,7 +1140,24 @@ output is in a reply to NEU-2713's checklist comment.
   and most of the rest from the hand run of the backup, which replaced the night's 23.4 GB of staging dumps with
   9.0 GB.
 
-From here the switch's dump, `/home/tom/fundlens-db-move/fundlens-switch-20261203.dump`, is the only way back to
-the database as it was at 01:27 UTC on 2026-12-03. It stays on the VM until the project's last ticket closes.
+From here the switch's dump, `/home/tom/fundlens-db-move/fundlens-switch-20261203.dump`, was the only copy of
+the database as it was at 01:27 UTC on 2026-12-03. It was kept on the VM until the project's last ticket closed, and
+deleted on 2026-12-04 (Log, 2026-12-04).
+
+**Pending:** nothing in this runbook.
+
+### 2026-12-04 — The switch's dump is deleted (NEU-3161)
+
+Written 2026-12-17. The dump was deleted on 2026-12-04, once the project, *fundlens: deploy hardening*, closed
+(20:24 UTC), as this runbook planned. This runbook did not record it then. The evidence: on 2026-12-17, `ls -la
+/home/tom/fundlens-db-move` on `hetzner-01` showed the folder empty, last changed 2026-12-04 20:47, 23 minutes after
+the project closed.
+
+- **No new dump was made.** `fundlens-db` has changed every week since 2026-12-03, so a dump of it now would serve
+  no rollback.
+- **The way back, from here:** the nightly Borg archives on the Storage Box. They hold the database but not the gold
+  schemas (`--exclude-schema='gold*'`): gold is rebuilt by a `load` and a `publish`. Restore from ops
+  `backups/postgres.md`, *Restore*.
+- What the backups leave on the VM's disk is NEU-3159's.
 
 **Pending:** nothing in this runbook.
