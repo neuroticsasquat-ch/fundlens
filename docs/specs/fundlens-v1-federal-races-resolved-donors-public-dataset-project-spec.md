@@ -130,7 +130,7 @@ FEC bulk zips ─extract─▶ R2 bronze/<cycle>/<file>/<download_date>.zip  (cu
 
 ### 3.4 Storage layout
 
-Local (Coolify volumes, all under `/data/fundlens/`): `bronze/` (current cycle only), `silver/`, `scratch/` (DuckDB `temp_directory`, `max_temp_directory_size` 60 GB), `resolution/` (Splink model + DuckDB working file).
+Local (Coolify volumes, all under `/data/fundlens/`): `bronze/` (the current cycle's files from a download until its transform succeeds, which deletes them, and empty between runs: a step that needs a bronze file not on disk downloads it, NEU-3160), `silver/` (each cycle's live build only, which the API reads: every other build is in R2 and a download away), `scratch/` (DuckDB `temp_directory`, `max_temp_directory_size` 60 GB), `resolution/` (Splink model + DuckDB working file).
 
 R2 `fundlens-data`:
 
@@ -148,9 +148,9 @@ reference/dime/v<version>/contribDB_<cycle>.csv.gz                  DIME as down
 reference/dime/v<version>/cycle=<cycle>/fec_individual.parquet      its FEC individual rows, slimmed: what `validate` reads
 ```
 
-`build_id` = `YYYYMMDDTHHMMSSZ` of the run start. Only the rebuilt cycle gets a new build directory; `gold.meta` records the live `build_id` per cycle, and the API resolves silver paths from it. Gold holds every cycle at once (NEU-2059): `load --cycle C` reads `markers/live.json` and rebuilds all of gold, C from the build being loaded and every other cycle from its live build, each silver view reading every cycle's partition and every gold figure grouped by cycle; `publish` and `--rollback` rewrite the manifest from the new `gold.meta.cycles`, and a load finding no manifest reads the live `gold.meta.cycles` instead, so gold published before it existed keeps every cycle. A cycle carried over keeps its live build's source download dates. `publish --cycle C` refuses a `gold_build` loaded for another cycle (the cycle whose build is `meta.build_id`). So `fundlens run --cycle <c>` for a historical cycle transforms only that cycle and reloads gold whole. Builds older than the previous live one are pruned at the end of a successful publish.
+`build_id` = `YYYYMMDDTHHMMSSZ` of the run start. Only the rebuilt cycle gets a new build directory; `gold.meta` records the live `build_id` per cycle, and the API resolves silver paths from it. Gold holds every cycle at once (NEU-2059): `load --cycle C` reads `markers/live.json` and rebuilds all of gold, C from the build being loaded and every other cycle from its live build, each silver view reading every cycle's partition and every gold figure grouped by cycle; `publish` and `--rollback` rewrite the manifest from the new `gold.meta.cycles`, and a load finding no manifest reads the live `gold.meta.cycles` instead, so gold published before it existed keeps every cycle. A cycle carried over keeps its live build's source download dates. `publish --cycle C` refuses a `gold_build` loaded for another cycle (the cycle whose build is `meta.build_id`). So `fundlens run --cycle <c>` for a historical cycle transforms only that cycle and reloads gold whole. Builds older than the previous live one are pruned from R2 at the end of a successful publish, which also deletes every local silver build of the cycle but the live one, and every cycle's local builds older than its live one (NEU-3160); `publish --rollback` downloads the build it swaps back to when the disk lacks it, before the swap, since the API reads silver from the disk.
 
-Disk budget (federal): silver 30–60 GB, gold 10–30 GB, resolution < 5 GB, bronze ~10 GB, scratch ≤ 60 GB. Never keep historical raw locally. Watch ClickHouse (SigNoz) retention on the same disk.
+Disk budget (federal): silver 30–60 GB, gold 10–30 GB, resolution < 5 GB, bronze ~10 GB (only between a download and its transform), scratch ≤ 60 GB. Never keep historical raw locally. Watch ClickHouse (SigNoz) retention on the same disk.
 
 ## 4. Canonical schema (silver)
 

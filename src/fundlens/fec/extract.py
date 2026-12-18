@@ -6,8 +6,9 @@ nothing is downloaded or uploaded. Otherwise the file is streamed to the local c
 (a zip is a zip; a CSV's header row is the catalogue's columns exactly), uploaded to
 `bronze/cycle=<c>/<file>/<download date>.zip` or `.csv` with the source's `Last-Modified` and
 size as object metadata, and dropped from disk unless the cycle is the current one, the only
-cycle kept locally (spec §3.4). The current cycle's file is also fetched back from R2 when only
-the disk copy is missing, so transform finds it.
+cycle kept locally (spec §3.4). That copy is there for the transform that follows, which deletes
+it once its silver is in R2 (NEU-3160); a file found unchanged is not fetched back, since
+transform downloads whatever bronze it reads that is not on disk.
 
 An undated file, one URL for every cycle, is kept under the cycle being extracted, so each
 cycle's bronze is self-contained: extracting two cycles downloads it twice, each with its own
@@ -212,10 +213,11 @@ def extract_file(
     if newest is not None and newest[1] == remote:
         key = newest[0]
         local = paths.local_path(data_dir, key)
-        # A copy cut short by a crash is fetched again, as a missing one is.
-        if keep_local and (not local.exists() or local.stat().st_size != remote.size):
-            store.download_to(key, local)
-        _keep_only(local_dir, local if keep_local else None)
+        # Nothing is fetched for it: transform downloads a file that is not on disk. A whole copy
+        # that a run which never reached transform left stays for it to read; a copy cut short by
+        # a crash goes, since transform would read it as it is.
+        whole = keep_local and local.is_file() and local.stat().st_size == remote.size
+        _keep_only(local_dir, local if whole else None)
         log.info("%s %d unchanged since %s", file.name, cycle, key)
         return Extracted(file.name, key, downloaded=False)
 

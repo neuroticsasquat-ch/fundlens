@@ -5,8 +5,10 @@ sees the old build or the new one and never a half-loaded state. Then the manife
 cycle's live build (`markers/live.json`, which the next `load` reads) is rewritten from the new
 `gold.meta.cycles`, and, once the API's build-id cache has surely expired, the Cloudflare zone is
 purged, `app.crosswalk` snapshotted to R2, the `published` marker written and silver builds of
-the cycle older than its previous live one pruned. `--rollback` swaps `gold_prev` back and
-rewrites the manifest the same way.
+the cycle older than its previous live one pruned from R2, and every local copy of the cycle's
+silver but the live build's deleted (R2 holds the rest, ADR-0002; NEU-3160). `--rollback` downloads
+the build it swaps back to, if the disk lacks it, since the API reads the live build's silver from
+the disk and cannot fetch it, then swaps `gold_prev` back and rewrites the manifest the same way.
 
 Every Postgres statement here is DDL or a fixed `UPDATE` with nothing to parameterise; the
 connection is autocommit so that `conn.transaction()` is one real transaction, not a savepoint
@@ -16,7 +18,7 @@ inside an implicit one.
 import logging
 import shutil
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -195,11 +197,37 @@ def _purge(purge: Purge | None, *, sleep: Sleep) -> bool:
     return True
 
 
-def prune(store: R2, *, data_dir: Path, cycle: int, live: str, prev: str | None) -> Pruned:
-    """Delete, in R2 and locally, every silver build of `cycle` older than the previous live one.
+def _trim_local(data_dir: Path, live: Mapping[int, str], *, keep_newer: bool) -> int:
+    """Delete from the local silver every build of each cycle in `live` but its live one; with
+    `keep_newer`, builds newer than the live one stay (a transform of the next build may be
+    writing them). Returns how many (cycle, build) pairs it deleted.
 
-    Builds newer than the live one are left alone: someone may have transformed the next build
-    and not loaded it yet. Markers are never pruned.
+    The disk is a cache of R2 (ADR-0002): whatever step needs a deleted build downloads it again.
+    """
+    deleted: set[tuple[int, str]] = set()
+    for table in get_args(SilverTable):
+        for cycle, build in live.items():
+            cycle_dir = paths.local_path(data_dir, paths.silver_cycle_dir(table, cycle))
+            if not cycle_dir.is_dir():
+                continue
+            for entry in cycle_dir.iterdir():
+                if entry.name == f"build={build}" or (keep_newer and entry.name > f"build={build}"):
+                    continue
+                if entry.is_dir():
+                    shutil.rmtree(entry, ignore_errors=True)
+                else:
+                    entry.unlink(missing_ok=True)
+                deleted.add((cycle, entry.name))
+    return len(deleted)
+
+
+def prune(store: R2, *, data_dir: Path, cycle: int, live: str, prev: str | None) -> Pruned:
+    """Delete every silver build of `cycle` older than the previous live one from R2, and every
+    local copy of the cycle's silver but the live build's.
+
+    R2 keeps the previous build for `--rollback`, which downloads it back, and every build newer
+    than the live one: someone may have transformed the next build and not loaded it yet. The
+    disk keeps neither (NEU-3160): each is a download away. Markers are never pruned.
     """
     cutoff = min(live, prev) if prev else live
     builds: set[str] = set()
@@ -214,11 +242,25 @@ def prune(store: R2, *, data_dir: Path, cycle: int, live: str, prev: str | None)
         for build in sorted(stale):
             partition = paths.silver_partition(table, cycle, build)
             objects += store.delete_prefix(partition + "/")
-            shutil.rmtree(paths.local_path(data_dir, partition), ignore_errors=True)
             builds.add(build)
     if builds:
         log.info("pruned %d silver builds of %d (%d objects)", len(builds), cycle, objects)
+    local = _trim_local(data_dir, {cycle: live}, keep_newer=False)
+    if local:
+        log.info("deleted %d local silver builds of %d: R2 holds them", local, cycle)
     return Pruned(len(builds), objects)
+
+
+def _download_silver(store: R2, data_dir: Path, *, cycle: int, build_id: str) -> int:
+    """Download the Parquet of every silver table of one build that the disk lacks; how many."""
+    downloaded = 0
+    for table in get_args(SilverTable):
+        for key in store.list_keys(paths.silver_partition(table, cycle, build_id) + "/"):
+            local = paths.local_path(data_dir, key)
+            if key.endswith(".parquet") and not local.exists():
+                store.download_to(key, local)
+                downloaded += 1
+    return downloaded
 
 
 def publish(
@@ -287,17 +329,32 @@ def publish(
         row_counts=loaded.row_counts if loaded else {},
     )
     pruned = prune(store, data_dir=data_dir, cycle=cycle, live=build_id, prev=previous)
+    # Every other cycle's local silver older than its live build: what this prune did not reach
+    # before it deleted local copies, and what a hand transform left. A cycle's newer builds stay
+    # until that cycle's own publish.
+    others = {c: b for c, b in _live_builds(conn, "gold").items() if c != cycle}
+    swept = _trim_local(data_dir, others, keep_newer=True)
+    if swept:
+        log.info("deleted %d older local silver builds of other cycles: R2 holds them", swept)
     return Published(build_id, previous, swapped, purged, crosswalk_key, marker, pruned)
 
 
 def rollback(
-    conn: Connection[TupleRow], store: R2, *, purge: Purge | None, sleep: Sleep = time.sleep
+    conn: Connection[TupleRow],
+    store: R2,
+    *,
+    data_dir: Path,
+    purge: Purge | None,
+    sleep: Sleep = time.sleep,
 ) -> RolledBack:
     """Swap `gold_prev` back in as `gold`, rewrite the live-build manifest and purge again; a
     second rollback swaps forward.
 
-    No marker and no prune: the build was published, and its marker stands. Raises
-    `NothingToRollBack` when `gold_prev` holds no build.
+    First downloads, for each cycle whose build changes, the silver the disk no longer holds
+    (`publish` deletes every local build but the live one): the API reads the live build's
+    silver from the disk, so the swap must not come before it. No marker and no prune: the build
+    was published, and its marker stands. Raises `NothingToRollBack` when `gold_prev` holds no
+    build.
     """
     previous = _meta(conn, "gold_prev")
     if previous is None:
@@ -305,6 +362,18 @@ def rollback(
     live = _meta(conn, "gold")
     if live is None:
         raise NothingToRollBack("nothing to roll back from: gold holds no build")
+    for cycle, entry in previous[1].items():
+        if live[1].get(cycle, {}).get("build_id") != entry["build_id"]:
+            restored = _download_silver(
+                store, data_dir, cycle=int(cycle), build_id=entry["build_id"]
+            )
+            if restored:
+                log.info(
+                    "downloaded %d silver files of build %s of %s for the rollback",
+                    restored,
+                    entry["build_id"],
+                    cycle,
+                )
     _with_lock_timeout(
         conn,
         [

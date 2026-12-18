@@ -2307,6 +2307,36 @@ def test_transform_without_bronze_says_to_extract(store: R2, cli_env: Path) -> N
     assert not markers.exists("transformed", store, cycle=2024, build_id=BUILD)
 
 
+def test_a_transform_that_succeeds_deletes_the_cycles_local_bronze(
+    store: R2, cli_env: Path
+) -> None:
+    put_bronze(store)
+    seats_report()
+    key = paths.bronze_zip(2024, "cm", date(2026, 10, 30))
+    local = paths.local_path(cli_env, key)
+    local.parent.mkdir(parents=True)
+    local.write_bytes(store.get(key))
+
+    result = transform()
+
+    assert result.exit_code == 0, result.output
+    # It read the copy and then deleted it: R2 holds it, and the next extract looks there.
+    assert not (cli_env / "bronze" / "cycle=2024").exists()
+
+
+def test_a_transform_that_fails_leaves_the_cycles_local_bronze_for_the_next_try(
+    store: R2, cli_env: Path
+) -> None:
+    local = paths.local_path(cli_env, paths.bronze_zip(2024, "cm", date(2026, 10, 30)))
+    local.parent.mkdir(parents=True)
+    local.write_bytes(b"zip")
+
+    result = transform()
+
+    assert result.exit_code == 1
+    assert local.exists()
+
+
 def test_an_odd_cycle_is_a_usage_error(store: R2, cli_env: Path) -> None:
     assert transform(2025).exit_code == 2
 

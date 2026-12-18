@@ -767,10 +767,11 @@ def transform(
     scratch = paths.scratch_dir(data_dir)
     work = scratch / f"transform-{cycle}-{build_id}"
     work.mkdir(parents=True, exist_ok=True)
+    bronze_local = paths.local_path(data_dir, f"bronze/cycle={cycle}")
     params = {
         "cycle": cycle,
         "build_id": build_id,
-        "bronze_dir": paths.local_path(data_dir, f"bronze/cycle={cycle}"),
+        "bronze_dir": bronze_local,
         "silver_dir": paths.local_path(data_dir, "silver"),
     }
     try:
@@ -840,4 +841,7 @@ def transform(
         finished_at=datetime.now(UTC),
         row_counts=row_counts,
     )
+    # Its silver is in R2 now, and the next extract compares against R2's object metadata, not
+    # this copy: the current cycle's bronze has done its job (spec §3.4, NEU-3160).
+    shutil.rmtree(bronze_local, ignore_errors=True)
     return Transformed(row_counts, [key for key, _, _ in written.values()])

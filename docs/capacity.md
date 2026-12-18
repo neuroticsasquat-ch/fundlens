@@ -408,6 +408,20 @@ after the restore. Nothing may run during the switch for about the dump and rest
 | 2026-12-02 | `a27fd07` | 35.12 | 4.10 | 514.7 | 2,069.6 | 31.77 | The rehearsal (NEU-2710), 23:26 to 00:13 UTC: `gold` `20261202T193339Z`, `gold_prev` `20261130T093124Z`, 64 tables with data. Dump and restore together 43m04s. Free disk 132 GB before, 95 GB with the dump and both copies, 137 GB after emptying `fundlens-db`. |
 | 2026-12-03 | `652e9de` | 35.12 | 4.10 | 509.0 | 2,725.5 | 31.78 | The switch (NEU-2711), 01:27 to 02:33 UTC: the same builds and 64 tables. The restore ran 11 minutes over the rehearsal's while the 02:00 UTC backup ran. The API was down about 27 s on the redeploy. Free disk 124 GB before, 173 GB after, with the dump kept. |
 
+## Worker volumes
+
+One pair of rows per change to what the worker keeps on its local volumes (ADR-0002: the disk is a cache of
+R2). Sizes are decimal GB, from `docker system df -v` on `hetzner-01`; the `bronze` and `silver` volumes are the
+worker's `/data/fundlens/bronze` and `/data/fundlens/silver`, and the API reads the silver volume too. *After*
+rows are written once a weekly run has published, from the same command, and say which run.
+
+| Date | Volume | GB | Notes |
+| --- | --- | --- | --- |
+| 2026-12-17 | `silver` | 21.62 | Before NEU-3160. 12 GB after NEU-2180's run (2026-11-29), once `publish` had pruned: every cycle's live and previous build, and every build newer than the live one, stayed on the disk. |
+| 2026-12-17 | `bronze` | 3.02 | Before NEU-3160. The current cycle's bulk files, kept since extract. |
+| 2026-12-17 | `resolution` | 15.4 | Not touched by NEU-3160: the next resolve reads `resolve.duckdb`. |
+| 2026-12-17 | `fundlens-db` | 38.7 | Not touched by NEU-3160. |
+
 ## Triggers
 
 The handover's triggers for moving the pipeline to an ephemeral runner (spec §10.6, §13): a weekly run over 6–8 h,
