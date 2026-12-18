@@ -110,6 +110,13 @@ def silver_builds(store: R2, table: SilverTable) -> set[str]:
     }
 
 
+def local_builds(data_dir: Path, table: SilverTable, cycle: int = CYCLE) -> set[str]:
+    cycle_dir = data_dir / paths.silver_cycle_dir(table, cycle)
+    if not cycle_dir.is_dir():
+        return set()
+    return {entry.name.removeprefix("build=") for entry in cycle_dir.iterdir()}
+
+
 @pytest.fixture
 def conn(migrated_db: str, cli_env: Path) -> Any:
     with psycopg.connect(migrated_db, autocommit=True) as connection:
@@ -235,8 +242,10 @@ def test_publish_prunes_silver_builds_older_than_the_previous_live_one(
     assert result.pruned.objects == 16
     assert silver_builds(store, "contribution") == {B1, B2, B3}
     assert silver_builds(store, "race") == {B1, B2}
-    assert not (cli_env / "silver" / "contribution" / f"cycle={CYCLE}" / f"build={B0}").exists()
-    assert (cli_env / "silver" / "contribution" / f"cycle={CYCLE}" / f"build={B1}").exists()
+    # The disk keeps the live build alone (NEU-3160): the previous build and the newer one, still
+    # in R2, are a download away.
+    assert local_builds(cli_env, "contribution") == {B2}
+    assert local_builds(cli_env, "race") == {B2}
     # The run history stays.
     assert markers.exists("transformed", store, cycle=CYCLE, build_id=B0)
 
@@ -251,11 +260,20 @@ def test_rollback_restores_the_previous_build_and_a_second_rollback_undoes_it(
     transform(B2)
     load(B2)
     publish(conn, store, cli_env, Recorder(OK))
+    # The second publish deleted B1 from the disk; R2 still holds it.
+    assert local_builds(cli_env, "contribution") == {B2}
+    assert silver_builds(store, "contribution") == {B1, B2}
     recorder = Recorder(OK)
 
-    rolled = gold_publish.rollback(conn, store, purge=recorder.purge, sleep=recorder.sleep)
+    rolled = gold_publish.rollback(
+        conn, store, data_dir=cli_env, purge=recorder.purge, sleep=recorder.sleep
+    )
 
     assert (rolled.build_id, rolled.previous_build_id) == (B1, B2)
+    # The API reads the live build's silver from the disk, so the rollback put B1 back first.
+    assert local_builds(cli_env, "contribution") == {B1, B2}
+    assert local_builds(cli_env, "race") == {B1, B2}
+    assert (cli_env / paths.silver_partition("contribution", CYCLE, B1)).is_dir()
     # The next load rebuilds the other cycles from what is live now (NEU-2059).
     assert markers.read_live(store) == {CYCLE: B1}
     live, previous = meta(migrated_db, "gold"), meta(migrated_db, "gold_prev")
@@ -267,7 +285,9 @@ def test_rollback_restores_the_previous_build_and_a_second_rollback_undoes_it(
     assert markers.exists("published", store, cycle=CYCLE, build_id=B1)
     assert markers.exists("published", store, cycle=CYCLE, build_id=B2)
 
-    again = gold_publish.rollback(conn, store, purge=recorder.purge, sleep=recorder.sleep)
+    again = gold_publish.rollback(
+        conn, store, data_dir=cli_env, purge=recorder.purge, sleep=recorder.sleep
+    )
 
     assert (again.build_id, again.previous_build_id) == (B2, B1)
     assert markers.read_live(store) == {CYCLE: B2}
@@ -366,7 +386,7 @@ def test_rollback_with_no_previous_build_is_an_error(store: R2, cli_env: Path, c
     assert result.exit_code == 1
     assert "nothing to roll back" in result.output
     with pytest.raises(NothingToRollBack):
-        gold_publish.rollback(conn, store, purge=None, sleep=lambda s: None)
+        gold_publish.rollback(conn, store, data_dir=cli_env, purge=None, sleep=lambda s: None)
 
 
 def test_publish_needs_exactly_one_of_cycle_and_rollback(cli_env: Path) -> None:

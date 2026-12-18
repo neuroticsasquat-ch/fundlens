@@ -180,9 +180,11 @@ def test_the_current_cycle_keeps_its_zips_on_disk(fec: FakeFec, store: R2, tmp_p
     )
 
 
-def test_a_missing_local_copy_of_the_current_cycle_comes_back_from_r2_not_fec(
+def test_a_missing_local_copy_of_an_unchanged_file_is_not_fetched_back(
     fec: FakeFec, store: R2, tmp_path: Path
 ) -> None:
+    # Transform deletes the cycle's local bronze once its silver is in R2 (NEU-3160), and
+    # downloads what it reads that is not on disk: the next extract fetches nothing, from FEC or R2.
     fec.serve(2026, "cm")
     [first] = run_extract(fec, store, tmp_path, file="cm")
     local = paths.local_path(tmp_path, first.key)
@@ -193,7 +195,19 @@ def test_a_missing_local_copy_of_the_current_cycle_comes_back_from_r2_not_fec(
 
     assert not again.downloaded
     assert fec.gets() == []
-    assert local.read_bytes() == store.get(first.key)
+    assert local_files(tmp_path) == []
+
+
+def test_a_whole_local_copy_of_an_unchanged_file_stays_for_the_transform_that_never_ran(
+    fec: FakeFec, store: R2, tmp_path: Path
+) -> None:
+    fec.serve(2026, "cm")
+    [first] = run_extract(fec, store, tmp_path, file="cm")
+
+    [again] = run_extract(fec, store, tmp_path, file="cm")
+
+    assert not again.downloaded
+    assert local_files(tmp_path) == [paths.local_path(tmp_path, first.key)]
 
 
 def test_a_changed_file_is_downloaded_again_under_the_new_date(
@@ -318,9 +332,10 @@ def test_the_cli_rejects_the_leadership_and_lobbyist_files_before_fec_published_
     assert fec.requests == []
 
 
-def test_a_cut_short_local_copy_of_the_current_cycle_is_fetched_again_from_r2(
+def test_a_cut_short_local_copy_of_the_current_cycle_is_deleted_not_read(
     fec: FakeFec, store: R2, tmp_path: Path
 ) -> None:
+    # Transform reads a file that is on disk as it is, so a copy cut short by a crash must go.
     fec.serve(2026, "cm")
     [first] = run_extract(fec, store, tmp_path, file="cm")
     local = paths.local_path(tmp_path, first.key)
@@ -329,7 +344,7 @@ def test_a_cut_short_local_copy_of_the_current_cycle_is_fetched_again_from_r2(
     [again] = run_extract(fec, store, tmp_path, file="cm")
 
     assert not again.downloaded
-    assert local.read_bytes() == store.get(first.key)
+    assert not local.exists()
 
 
 def test_a_cycle_that_rolled_over_leaves_the_disk(fec: FakeFec, store: R2, tmp_path: Path) -> None:

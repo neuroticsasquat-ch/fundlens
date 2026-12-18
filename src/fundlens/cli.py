@@ -915,8 +915,9 @@ def publish(
     ] = None,
 ) -> None:
     """Swap the loaded gold build in atomically, purge the Cloudflare zone, write the
-    `published` marker and prune old silver builds (spec §5.5). `--rollback` swaps the previous
-    build back and purges again."""
+    `published` marker and prune old silver builds, in R2 and on disk (spec §5.5). `--rollback`
+    swaps the previous build back, downloading its silver first if the disk lacks it, and purges
+    again."""
     if rollback and (cycle is not None or build_id is not None):
         raise typer.BadParameter("--rollback takes no --cycle or --build-id", param_hint="--cycle")
     if not rollback and cycle is None:
@@ -926,7 +927,9 @@ def publish(
     with psycopg.connect(settings.database_url, autocommit=True) as conn:
         if rollback:
             try:
-                rolled = gold_publish.rollback(conn, R2.from_settings(settings), purge=purge)
+                rolled = gold_publish.rollback(
+                    conn, R2.from_settings(settings), data_dir=settings.data_dir, purge=purge
+                )
             except gold_publish.NothingToRollBack as exc:
                 typer.echo(str(exc), err=True)
                 raise typer.Exit(1) from exc
