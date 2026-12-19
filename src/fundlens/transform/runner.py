@@ -31,6 +31,11 @@ Plain SQL over DuckDB, no dbt. The runner gives the SQL these tables and views t
   candidate other than the one the filing names (`fec/ie_candidate_corrections.csv`, NEU-2279);
 - `leadership_sponsor`, the cycle's vendored leadership PAC sponsors, the candidate each names
   (`fec/leadership_sponsors.csv`, every-FEC-dollar spec §7.4, NEU-2175);
+- `electronic_filing`, one row per raw electronic filing in FEC's daily archive, as its day's
+  Parquet holds it (`fec.raw_filings`, spec §9, NEU-3153): the days of bronze from January 1 of the
+  year before the cycle, each read once and kept in R2 (`parsed/`) until its bronze zip changes,
+  so the first run after a change reads the days it lacks and a weekly one the few that changed.
+  An archive with no day in bronze is an empty table, and `raw_filing` has no rows;
 - `unmatched_filing`, the cycle's `app.unmatched_filing` rows, written by `fundlens seats
   --report`, which must therefore run first;
 - the contributor normalizers of `resolve.normalize` as SQL functions (`normalize_name`, `zip5`,
@@ -77,7 +82,7 @@ from psycopg import Connection
 from psycopg.rows import TupleRow
 
 from fundlens import markers, paths
-from fundlens.fec import lines
+from fundlens.fec import lines, raw_filings
 from fundlens.fec.files import CATALOGUE, VARCHAR, BulkFile, files_for, read_csv_header
 from fundlens.memory import resident_and_peak_gib
 from fundlens.paths import SilverTable
@@ -724,6 +729,57 @@ def _log_leadership_lobbyist(con: duckdb.DuckDBPyConnection, cycle: int) -> None
     )
 
 
+def _parse_raw_filings(
+    store: R2, cycle: int, *, limits: Limits, scratch: Path, work: Path
+) -> list[raw_filings.ParsedDay]:
+    """Read the days of FEC's electronic-filing archive that bronze holds from January 1 of the
+    year before `cycle` and whose parsed Parquet is missing or out of date (`raw_filings`), on a
+    connection of their own so that none of their memory is held while the silver models run. A
+    filing of the cycle is filed no earlier than that. Each day's Parquet is in R2 after it, and
+    `work` holds none of it."""
+    with connect(limits, scratch) as reading:
+        # A day's records are read in no particular order, so none is kept.
+        reading.execute("SET preserve_insertion_order = false")
+        days = raw_filings.ensure_parsed(
+            reading, store, since=date(cycle - 1, 1, 1), work=work, on_day=_log_day_read
+        )
+        _log_memory(f"raw filings {cycle}", reading)
+    fresh = sum(day.parsed_now for day in days)
+    log.info("raw filings %d: %d days in bronze, %d read now", cycle, len(days), fresh)
+    return days
+
+
+def _log_day_read(day: raw_filings.DayParse) -> None:
+    """Log one day's read: its files and records, the lines rewritten from another encoding and
+    the dollar fields that did not cast (a nonzero count says a list does not read its format)."""
+    log.info(
+        "raw filings %s: %s files, %s records, %s lines not UTF-8, %s dollar fields not cast",
+        day.name,
+        f"{day.files:,}",
+        f"{day.records:,}",
+        f"{day.latin1_lines:,}",
+        f"{day.bad_amounts:,}",
+    )
+
+
+def _log_raw_filings(con: duckdb.DuckDBPyConnection, cycle: int) -> None:
+    """Log the cycle's raw filings, how many count, and how many amendments and chains they are
+    in: the figures a cycle's `raw_filing` is checked against (NEU-3153)."""
+    [(filings, counted, amendments, chains)] = con.execute(
+        "SELECT count(*), count(*) FILTER (WHERE counted),"
+        " count(*) FILTER (WHERE amends_file_num IS NOT NULL),"
+        " count(DISTINCT (committee_id, chain_root_file_num)) FROM raw_filing"
+    ).fetchall()
+    log.info(
+        "raw_filing %d: %s filings in %s chains, %s amendments, %s counted",
+        cycle,
+        f"{filings:,}",
+        f"{chains:,}",
+        f"{amendments:,}",
+        f"{counted:,}",
+    )
+
+
 def _write(
     con: duckdb.DuckDBPyConnection, table: SilverTable, *, cycle: int, build_id: str, data_dir: Path
 ) -> tuple[str, Path, int]:
@@ -775,6 +831,7 @@ def transform(
         "silver_dir": paths.local_path(data_dir, "silver"),
     }
     try:
+        parsed = _parse_raw_filings(store, cycle, limits=limits, scratch=scratch, work=work)
         with connect(limits, scratch) as con:
             published = files_for(cycle)
             for file in published:
@@ -793,6 +850,7 @@ def transform(
             _register_ie_candidate_corrections(con)
             _register_leadership_sponsors(con, cycle)
             _register_unmatched(con, conn, cycle)
+            raw_filings.register_electronic_filings(con, store, parsed, work=work)
             normalize.register(con)
             lines.register(con)
             spending.register(con)
@@ -814,6 +872,7 @@ def transform(
             _log_pas2_kinds(con, cycle)
             _log_electioneering(con, cycle)
             _log_leadership_lobbyist(con, cycle)
+            _log_raw_filings(con, cycle)
             written: dict[SilverTable, tuple[str, Path, int]] = {}
             for table in write_order([table for table, _ in models]):
                 written[table] = _write(

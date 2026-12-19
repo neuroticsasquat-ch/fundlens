@@ -29,6 +29,7 @@ SilverTable = Literal[
     "leadership_pac",
     "lobbyist_pac",
     "bundling_report",
+    "raw_filing",
 ]
 
 # The backfill-pending tables (CONTEXT.md): the silver tables a live build may lack, because it
@@ -37,7 +38,7 @@ SilverTable = Literal[
 # its table here in the PR that creates it; a backfill that rebuilds every cycle empties it again
 # (NEU-2180 emptied it, 2026-11-29). Each must be a dataset table and not a resolved one. Read it
 # as `paths.BACKFILL_PENDING`, never imported by name, so a test can replace it.
-BACKFILL_PENDING: frozenset[SilverTable] = frozenset()
+BACKFILL_PENDING: frozenset[SilverTable] = frozenset({"raw_filing"})
 
 # One completion marker per pipeline step (spec §5.1), named for the state it records.
 Step = Literal["extracted", "transformed", "resolved", "loaded", "published"]
@@ -125,6 +126,23 @@ def bronze_archive_dir(archive: str, name: str) -> str:
 def bronze_archive_zip(archive: str, name: str, download_date: date) -> str:
     """One day zip, as downloaded on `download_date`: `bronze/<archive>/<name>/<date>.zip`."""
     return f"{bronze_archive_dir(archive, name)}{download_date.isoformat()}.zip"
+
+
+def parsed_archive_dir(archive: str) -> str:
+    """Every parsed day of one FEC day archive: `parsed/<archive>/`. Raw filings read out of a
+    day's bronze zip (`fec.raw_filings`), kept in R2 beside silver and in no cycle's build."""
+    return f"parsed/{archive}/"
+
+
+def parsed_dir(archive: str, name: str) -> str:
+    """Every parse of one day of one FEC day archive: `parsed/<archive>/<name>/`."""
+    return f"{parsed_archive_dir(archive)}{name}/"
+
+
+def parsed_day(archive: str, name: str, download_date: date) -> str:
+    """The Parquet read out of the day zip downloaded on `download_date`:
+    `parsed/<archive>/<name>/<date>/`, named for the bronze object it was read from."""
+    return f"{parsed_dir(archive, name)}{download_date.isoformat()}/"
 
 
 def download_date_of(key: str) -> str:

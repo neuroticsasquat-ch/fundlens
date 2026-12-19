@@ -3,7 +3,7 @@
 Federal campaign-finance money for every cycle since 1980, from the FEC's bulk files, as open
 Parquet files: contributions, committees, candidates, races, committee transfers, organizations'
 gifts, independent expenditures, electioneering communications, committees' spending, the
-totals committees report, leadership PACs, lobbyist-run PACs and lobbyist bundling reports, with
+totals committees report, leadership PACs, lobbyist-run PACs, lobbyist bundling reports and the electronic filings behind them, with
 **individual donors resolved** across the name, employer and address variants they are reported
 under. It is the data behind [fundlens.org](https://fundlens.org).
 
@@ -33,6 +33,7 @@ it.
 | `leadership_pac` | leadership PAC in a cycle, with its sponsor (from 2010) | `leadership_pac/cycle=<c>/*.parquet` |
 | `lobbyist_pac` | committee run by a lobbyist or registrant in a cycle (from 2010) | `lobbyist_pac/cycle=<c>/*.parquet` |
 | `bundling_report` | lobbyist bundling report (Form 3L) a committee filed, amendments included (from 2010) | `bundling_report/cycle=<c>/*.parquet` |
+| `raw_filing` | electronic filing in the FEC's archive, with the filing that counts per amendment chain marked (from 2008) | `raw_filing/cycle=<c>/*.parquet` |
 
 Every column of every table is described in its JSON Schema, `schema/<table>.json` (for
 example [`schema/contribution.json`](schema/contribution.json)), and every change to them is in

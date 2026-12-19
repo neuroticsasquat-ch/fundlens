@@ -4,7 +4,7 @@ status: accepted
 
 # Raw filings are a source beside the bulk files, read by our own reader, one filing per amendment chain
 
-**Not yet built:** M5's tickets (NEU-3152 to NEU-3158, NEU-2206, NEU-2404, NEU-2275) build it; until then fundlens reads the bulk files alone.
+**Partly built:** NEU-3152 extracts the day zips and NEU-3153 reads them in transform (`fundlens.fec.raw_filings`) and writes silver `raw_filing`. The rest of M5 (NEU-3154 to NEU-3158, NEU-2206, NEU-2404, NEU-2275) uses the rows; until then fundlens counts the bulk files alone.
 
 fundlens read only FEC's bulk files. They drop what committees filed:
 - whole Schedule A rows, and whole reports;

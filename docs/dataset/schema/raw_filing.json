@@ -1,0 +1,146 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://data.fundlens.org/v1/schema/raw_filing.json",
+  "title": "raw_filing",
+  "description": "One electronic filing from the FEC's electronic-filing archive (from 2008), one row per filing number: its committee, form, coverage and the amendment chain it belongs to. `counted` marks the filing that counts for its chain: the latest, since an amendment replaces the filing it amends whole. Filter `counted` to read each committee's filings once; never sum a measure across a chain's filings. Where two chains of one committee's F3, F3X or F3P end on the same coverage end, only the later chain counts. Partitioned by cycle.",
+  "x-key": [
+    "cycle",
+    "source",
+    "source_record_id"
+  ],
+  "type": "object",
+  "properties": {
+    "cycle": {
+      "description": "The two-year election cycle, named by its even year: the coverage end's year, rounded up to even; with no coverage end, the date signed's, then the archive day's.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "x-duckdb-type": "INTEGER"
+    },
+    "source": {
+      "description": "Where the row comes from. `fec` for every row of v1.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-duckdb-type": "VARCHAR"
+    },
+    "source_record_id": {
+      "description": "The filing's FEC filing number.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "x-duckdb-type": "BIGINT"
+    },
+    "jurisdiction": {
+      "description": "The regulator whose rules and ids the row follows. `US` (the FEC) for every row of v1.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-duckdb-type": "VARCHAR"
+    },
+    "committee_id": {
+      "description": "The FEC id of the committee that filed; null where the filing names none.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-duckdb-type": "VARCHAR"
+    },
+    "form": {
+      "description": "The form type as filed, amendments included (`F3XA`, `F3N`, ...).",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-duckdb-type": "VARCHAR"
+    },
+    "report_code": {
+      "description": "The report's code as filed (`Q1`, `M7`, `12P`, ...); null where the form has none.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-duckdb-type": "VARCHAR"
+    },
+    "coverage_start": {
+      "description": "The first day the report covers; null when the filing gave none.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date",
+      "x-duckdb-type": "DATE"
+    },
+    "coverage_end": {
+      "description": "The last day the report covers; null when the filing gave none.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date",
+      "x-duckdb-type": "DATE"
+    },
+    "date_signed": {
+      "description": "The date the filing was signed; null when the filing gave none.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date",
+      "x-duckdb-type": "DATE"
+    },
+    "format_version": {
+      "description": "The version of the FEC's electronic-filing format the file is written in.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-duckdb-type": "VARCHAR"
+    },
+    "amends_file_num": {
+      "description": "The filing number this filing amends, as its header names it; null for an original.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "x-duckdb-type": "BIGINT"
+    },
+    "chain_root_file_num": {
+      "description": "The filing number of the original its amendment chain starts from, followed through each filing's header; the filing's own number for an original, or for a chain whose original the archive lacks.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "x-duckdb-type": "BIGINT"
+    },
+    "counted": {
+      "description": "True for the latest filing of its chain, and, among chains of one committee's F3, F3X or F3P with the same coverage end, only for the later chain. Filter on it.",
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "x-duckdb-type": "BOOLEAN"
+    }
+  },
+  "required": [
+    "cycle",
+    "source",
+    "source_record_id",
+    "jurisdiction",
+    "committee_id",
+    "form",
+    "report_code",
+    "coverage_start",
+    "coverage_end",
+    "date_signed",
+    "format_version",
+    "amends_file_num",
+    "chain_root_file_num",
+    "counted"
+  ],
+  "additionalProperties": false
+}
