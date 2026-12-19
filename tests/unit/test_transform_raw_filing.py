@@ -15,7 +15,7 @@ from fundlens.fec.raw_filings import FILING_COLUMNS
 from fundlens.transform.runner import render
 
 SQL = Path(__file__).resolve().parents[2] / "sql"
-MODEL = SQL / "silver" / "17_raw_filing.sql"
+MODEL = SQL / "silver" / "00_raw_filing.sql"
 CHECKS = ("silver_raw_filing_key.sql", "silver_raw_filing_one_counted.sql")
 CMTE, OTHER = "C00100001", "C00100002"
 END = date(2024, 6, 30)

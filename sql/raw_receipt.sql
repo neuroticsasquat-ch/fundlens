@@ -1,0 +1,180 @@
+-- What the raw filings give the bulk files' itemized receipts (every-FEC-dollar spec §9, ADR-0018,
+-- NEU-2206). Run once per cycle, after silver `raw_filing` (00_raw_filing.sql) and before any model
+-- reads `indiv` or `oth`: it leaves them as views that say what the committees filed.
+--
+-- The bulk files carry less than was filed: some Schedule A rows are missing, some whole reports
+-- are, and every amount is written in whole dollars (docs/spikes/raw-electronic-filings.md Q4, Q7;
+-- docs/measurements/summary-files-2024.md Q9). A raw Schedule A row and a bulk row are the same
+-- transaction when they share (FILE_NUM, TRAN_ID): unique among a filing's raw rows (Q4a), and
+-- shared by the rows FEC's own files repeat, which `register_bulk` has already read once. Rows of
+-- a conduit's filings (`conduit`, ActBlue and WinRed) are left alone: FEC's bulk files hold the
+-- conduit's side of each earmark in other rows, and 166M of the conduits' raw rows are lines the
+-- recipients itemize (Q7a, "conduits apart").
+--
+-- Only a counted filing is read (`raw_filing.counted`, R1: the latest of its amendment chain).
+--
+-- 1. Cents. Where a raw row has a bulk match, the filed amount replaces the bulk one when the two
+--    differ by under a dollar (the bulk files round), or when the row is on an itemized line,
+--    where a filer's amount is the amount (a DCCC $50,000 receipt written -$50,000 in `indiv`,
+--    Q9k). A match on any other line keeps the bulk sign: 415,742 rows of 2024's matches have the
+--    opposite one (Q4e), and the bulk files file some receipts' offsets and refunds the other way
+--    round on purpose. The match is the first, by SUB_ID, of the bulk rows sharing the key.
+-- 2. Missing rows and whole missing reports. A raw row of an itemized line (11(a)(i), written
+--    SA11AI or SA11A1 by Form 3 and 3X, and 17(a), SA17A, by Form 3P), not a memo line, from an
+--    individual or an organization, that no bulk row has, becomes a bulk-shaped `indiv` row of
+--    type 15, the receipt FEC's own files type it, so that every rule that reads `indiv` keeps or
+--    drops it as it does a bulk row. Its SUB_ID is made, from its filing and TRAN_ID, in a range
+--    above FEC's (9e18 and up; 2026's are about 4.3e18) and the same on every build: an MD5 of
+--    the two, where DuckDB's `hash` is not promised stable across releases. A row on a line
+--    FEC's itemized figure leaves out (11(c), 17, a memo line) is not recovered: those the bulk
+--    files hold or the figure does not count (Q7 reads the same three lines).
+--    A counted filing that the bulk files hold no row of, whose chain has an earlier filing that
+--    they do, is not recovered: FEC kept that earlier version's rows for the report, and adding
+--    the amendment's would count it twice. `raw_receipt_skipped` lists those filings.
+--
+-- `from_raw_filing` is the last column of `indiv` and of `oth` (false on all of the latter's), so
+-- the models that read `SELECT *` of both stay aligned and the silver tables can mark a row.
+--
+-- Nothing here changes a row's TRANSACTION_TP, line or memo parent: NEU-2404 and NEU-2275 use the
+-- raw filings for those.
+CREATE TEMP TABLE raw_schedule_a AS
+SELECT
+    s.filing,
+    s.tran_id,
+    s.line,
+    s.amount,
+    upper(coalesce(s.memo_code, '')) = 'X' AS is_memo
+FROM electronic_schedule_a AS s
+JOIN electronic_filing AS e ON e.filing = s.filing AND e.day = s.day
+JOIN raw_filing AS f ON f.source_record_id = s.filing
+WHERE f.counted
+    AND f.committee_id NOT IN (SELECT committee_id FROM conduit)
+    AND nullif(trim(s.tran_id), '') IS NOT NULL
+    AND s.amount IS NOT NULL;
+
+-- Each bulk row with a raw match: indiv's and oth's rows, the first of each key by SUB_ID.
+CREATE TEMP TABLE raw_match AS
+SELECT
+    bulk.source,
+    bulk.SUB_ID,
+    bulk.FILE_NUM AS filing,
+    bulk.TRAN_ID AS tran_id,
+    bulk.TRANSACTION_AMT AS bulk_amount,
+    raw_schedule_a.amount AS filed_amount,
+    raw_schedule_a.line
+FROM (
+    SELECT 'indiv' AS source, SUB_ID, FILE_NUM, TRAN_ID, TRANSACTION_AMT FROM indiv
+    UNION ALL
+    SELECT 'oth', SUB_ID, FILE_NUM, TRAN_ID, TRANSACTION_AMT FROM oth
+) AS bulk
+JOIN raw_schedule_a ON raw_schedule_a.filing = bulk.FILE_NUM AND raw_schedule_a.tran_id = bulk.TRAN_ID
+QUALIFY row_number() OVER (
+    PARTITION BY bulk.FILE_NUM, bulk.TRAN_ID ORDER BY bulk.SUB_ID, bulk.source
+) = 1;
+
+CREATE TEMP TABLE raw_correction AS
+SELECT source, SUB_ID, CAST(filed_amount AS DECIMAL(14, 2)) AS filed_amount
+FROM raw_match
+WHERE filed_amount <> bulk_amount
+    AND (
+        abs(filed_amount - bulk_amount) < 1
+        OR line IN ('SA11AI', 'SA11A1', 'SA17A')
+    );
+
+-- The filings the bulk files hold a row of at all.
+CREATE TEMP TABLE raw_bulk_filing AS
+SELECT FILE_NUM AS filing FROM indiv WHERE FILE_NUM IS NOT NULL GROUP BY FILE_NUM
+UNION
+SELECT FILE_NUM FROM oth WHERE FILE_NUM IS NOT NULL GROUP BY FILE_NUM;
+
+CREATE TEMP TABLE raw_receipt_skipped AS
+SELECT DISTINCT later.source_record_id AS filing
+FROM raw_filing AS later
+JOIN raw_filing AS earlier
+    ON earlier.committee_id = later.committee_id
+    AND earlier.chain_root_file_num = later.chain_root_file_num
+    AND earlier.source_record_id < later.source_record_id
+WHERE later.counted
+    AND later.source_record_id NOT IN (SELECT filing FROM raw_bulk_filing)
+    AND earlier.source_record_id IN (SELECT filing FROM raw_bulk_filing);
+
+CREATE TEMP TABLE raw_missing AS
+SELECT raw_schedule_a.filing, raw_schedule_a.tran_id
+FROM raw_schedule_a
+WHERE raw_schedule_a.line IN ('SA11AI', 'SA11A1', 'SA17A')
+    AND NOT raw_schedule_a.is_memo
+    AND raw_schedule_a.filing NOT IN (SELECT filing FROM raw_receipt_skipped)
+    AND NOT EXISTS (
+        SELECT 1
+        FROM raw_match
+        WHERE raw_match.filing = raw_schedule_a.filing AND raw_match.tran_id = raw_schedule_a.tran_id
+    );
+
+DROP TABLE raw_match;
+
+-- One `indiv` row for each, in the catalogue's columns. A row whose filing carries a key twice has
+-- its first (Q4a says none does): a made SUB_ID must be unique.
+CREATE TEMP TABLE raw_recovered AS
+SELECT
+    f.committee_id AS CMTE_ID,
+    CASE WHEN right(upper(f.form), 1) IN ('N', 'A', 'T') THEN right(upper(f.form), 1) ELSE 'N' END
+        AS AMNDT_IND,
+    f.report_code AS RPT_TP,
+    CAST(NULL AS VARCHAR) AS TRANSACTION_PGI,
+    CAST(NULL AS VARCHAR) AS IMAGE_NUM,
+    '15' AS TRANSACTION_TP,
+    s.entity AS ENTITY_TP,
+    s.name AS NAME,
+    s.city AS CITY,
+    s.state AS STATE,
+    s.zip AS ZIP_CODE,
+    s.employer AS EMPLOYER,
+    s.occupation AS OCCUPATION,
+    strftime(try_strptime(s.date, '%Y%m%d'), '%m%d%Y') AS TRANSACTION_DT,
+    CAST(s.amount AS DECIMAL(14, 2)) AS TRANSACTION_AMT,
+    nullif(trim(s.donor_committee_id), '') AS OTHER_ID,
+    s.tran_id AS TRAN_ID,
+    s.filing AS FILE_NUM,
+    CAST(NULL AS VARCHAR) AS MEMO_CD,
+    nullif(trim(s.memo_text), '') AS MEMO_TEXT,
+    CAST(9000000000000000000 AS UBIGINT)
+        + md5_number_lower(concat_ws('|', s.filing, s.tran_id)) % 100000000000000000 AS SUB_ID
+FROM electronic_schedule_a AS s
+JOIN electronic_filing AS e ON e.filing = s.filing AND e.day = s.day
+JOIN raw_filing AS f ON f.source_record_id = s.filing
+JOIN raw_missing AS m ON m.filing = s.filing AND m.tran_id = s.tran_id
+WHERE s.entity IN ('IND', 'ORG')
+QUALIFY row_number() OVER (PARTITION BY s.filing, s.tran_id ORDER BY s.line) = 1;
+
+DROP TABLE raw_schedule_a;
+DROP TABLE raw_bulk_filing;
+
+-- `indiv` and `oth`, as filed. The bulk views keep their rows as `*_bulk`.
+ALTER VIEW indiv RENAME TO indiv_bulk;
+ALTER VIEW oth RENAME TO oth_bulk;
+
+CREATE VIEW indiv AS
+SELECT
+    bulk.* REPLACE (
+        coalesce(correction.filed_amount, bulk.TRANSACTION_AMT) AS TRANSACTION_AMT
+    ),
+    false AS from_raw_filing
+FROM indiv_bulk AS bulk
+LEFT JOIN raw_correction AS correction
+    ON correction.source = 'indiv' AND correction.SUB_ID = bulk.SUB_ID
+UNION ALL
+SELECT
+    CMTE_ID, AMNDT_IND, RPT_TP, TRANSACTION_PGI, IMAGE_NUM, TRANSACTION_TP, ENTITY_TP, NAME, CITY,
+    STATE, ZIP_CODE, EMPLOYER, OCCUPATION, TRANSACTION_DT, TRANSACTION_AMT, OTHER_ID, TRAN_ID,
+    FILE_NUM, MEMO_CD, MEMO_TEXT, SUB_ID, true
+FROM raw_recovered;
+
+CREATE VIEW oth AS
+SELECT
+    bulk.* REPLACE (
+        coalesce(correction.filed_amount, bulk.TRANSACTION_AMT) AS TRANSACTION_AMT
+    ),
+    false AS from_raw_filing
+FROM oth_bulk AS bulk
+LEFT JOIN raw_correction AS correction
+    ON correction.source = 'oth' AND correction.SUB_ID = bulk.SUB_ID;

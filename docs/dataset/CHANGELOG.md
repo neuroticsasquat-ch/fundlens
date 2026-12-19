@@ -4,6 +4,18 @@ Every change to the dataset's tables or columns, newest first: a table or column
 renamed or retyped, or a column whose meaning changed. Each entry is dated by the change's merge
 and reaches the bucket with the next snapshot. Each table's schema is at `schema/<table>.json`.
 
+## 2026-12-19 — `contribution.from_raw_filing` and `organization_receipt.from_raw_filing` added; amounts in cents
+
+One column on each of two tables, an additive change: `from_raw_filing`, true for a row the FEC's
+bulk files lack and fundlens read from the committee's own filing. It adds Schedule A rows of the
+itemized lines, and whole reports, the bulk files omit (2024: 2.6M rows, $293M, and 394 reports,
+$126M, measured), so a committee's `total_individual` can rise, and a cycle's rows can number more
+than the bulk files' by that many. A recovered row's `source_record_id` is made, not FEC's: above
+9e18, and the same on every build. **A changed meaning:** where a committee's own filing is read,
+`amount` is the filed amount, with its cents, in place of the bulk file's whole dollars, and the
+filed sign on an itemized line; a cycle with no filing read keeps whole dollars. A cycle built
+before the change has no column: read it as null, nothing recovered.
+
 ## 2026-12-19 — `raw_filing` added
 
 One table, an additive change: `raw_filing`, one row per electronic filing in the FEC's
