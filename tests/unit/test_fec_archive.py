@@ -85,6 +85,27 @@ def test_a_key_that_is_not_a_day_zip_is_skipped() -> None:
     assert [d.name for d in days] == ["20240102"]
 
 
+def test_a_known_other_file_is_skipped_quietly_and_any_other_key_is_warned_of(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    modified = "2017-09-05T18:19:22.000Z"
+    with caplog.at_level("WARNING", logger="fundlens.fec.archive"):
+        days, _ = parse_listing(
+            listing(
+                (f"{PREFIX}eFilingFormats.zip", 5, modified),
+                (f"{PREFIX}efile readme.txt", 5, modified),
+                (f"{PREFIX}surprise.txt", 5, modified),
+                day("20240102"),
+            ),
+            ELECTRONIC,
+        )
+
+    assert [d.name for d in days] == ["20240102"]
+    assert [r.getMessage() for r in caplog.records] == [
+        f"{PREFIX}surprise.txt: not a day zip, skipped"
+    ]
+
+
 def test_a_truncated_listing_gives_the_next_pages_token() -> None:
     _, token = parse_listing(listing(day("20240101"), next_token="abc/+="), ELECTRONIC)
 
