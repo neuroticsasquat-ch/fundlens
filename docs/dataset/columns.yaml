@@ -65,6 +65,13 @@ contribution:
       and outside a committee's individual total.
     image_num: The FEC image number of the page the row is on.
     file_num: The FEC filing number of the report the row is on.
+    from_raw_filing: >-
+      True when the FEC's bulk files lack the row and it was read from the committee's own filing
+      (`raw_filing`): a Schedule A row, or a whole report, they omit. Its `source_record_id` is
+      made from its filing and transaction id, above 9e18, and the same on every build; its
+      `image_num` is null and its `transaction_type` is `15`. The filed amount, cents included,
+      also replaces the bulk file's whole dollars on a row the bulk files hold, and that row is
+      false.
 
 contributor:
   description: >-
@@ -301,6 +308,13 @@ organization_receipt:
     memo_text: The filer's memo text, as reported.
     image_num: The FEC image number of the page the row is on.
     file_num: The FEC filing number of the report the row is on.
+    from_raw_filing: >-
+      True when the FEC's bulk files lack the row and it was read from the committee's own filing
+      (`raw_filing`): a Schedule A row, or a whole report, they omit. Its `source_record_id` is
+      made from its filing and transaction id, above 9e18, and the same on every build; its
+      `image_num` is null and its `transaction_type` is `15`. The filed amount, cents included,
+      also replaces the bulk file's whole dollars on a row the bulk files hold, and that row is
+      false.
     classified: >-
       True when the filing left the entity type blank and fundlens judged the name an
       organization's.

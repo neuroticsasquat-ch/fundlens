@@ -13,6 +13,11 @@ Plain SQL over DuckDB, no dbt. The runner gives the SQL these tables and views t
   `CommunicationCosts`, read each transaction of a filing once: a row FEC's file repeats, the
   same in every column but SUB_ID, is in `<file>_repeat` and not the view, which reads
   `<file>_published` (`_drop_fec_repeats`, NEU-2401);
+  `indiv` and `oth` are then replaced, once silver `raw_filing` is built, by views of what the
+  committees filed (`sql/raw_receipt.sql`, spec §9, NEU-2206): the filed amounts, cents included,
+  where a counted raw filing has the row, and the Schedule A rows and whole reports of an itemized
+  line that the bulk files lack, read as `indiv` rows with `from_raw_filing` true. The bulk rows
+  stay in `indiv_bulk` and `oth_bulk`;
   A catalogued file FEC does not publish for the cycle (`ccl` before 2000, spec §4) is an empty
   table of the same columns, so the SQL reads it as a file with no rows;
 - `race`, the cycle's seat calendar (`transform.seats`), which candidates attach to;
@@ -780,6 +785,55 @@ def _log_raw_filings(con: duckdb.DuckDBPyConnection, cycle: int) -> None:
     )
 
 
+def _apply_raw_filings(
+    con: duckdb.DuckDBPyConnection,
+    store: R2,
+    parsed: list[raw_filings.ParsedDay],
+    *,
+    work: Path,
+    sql_dir: Path,
+    params: Mapping[str, object],
+) -> None:
+    """Leave `indiv` and `oth` as the committees filed them (`sql/raw_receipt.sql`, NEU-2206): the
+    cents and the missing rows and reports of the cycle's counted filings, read from the days of
+    the archive that hold them and from no other (the days' Schedule A Parquet is fetched into
+    `work`, which the caller removes). Runs once `raw_filing` is built, before any model reads the
+    bulk rows."""
+    needed = {
+        day
+        for (day,) in con.execute(
+            "SELECT DISTINCT e.day FROM electronic_filing AS e"
+            " JOIN raw_filing AS f ON f.source_record_id = e.filing"
+            " WHERE f.counted AND f.committee_id NOT IN (SELECT committee_id FROM conduit)"
+        ).fetchall()
+    }
+    days = raw_filings.register_schedule_a(
+        con, store, [day for day in parsed if day.name in needed], work=work
+    )
+    con.execute(render(sql_dir / "raw_receipt.sql", params))
+    [(recovered, amount, filings)] = con.execute(
+        "SELECT count(*), coalesce(sum(TRANSACTION_AMT), 0), count(DISTINCT FILE_NUM)"
+        " FROM raw_recovered"
+    ).fetchall()
+    [(missing,)] = con.execute("SELECT count(*) FROM raw_missing").fetchall()
+    [(corrected,)] = con.execute("SELECT count(*) FROM raw_correction").fetchall()
+    [(skipped,)] = con.execute("SELECT count(*) FROM raw_receipt_skipped").fetchall()
+    log.info(
+        "raw receipts %s: %s days read; %s rows ($%s) recovered from %s filings, %s amounts"
+        " corrected, %s filings left to the bulk files; %s of the %s itemized rows the bulk files"
+        " lack are from another entity type than a person or an organization",
+        params["cycle"],
+        f"{days:,}",
+        f"{recovered:,}",
+        f"{Decimal(amount):,.2f}",
+        f"{filings:,}",
+        f"{corrected:,}",
+        f"{skipped:,}",
+        f"{missing - recovered:,}",
+        f"{missing:,}",
+    )
+
+
 def _write(
     con: duckdb.DuckDBPyConnection, table: SilverTable, *, cycle: int, build_id: str, data_dir: Path
 ) -> tuple[str, Path, int]:
@@ -859,6 +913,11 @@ def transform(
                 log.info("silver %s %d: %s", table, cycle, path.name)
                 con.execute(render(path, params))
                 _log_memory(f"silver {table} {cycle}", con)
+                if table == "raw_filing":
+                    _apply_raw_filings(
+                        con, store, parsed, work=work, sql_dir=sql_dir, params=params
+                    )
+                    _log_memory(f"raw receipts {cycle}", con)
             check(
                 con,
                 sql_dir,

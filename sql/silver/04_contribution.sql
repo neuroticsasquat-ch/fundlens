@@ -694,7 +694,9 @@ SELECT
         false
     ) AS is_other_line,
     kept.IMAGE_NUM AS image_num,
-    kept.FILE_NUM AS file_num
+    kept.FILE_NUM AS file_num,
+    -- A row the bulk files lack, read from the raw filing (sql/raw_receipt.sql, NEU-2206).
+    kept.from_raw_filing
 FROM kept
 JOIN committee AS recipient ON recipient.committee_id = kept.CMTE_ID
 LEFT JOIN linked

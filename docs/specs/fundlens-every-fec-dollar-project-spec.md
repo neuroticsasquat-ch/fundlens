@@ -769,7 +769,7 @@ The tickets, each blocked by the one before it in this list or by NEU-3153:
 
 1. NEU-3152 catalogues and extracts the archive.
 2. NEU-3153 reads it in transform, and writes silver `raw_filing` with R1's `counted` flag.
-3. NEU-2206 recovers the missing rows, reports and cents; NEU-2404 puts the filed line on `contribution`; NEU-2275 resolves the memo parent.
+3. NEU-2206 recovers the missing rows, reports and cents (built: v1 spec §4, `sql/raw_receipt.sql`); NEU-2404 puts the filed line on `contribution`; NEU-2275 resolves the memo parent.
 4. NEU-3154 (loans), NEU-3155 (debts) and NEU-3156 (bundlers) add a silver table each, with its page; each joins the dataset as §8 says.
 5. NEU-3157 fetches paper filings since 2019; NEU-3158 backfills 2008–2022.
 

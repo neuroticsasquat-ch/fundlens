@@ -27,7 +27,7 @@ a dollar that fails to cast is counted, per record type, in the census.
 A file with bytes that are not UTF-8 is rewritten, each such line decoded as UTF-8, else
 Windows-1252, else Latin-1 (as `transform.runner.copy_as_utf8` does for the bulk files), and read
 again, so no line is lost. Which filing of an amendment chain counts is silver `raw_filing`'s
-(`sql/silver/17_raw_filing.sql`).
+(`sql/silver/00_raw_filing.sql`).
 """
 
 import json
@@ -151,6 +151,30 @@ FILING_COLUMNS = {
     "coverage_from": "DATE",
     "coverage_through": "DATE",
     "date_signed": "DATE",
+}
+# What `schedule_a.parquet` holds, as DuckDB types, beside the `day` it was read from: the table
+# `electronic_schedule_a` of an archive with no day to read has these columns, empty.
+SCHEDULE_A_COLUMNS = {
+    "day": "VARCHAR",
+    "filing": "BIGINT",
+    "line": "VARCHAR",
+    "tran_id": "VARCHAR",
+    "back_ref": "VARCHAR",
+    "back_ref_sched": "VARCHAR",
+    "entity": "VARCHAR",
+    "name": "VARCHAR",
+    "city": "VARCHAR",
+    "state": "VARCHAR",
+    "zip": "VARCHAR",
+    "date": "VARCHAR",
+    "amount": "DECIMAL(18, 2)",
+    "amount_raw": "VARCHAR",
+    "employer": "VARCHAR",
+    "occupation": "VARCHAR",
+    "donor_committee_id": "VARCHAR",
+    "conduit": "VARCHAR",
+    "memo_code": "VARCHAR",
+    "memo_text": "VARCHAR",
 }
 # The files a parsed day holds, then `done.json`, which is written last.
 PARSED_FILES = ("filing", "census", "schedule_a", "target")
@@ -698,3 +722,42 @@ def register_electronic_filings(
     shutil.rmtree(directory, ignore_errors=True)
     [(rows,)] = con.execute("SELECT count(*) FROM electronic_filing").fetchall()
     return int(rows)
+
+
+def register_schedule_a(
+    con: duckdb.DuckDBPyConnection, store: R2, days: Iterable[ParsedDay], *, work: Path
+) -> int:
+    """The view `electronic_schedule_a` (`SCHEDULE_A_COLUMNS`) over the days' `schedule_a.parquet`,
+    fetched into `work`; the days it holds. The files stay under `work` for the view to read, so
+    the caller removes `work` when it is done with the view (the transform does, with the rest of
+    its scratch). A filing in two day zips has its rows in both days' files: a query keeps those
+    of the day `electronic_filing` names for it. An archive with no day to read is an empty table.
+    """
+    listed = list(days)
+    directory = work / "parsed-schedule-a"
+    directory.mkdir(parents=True, exist_ok=True)
+
+    def fetch(day: ParsedDay) -> str:
+        local = directory / f"{day.name}.parquet"
+        store.download_to(f"{day.prefix}schedule_a.parquet", local)
+        return str(local)
+
+    with ThreadPoolExecutor(_FETCHERS) as pool:
+        fetched = list(pool.map(fetch, listed))
+    if not fetched:
+        columns = ", ".join(f"{name} {kind}" for name, kind in SCHEDULE_A_COLUMNS.items())
+        con.execute(f"CREATE OR REPLACE TABLE electronic_schedule_a ({columns})")
+        return 0
+    casts = ", ".join(
+        f"CAST({name} AS {kind}) AS {name}"
+        for name, kind in SCHEDULE_A_COLUMNS.items()
+        if name != "day"
+    )
+    files = ", ".join("'" + path.replace("'", "''") + "'" for path in fetched)
+    con.execute(
+        "CREATE OR REPLACE VIEW electronic_schedule_a AS"
+        " SELECT regexp_extract(filename, '([^/]+)[.]parquet$', 1) AS day, "
+        + casts
+        + f" FROM read_parquet([{files}], union_by_name = true, filename = true)"
+    )
+    return len(fetched)

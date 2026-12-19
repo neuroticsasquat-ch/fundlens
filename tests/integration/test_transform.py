@@ -407,6 +407,7 @@ def test_transform_writes_the_fixture_tables_and_the_marker(
         "is_other_line",
         "image_num",
         "file_num",
+        "from_raw_filing",
     ]
 
     transfers = read_silver(store, "committee_transfer", tmp_path)
@@ -542,6 +543,7 @@ def test_transform_writes_the_fixture_tables_and_the_marker(
         "memo_text",
         "image_num",
         "file_num",
+        "from_raw_filing",
         "classified",
         "is_non_contribution_account",
         "fec_line",
@@ -649,6 +651,95 @@ def test_raw_filings_in_bronze_are_read_into_r2_by_day_and_one_filing_per_chain_
     assert "1 lines not UTF-8" in caplog.text
 
 
+def test_raw_filings_give_a_bulk_row_its_cents_and_add_the_rows_and_reports_the_bulk_files_lack(
+    store: R2, cli_env: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    # NEU-2206. OKAFOR FOR MARYLAND's Q2 report (filing 9000001) is in the bulk files by one row,
+    # rounded to whole dollars; the raw filing has that row's cents, two more rows the bulk files
+    # lack, and a memo line and a line 11(c) row they were right to leave out. Its Q1 report
+    # (9000002) is in no bulk file at all.
+    cmte = "C00800103"
+    bulk_row = (
+        f"{cmte}|N|Q2|P2024|202406300000000001|15|IND|FIELDS, ANNA|TOWSON|MD|21204|ACME|CLERK|"
+        "05122024|100||SA11AI.9001|9000001|||4249999999999999971\n"
+    )
+    cover = fec_filings.cover_f3(cmte)
+    put_filing_day(
+        store,
+        "20240715",
+        {
+            9000001: fec_filings.filing_file(
+                "8.4",
+                [
+                    cover,
+                    fec_filings.schedule_a(cmte, "SA11AI.9001", "100.40", last="FIELDS"),
+                    fec_filings.schedule_a(cmte, "SA11AI.9002", "250.25", last="MISSING"),
+                    fec_filings.schedule_a(cmte, "SA11AI.9003", "30.00", memo="X"),
+                    fec_filings.schedule_a(cmte, "SA11C.9004", "60.00", line="SA11C"),
+                ],
+            ),
+            9000002: fec_filings.filing_file(
+                "8.4",
+                [
+                    fec_filings.cover_f3(cmte, report="Q1", start="20240101", end="20240331"),
+                    fec_filings.schedule_a(cmte, "SA11AI.9101", "75.10", last="REPORT"),
+                ],
+            ),
+        },
+    )
+    put_bronze(store, texts={"indiv": fec_fixture.bulk_text("indiv") + bulk_row})
+    seats_report()
+    caplog.set_level(logging.INFO, logger="fundlens")
+
+    result = transform()
+
+    assert result.exit_code == 0, result.output
+    rows = read_silver(store, "contribution", tmp_path)
+    by_id = {row["source_record_id"]: row for row in rows}
+    # The bulk row, with its filed cents, and no other row but the two the raw filings add.
+    assert (
+        by_id[4249999999999999971]["amount"],
+        by_id[4249999999999999971]["from_raw_filing"],
+    ) == (
+        Decimal("100.40"),
+        False,
+    )
+    added = sorted(
+        (
+            cast(int, row["file_num"]),
+            cast(Decimal, row["amount"]),
+            cast(str, row["contributor_name"]),
+        )
+        for row in rows
+        if row["from_raw_filing"]
+    )
+    assert added == [
+        (9000001, Decimal("250.25"), "MISSING, PAT"),
+        (9000002, Decimal("75.10"), "REPORT, PAT"),
+    ]
+    made = [row for row in rows if row["from_raw_filing"]]
+    assert all(cast(int, row["source_record_id"]) >= 9_000_000_000_000_000_000 for row in made)
+    assert {
+        (row["source"], row["transaction_type"], row["recipient_committee_id"], row["fec_line"])
+        for row in made
+    } == {("fec", "15", cmte, "11(a)(i)")}
+    assert {row["date"] for row in made} == {date(2024, 5, 12)}
+    # The bulk file's own rows are all there and unmarked: the fixture's count plus those two.
+    assert len(rows) == fec_fixture.expected()["silver"]["contribution"] + 1 + 2
+    assert not any(row["from_raw_filing"] for row in rows if row not in made)
+    # An organization receipt carries the marker too, false here.
+    receipts = read_silver(store, "organization_receipt", tmp_path)
+    assert not any(row["from_raw_filing"] for row in receipts)
+    assert (
+        "raw receipts 2024: 1 days read; 2 rows ($325.35) recovered from 2 filings,"
+        " 1 amounts corrected, 0 filings left to the bulk files; 0 of the 2 itemized rows the bulk"
+        " files lack are from another entity type than a person or an organization" in caplog.text
+    )
+    # The days' Schedule A Parquet is fetched into the run's scratch, which holds none of it after.
+    scratch = paths.scratch_dir(cli_env)
+    assert [path for path in scratch.rglob("*") if path.is_file()] == []
+
+
 def test_transform_logs_each_check_write_and_upload_after_the_last_model(
     store: R2, cli_env: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -747,7 +838,17 @@ def test_transform_logs_each_check_write_and_upload_after_the_last_model(
         # The raw filings are read before the views are registered (NEU-3153).
         ("memory", "raw filings 2024"),
         ("memory", "views 2024"),
-        *(entry for start, step in paired for entry in (("start", start), ("memory", step))),
+        *(
+            entry
+            for start, step in paired
+            for entry in (
+                ("start", start),
+                ("memory", step),
+                # The raw filings' receipts are applied to `indiv` and `oth` once `raw_filing`
+                # is built (NEU-2206), before any model reads them.
+                *((("memory", "raw receipts 2024"),) if step == "silver raw_filing 2024" else ()),
+            )
+        ),
     ]
     # The four figures up to the last write, two after it, the connection closed; peak resident
     # never falls, and resident memory is never above it.

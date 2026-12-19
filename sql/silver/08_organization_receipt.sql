@@ -45,7 +45,7 @@ WITH individual AS (
     SELECT
         SUB_ID, CMTE_ID, NAME, CITY, STATE, ZIP_CODE, TRANSACTION_AMT, TRANSACTION_DT,
         TRANSACTION_TP, ENTITY_TP, RPT_TP, AMNDT_IND, MEMO_TEXT, IMAGE_NUM, FILE_NUM, OTHER_ID,
-        TRAN_ID
+        TRAN_ID, from_raw_filing
     FROM indiv
     WHERE (
             trim(ENTITY_TP) = 'ORG'
@@ -112,6 +112,7 @@ other AS (
     SELECT
         SUB_ID, CMTE_ID, NAME, CITY, STATE, ZIP_CODE, TRANSACTION_AMT, TRANSACTION_DT,
         TRANSACTION_TP, ENTITY_TP, RPT_TP, AMNDT_IND, MEMO_TEXT, IMAGE_NUM, FILE_NUM, TRAN_ID,
+        from_raw_filing,
         regexp_replace(upper(NAME), '[^A-Z0-9]', '', 'g') AS name_key
     FROM oth
     WHERE trim(ENTITY_TP) = 'ORG'
@@ -152,12 +153,14 @@ kept AS (
     -- materialize it.
     SELECT
         SUB_ID, CMTE_ID, NAME, CITY, STATE, ZIP_CODE, TRANSACTION_AMT, TRANSACTION_DT,
-        TRANSACTION_TP, ENTITY_TP, RPT_TP, AMNDT_IND, MEMO_TEXT, IMAGE_NUM, FILE_NUM, TRAN_ID
+        TRANSACTION_TP, ENTITY_TP, RPT_TP, AMNDT_IND, MEMO_TEXT, IMAGE_NUM, FILE_NUM, TRAN_ID,
+        from_raw_filing
     FROM classified_kept
     UNION ALL
     SELECT
         SUB_ID, CMTE_ID, NAME, CITY, STATE, ZIP_CODE, TRANSACTION_AMT, TRANSACTION_DT,
-        TRANSACTION_TP, ENTITY_TP, RPT_TP, AMNDT_IND, MEMO_TEXT, IMAGE_NUM, FILE_NUM, TRAN_ID
+        TRANSACTION_TP, ENTITY_TP, RPT_TP, AMNDT_IND, MEMO_TEXT, IMAGE_NUM, FILE_NUM, TRAN_ID,
+        from_raw_filing
     FROM other
     WHERE SUB_ID NOT IN (SELECT SUB_ID FROM mirrored)
 ),
@@ -215,6 +218,8 @@ SELECT
     kept.MEMO_TEXT AS memo_text,
     kept.IMAGE_NUM AS image_num,
     kept.FILE_NUM AS file_num,
+    -- A row the bulk files lack, read from the raw filing (sql/raw_receipt.sql, NEU-2206).
+    kept.from_raw_filing,
     -- Filed with no entity type, so the classifier put it here; the `oth` rows are all ORG.
     nullif(trim(kept.ENTITY_TP), '') IS NULL AS classified,
     -- A hybrid PAC's non-contribution-account money, as in contribution (NEU-2192): a 10, 10J or
