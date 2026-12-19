@@ -4,6 +4,16 @@ Every change to the dataset's tables or columns, newest first: a table or column
 renamed or retyped, or a column whose meaning changed. Each entry is dated by the change's merge
 and reaches the bucket with the next snapshot. Each table's schema is at `schema/<table>.json`.
 
+## 2026-12-19 — `raw_filing` added
+
+One table, an additive change: `raw_filing`, one row per electronic filing in the FEC's
+electronic-filing archive from 2008 on, with its committee, form, coverage and amendment chain, as
+`schema/raw_filing.json` describes it. Filter `counted` to keep the latest filing of each chain
+(and, for one committee's F3, F3X and F3P, the later of two chains ending on the same coverage
+end); an amendment replaces the filing it amends whole, so never sum across a chain. A cycle built
+before the table existed has no file of it until the backfill rebuilds it: read a table's cycles
+from `manifest.json`.
+
 ## 2026-11-25 — `leadership_pac`, `lobbyist_pac` and `bundling_report` added
 
 Three tables, an additive change, each from 2010 on, as their schemas describe them:

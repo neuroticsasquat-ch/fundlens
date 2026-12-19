@@ -1,0 +1,127 @@
+"""Refresh the vendored column lists of FEC's electronic-filing formats (`task fec:formats`).
+
+    python -m fundlens.fec.refresh_formats           # overwrite efiling_columns.csv
+    python -m fundlens.fec.refresh_formats --check   # exit 1 if it differs, writing nothing
+
+FEC's archive of electronic filings holds `eFilingFormats.zip` beside the day zips: for each
+format version a workbook (`v8.4 e-filing headers.xlsx`) listing, for each record type, the name
+of each of its fields in order. The reader (`fec.raw_filings`) names a record's fields from these
+lists, so they are vendored as one CSV of (version, record type, position, name) for the versions
+8.0 to 8.4, the ones the 2023-on archive holds. FEC published no workbook for 8.5, filed in from
+2025-09-02: the reader reads it with 8.4's lists (`raw_filings.UNPUBLISHED_FORMATS`).
+
+The one place fundlens opens FEC's workbooks; the pipeline and the tests read only the vendored
+CSV. Reading a workbook needs DuckDB's `excel` extension, which this tool installs on first use,
+so it is for a developer's container, never a worker.
+"""
+
+import argparse
+import csv
+import io
+import re
+import shutil
+import sys
+import tempfile
+import zipfile
+from pathlib import Path
+from urllib.request import Request, urlopen
+
+import duckdb
+
+from fundlens.settings import get_settings
+
+COLUMNS_CSV = Path(__file__).parent / "efiling_columns.csv"
+FORMATS_KEY = "bulk-downloads/electronic/eFilingFormats.zip"
+TIMEOUT_SECONDS = 120
+# The workbooks this project vendors: `FEC_v8x/v8 e-filing headers .xlsx`, `v8.4 e-filing
+# headers.xlsx`. The zip's other files are PDFs, whole-format workbooks and other versions'.
+_WORKBOOK = re.compile(r"eFilingFormats/FEC_v8x/v8(?:\.\d)? e-filing headers ?\.xlsx")
+_VERSION = re.compile(r"v?(\d+(?:\.\d+)?)")
+
+
+def fetch(archive_url: str, dest: Path) -> None:
+    """Download `eFilingFormats.zip` from FEC's bucket to `dest`."""
+    url = f"{archive_url.rstrip('/')}/{FORMATS_KEY}"
+    with urlopen(Request(url, headers={"User-Agent": "fundlens"}), timeout=TIMEOUT_SECONDS) as r:
+        with dest.open("wb") as out:
+            shutil.copyfileobj(r, out)
+
+
+def read_workbook(con: duckdb.DuckDBPyConnection, path: Path) -> list[tuple[str, str, int, str]]:
+    """(version, record type, position, name) for every field of every record type of one
+    workbook's first sheet: a row per record type, its version and type in the first two cells
+    and its field names in the rest."""
+    rows = con.execute(
+        "SELECT * FROM read_xlsx(?, header = false, all_varchar = true, range = 'A1:IZ300',"
+        " stop_at_empty = false)",
+        [str(path)],
+    ).fetchall()
+    fields: list[tuple[str, str, int, str]] = []
+    for row in rows:
+        cells = list(row)
+        while cells and cells[-1] is None:
+            cells.pop()
+        if len(cells) < 3 or cells[0] is None or cells[1] is None:
+            continue
+        match = _VERSION.fullmatch(cells[0].strip())
+        if match is None:
+            continue
+        version = match.group(1) if "." in match.group(1) else f"{match.group(1)}.0"
+        record_type = cells[1].strip()
+        for position, name in enumerate(cells[2:], start=1):
+            fields.append((version, record_type, position, (name or "").strip()))
+    return fields
+
+
+def vendored_rows(archive_url: str) -> list[tuple[str, str, int, str]]:
+    """Every field of every record type of FEC's versions 8.0 to 8.4, in a stable order."""
+    with tempfile.TemporaryDirectory() as tmp:
+        zip_path = Path(tmp) / "eFilingFormats.zip"
+        fetch(archive_url, zip_path)
+        con = duckdb.connect()
+        con.execute("INSTALL excel; LOAD excel")
+        fields: list[tuple[str, str, int, str]] = []
+        with zipfile.ZipFile(zip_path) as archive:
+            for member in sorted(archive.namelist()):
+                if not _WORKBOOK.fullmatch(member):
+                    continue
+                path = Path(tmp) / Path(member).name
+                path.write_bytes(archive.read(member))
+                fields.extend(read_workbook(con, path))
+    # A version's record type that two workbooks list is one list, the later sheet's.
+    unique = {
+        (version, record_type, position): name for version, record_type, position, name in fields
+    }
+    return sorted(
+        (version, record_type, position, name)
+        for (version, record_type, position), name in unique.items()
+    )
+
+
+def render(rows: list[tuple[str, str, int, str]]) -> str:
+    """`rows` as the vendored CSV's text."""
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator="\n")
+    writer.writerow(["version", "record_type", "position", "name"])
+    writer.writerows(rows)
+    return out.getvalue()
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Refresh the vendored e-filing column lists.")
+    parser.add_argument("--check", action="store_true", help="Compare only; write nothing.")
+    args = parser.parse_args(argv)
+    live = render(vendored_rows(get_settings().fec_archive_url))
+    if COLUMNS_CSV.exists() and COLUMNS_CSV.read_text() == live:
+        print(f"{COLUMNS_CSV.name}: unchanged")
+        return 0
+    if args.check:
+        print(f"{COLUMNS_CSV.name}: differs from FEC's")
+        return 1
+    COLUMNS_CSV.write_text(live)
+    print(f"{COLUMNS_CSV.name}: updated")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

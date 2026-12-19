@@ -633,3 +633,34 @@ bundling_report:
       What the report adds to its committee's bundled total. Per committee and half-year these sum
       to the greater of the half-year amount and the period amounts of the reports that hold no
       other; a superseded report, or one with no coverage end, adds 0. Sum this.
+raw_filing:
+  description: >-
+    One electronic filing from the FEC's electronic-filing archive (from 2008), one row per filing
+    number: its committee, form, coverage and the amendment chain it belongs to. `counted` marks
+    the filing that counts for its chain: the latest, since an amendment replaces the filing it
+    amends whole. Filter `counted` to read each committee's filings once; never sum a measure
+    across a chain's filings. Where two chains of one committee's F3, F3X or F3P end on the same
+    coverage end, only the later chain counts. Partitioned by cycle.
+  key: [cycle, source, source_record_id]
+  columns:
+    cycle: >-
+      The two-year election cycle, named by its even year: the coverage end's year, rounded up to
+      even; with no coverage end, the date signed's, then the archive day's.
+    source: Where the row comes from. `fec` for every row of v1.
+    source_record_id: The filing's FEC filing number.
+    jurisdiction: The regulator whose rules and ids the row follows. `US` (the FEC) for every row of v1.
+    committee_id: The FEC id of the committee that filed; null where the filing names none.
+    form: The form type as filed, amendments included (`F3XA`, `F3N`, ...).
+    report_code: The report's code as filed (`Q1`, `M7`, `12P`, ...); null where the form has none.
+    coverage_start: The first day the report covers; null when the filing gave none.
+    coverage_end: The last day the report covers; null when the filing gave none.
+    date_signed: The date the filing was signed; null when the filing gave none.
+    format_version: The version of the FEC's electronic-filing format the file is written in.
+    amends_file_num: The filing number this filing amends, as its header names it; null for an original.
+    chain_root_file_num: >-
+      The filing number of the original its amendment chain starts from, followed through each
+      filing's header; the filing's own number for an original, or for a chain whose original the
+      archive lacks.
+    counted: >-
+      True for the latest filing of its chain, and, among chains of one committee's F3, F3X or F3P
+      with the same coverage end, only for the later chain. Filter on it.

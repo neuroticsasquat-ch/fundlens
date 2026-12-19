@@ -1,0 +1,137 @@
+"""Raw electronic filings as FEC writes them, for the reader's tests (`fec.raw_filings`, NEU-3153).
+
+A filing is a `.fec` file: one record a line, its fields separated by the FS byte, the first the
+record's name. A record here is given as the positions it fills (`{3: "A1", 21: "10.50"}`), the
+way FEC's column lists number them from 1, and padded with empty fields to its width in format 8.4:
+SA 45, SC 38, SD 20, F3X 123, F3 93. `day_zip` zips filings as the archive's day zips are, one
+`<file number>.fec` each.
+"""
+
+import io
+import zipfile
+from collections.abc import Mapping, Sequence
+
+FS = "\x1c"
+# Each record type's width in format 8.4's list, and what an 8.5 record keeps of it (NEU-2181, Q3).
+WIDTH = {"SA": 45, "SC": 38, "SD": 20, "F3X": 123, "F3": 93, "F3P": 206, "F3L": 27, "F99": 15}
+
+
+def record(kind: str, name: str, at: Mapping[int, str] | None = None) -> str:
+    """One record of `kind` (`SA`, `F3X`), named `name` on its line (`SA11AI`, `F3XN`), with the
+    fields `at` gives by position and the rest empty."""
+    cells = [""] * WIDTH[kind]
+    cells[0] = name
+    for position, value in (at or {}).items():
+        cells[position - 1] = value
+    return FS.join(cells)
+
+
+def header(version: str = "8.4", amends: int | None = None) -> str:
+    """The `HDR` line: format version, and for an amendment `FEC-<file number>` of the filing it
+    amends and its amendment number."""
+    rpt_id, rpt_number = (f"FEC-{amends}", "1") if amends else ("", "")
+    return FS.join(["HDR", "FEC", version, "fundlens tests", "1.0", rpt_id, rpt_number, ""])
+
+
+def cover_f3x(
+    committee: str,
+    *,
+    form: str = "F3XN",
+    report: str = "Q2",
+    start: str = "20240401",
+    end: str = "20240630",
+    signed: str = "20240715",
+) -> str:
+    """A Form 3X cover: report code (10), coverage (14, 15) and date signed (22)."""
+    return record(
+        "F3X",
+        form,
+        {2: committee, 10: report, 14: start, 15: end, 22: signed},
+    )
+
+
+def cover_f3(
+    committee: str,
+    *,
+    form: str = "F3N",
+    report: str = "Q2",
+    start: str = "20240401",
+    end: str = "20240630",
+    signed: str = "20240715",
+) -> str:
+    """A Form 3 cover: report code (12), coverage (16, 17) and date signed (23)."""
+    return record("F3", form, {2: committee, 12: report, 16: start, 17: end, 23: signed})
+
+
+def schedule_a(
+    committee: str,
+    tran_id: str,
+    amount: str,
+    *,
+    line: str = "SA11AI",
+    last: str = "DONOR",
+    first: str = "PAT",
+    memo: str = "",
+    back_ref: str = "",
+    employer: str = "ACME",
+) -> str:
+    """An itemized receipt: transaction id (3), back reference (4), entity (6), name (8, 9), city
+    (15), state (16), zip (17), date (20), amount (21), employer (24), occupation (25), memo code
+    (43)."""
+    return record(
+        "SA",
+        line,
+        {
+            2: committee,
+            3: tran_id,
+            4: back_ref,
+            6: "IND",
+            8: last,
+            9: first,
+            15: "TOWSON",
+            16: "MD",
+            17: "21204",
+            20: "20240512",
+            21: amount,
+            24: employer,
+            25: "CLERK",
+            43: memo,
+        },
+    )
+
+
+def loan(committee: str, tran_id: str, amount: str, balance: str) -> str:
+    """A Schedule C loan: transaction id (3), lender (6), amount (19) and balance (21)."""
+    return record(
+        "SC", "SC/10", {2: committee, 3: tran_id, 6: "FIRST BANK", 19: amount, 21: balance}
+    )
+
+
+def debt(committee: str, tran_id: str, balance: str) -> str:
+    """A Schedule D debt: transaction id (3), creditor (5), balance at close (20)."""
+    return record("SD", "SD10", {2: committee, 3: tran_id, 5: "A VENDOR", 20: balance})
+
+
+def bundled(committee: str, tran_id: str, amount: str) -> str:
+    """A Form 3L bundled contribution: a Schedule A line named `SA3L`."""
+    return record("SA", "SA3L", {2: committee, 3: tran_id, 7: "A LOBBYIST LLC", 21: amount})
+
+
+def filing_file(version: str, lines: Sequence[str | bytes], *, amends: int | None = None) -> bytes:
+    """The bytes of one `.fec` file: its header, then `lines` (text, or bytes for a line that is
+    not UTF-8)."""
+    out = header(version, amends).encode() + b"\r\n"
+    for line in lines:
+        out += (line.encode() if isinstance(line, str) else line) + b"\r\n"
+    return out
+
+
+def day_zip(filings: Mapping[int, bytes], *, extra: Mapping[str, bytes] | None = None) -> bytes:
+    """A day zip: each filing as `<file number>.fec`, and any other file `extra` names."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for number, body in filings.items():
+            archive.writestr(f"{number}.fec", body)
+        for name, body in (extra or {}).items():
+            archive.writestr(name, body)
+    return buffer.getvalue()

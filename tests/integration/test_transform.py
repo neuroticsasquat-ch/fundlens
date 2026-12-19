@@ -24,7 +24,7 @@ from fundlens.resolve import normalize
 from fundlens.transform import seats
 from fundlens.transform.runner import ChecksFailed, fetch_bulk, register_bulk, render, write_order
 from fundlens.transform.seats import Race
-from tests import fec_fixture
+from tests import fec_filings, fec_fixture
 from tests.fake_fec import FakeFec, zipped
 from tests.fec_fixture import SAMPLE
 from tests.integration.conftest import cli_pointed_at, empty_store, scratch_database
@@ -47,6 +47,7 @@ TABLES: tuple[SilverTable, ...] = (
     "leadership_pac",
     "lobbyist_pac",
     "bundling_report",
+    "raw_filing",
 )
 # The fixture's filing for Maryland's 9th district, which the 2020 census did not draw.
 BAD = "H4MD09109"
@@ -569,6 +570,85 @@ def test_transform_writes_the_fixture_tables_and_the_marker(
     ]
 
 
+def put_filing_day(store: R2, name: str, filings: Mapping[int, bytes]) -> None:
+    """The electronic archive's day `name` in bronze, a `.fec` file for each filing."""
+    store.put(
+        paths.bronze_archive_zip("electronic", name, date(2026, 12, 1)),
+        fec_filings.day_zip(filings),
+    )
+
+
+def test_raw_filings_in_bronze_are_read_into_r2_by_day_and_one_filing_per_chain_counts(
+    store: R2, cli_env: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    cmte, other = "C00100001", "C00100002"
+    receipt = fec_filings.schedule_a(cmte, "A1", "1000.25")
+    # An original and two amendments, over two days.
+    put_filing_day(
+        store,
+        "20240715",
+        {
+            1001: fec_filings.filing_file("8.4", [fec_filings.cover_f3x(cmte), receipt]),
+            1002: fec_filings.filing_file(
+                "8.4", [fec_filings.cover_f3x(cmte, form="F3XA"), receipt], amends=1001
+            ),
+            # Another committee's report, filed again as a new filing that names nothing, and a
+            # filing in format 8.5 with a line that is not UTF-8.
+            2001: fec_filings.filing_file("8.4", [fec_filings.cover_f3x(other)]),
+            2002: fec_filings.filing_file("8.4", [fec_filings.cover_f3x(other, form="F3XT")]),
+        },
+    )
+    put_filing_day(
+        store,
+        "20251020",
+        {
+            1003: fec_filings.filing_file(
+                "8.4", [fec_filings.cover_f3x(cmte, form="F3XA"), receipt], amends=1002
+            ),
+            3001: fec_filings.filing_file(
+                "8.5",
+                [
+                    fec_filings.cover_f3x("C00100003", end="20251231"),
+                    fec_filings.schedule_a("C00100003", "A1", "5.00", last="SOLAGES")
+                    .encode()
+                    .replace(b"SOLAGES", b"SOL\xc9S"),
+                ],
+            ),
+        },
+    )
+    put_bronze(store)
+    seats_report()
+    caplog.set_level(logging.INFO, logger="fundlens")
+
+    result = transform()
+
+    assert result.exit_code == 0, result.output
+    filings = {row["source_record_id"]: row for row in read_silver(store, "raw_filing", tmp_path)}
+    # 2024's: 3001 ends in 2025, so is 2026's.
+    assert {n: row["counted"] for n, row in filings.items()} == {
+        1001: False,
+        1002: False,
+        1003: True,
+        2001: False,
+        2002: True,
+    }
+    assert {
+        row["chain_root_file_num"] for n, row in filings.items() if int(cast(int, n)) < 2000
+    } == {1001}
+    assert filings[1002]["amends_file_num"] == 1001
+    assert (filings[1003]["cycle"], filings[1003]["format_version"]) == (2024, "8.4")
+    # Each day's Parquet is in R2, and the box's scratch holds none of it.
+    prefixes = {key.rsplit("/", 1)[0] for key in store.list_keys("parsed/")}
+    assert prefixes == {
+        "parsed/electronic/20240715/2026-12-01",
+        "parsed/electronic/20251020/2026-12-01",
+    }
+    scratch = paths.scratch_dir(cli_env)
+    assert [path for path in scratch.rglob("*") if path.is_file()] == []
+    assert "raw filings 2024: 2 days in bronze, 2 read now" in caplog.text
+    assert "1 lines not UTF-8" in caplog.text
+
+
 def test_transform_logs_each_check_write_and_upload_after_the_last_model(
     store: R2, cli_env: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -593,6 +673,7 @@ def test_transform_logs_each_check_write_and_upload_after_the_last_model(
         "leadership_pac 2024: ",
         "lobbyist_pac 2024: ",
         "bundling_report 2024: ",
+        "raw_filing 2024: ",
         "write ",
         "upload ",
     )
@@ -630,6 +711,8 @@ def test_transform_logs_each_check_write_and_upload_after_the_last_model(
         " 1 designated D the file lacks; 0 file rows name no committee of the cycle",
         "lobbyist_pac 2024: 2 lobbyist/registrant PACs",
         "bundling_report 2024: 11 reports, 1 superseded; bundled total $118,500.00 at 3 recipients",
+        # The fixture cycle's bronze holds no electronic-filing day (NEU-3153).
+        "raw_filing 2024: 0 filings in 0 chains, 0 amendments, 0 counted",
         *(f"write {table} 2024" for table in write_order(tables)),
         *(
             f"upload {paths.silver_partition(table, 2024, BUILD)}/{paths.part(0)}"
@@ -661,6 +744,8 @@ def test_transform_logs_each_check_write_and_upload_after_the_last_model(
         if m.startswith("memory after ") or m in starts
     ]
     assert named == [
+        # The raw filings are read before the views are registered (NEU-3153).
+        ("memory", "raw filings 2024"),
         ("memory", "views 2024"),
         *(entry for start, step in paired for entry in (("start", start), ("memory", step))),
     ]
