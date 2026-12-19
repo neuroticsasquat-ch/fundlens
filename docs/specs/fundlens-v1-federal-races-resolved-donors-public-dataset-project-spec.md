@@ -137,6 +137,7 @@ R2 `fundlens-data`:
 ```
 bronze/cycle=2026/indiv/2026-11-02.zip          one object per (cycle, file, download date); historical cycles download once (zips, and CSVs FEC does not rewrite)
 bronze/cycle=2026/<file>/2026-11-02.csv         a CSV file as downloaded; an undated file is kept under each cycle extracted
+bronze/electronic/20240101/2026-11-02.zip       one FEC electronic-filing day zip as downloaded, one object per (day, download date); a day FEC rewrote is downloaded again (NEU-3152; every-FEC-dollar spec §3.1)
 silver/<table>/cycle=<cycle>/build=<build_id>/part-0000.parquet   zstd, row groups ≤ 1M rows
 silver/contribution/cycle=<cycle>/build=<build_id>/bucket=<00..ff>/part-*.parquet   bucket = donor_id % 256, zero-padded hex
 resolution/build=<build_id>/{crosswalk,adjudication}.parquet       snapshot taken at publish

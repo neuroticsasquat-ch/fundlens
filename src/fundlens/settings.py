@@ -88,6 +88,14 @@ class Settings(BaseSettings):
         default="https://www.fec.gov/files/bulk-downloads", alias="FEC_BULK_URL"
     )
 
+    # The public bucket behind FEC's daily archives (`fec.files.ARCHIVES`), listed and read by
+    # key: `www.fec.gov` answered 0-byte bodies for 915 day zips under load (NEU-2181, Q1). A fake
+    # server's address in the tests.
+    fec_archive_url: str = Field(
+        default="https://cg-519a459a-0ea3-42c2-b7bc-fa1143481f74.s3-us-gov-west-1.amazonaws.com",
+        alias="FEC_ARCHIVE_URL",
+    )
+
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
 
     # Zone purge at publish (spec §5.5, §10.2). Both unset in dev and CI, where there is no zone

@@ -18,6 +18,10 @@ the cycle's folder (`2024/committee_summary_2024.csv`), per cycle under `data.fe
 (`data.fec.gov/leadership2024.csv`), or an undated file, one for every cycle
 (`data.fec.gov/lobbyist.csv`). A zip with no pattern is at `<cycle>/<name><yy>.zip`. A file this
 catalogue does not list is neither downloaded nor read.
+
+A day archive (`DayArchive`) is catalogued beside the bulk files and is a different kind of
+entry: one zip per day, not per cycle, listed from FEC's bucket and not given by a URL pattern
+(spec §9, ADR-0018).
 """
 
 import csv
@@ -46,6 +50,9 @@ FecFile = Literal[
     "lobbyist",
     "lobbyist_bundle",
 ]
+
+# The archives of FEC's bucket fundlens reads, by their bronze folder's name.
+ArchiveName = Literal["electronic"]
 
 # How a bulk file is published: a zipped pipe-delimited text file, or a CSV with a header row.
 Format = Literal["zip", "csv"]
@@ -190,6 +197,31 @@ class BulkFile:
             return list(self.columns)
         text = package_files("fundlens.fec").joinpath("headers", self.header_file).read_text()
         return text.strip().split(",")
+
+
+@dataclass(frozen=True)
+class DayArchive:
+    """One of FEC's daily archives: a zip per day under one prefix of its public bucket.
+
+    Not a bulk file: it has no cycle, so its objects are found by listing the bucket, and its days
+    are bronze's `bronze/<name>/<day>/` (`paths.bronze_archive_dir`).
+    """
+
+    name: ArchiveName
+    # Every key of the archive starts with this, below the bucket's root.
+    prefix: str
+    # The first day extract keeps by default: the 2023-on window (spec §9).
+    first_day: date
+
+
+ARCHIVES: dict[ArchiveName, DayArchive] = {
+    archive.name: archive
+    for archive in (
+        # The electronic filings, `bulk-downloads/electronic/<yyyymmdd>.zip`, a range zip
+        # (`19970620-20010201.zip`) or a `_2.zip`, the day's later zip, being days like any other.
+        DayArchive("electronic", "bulk-downloads/electronic/", date(2023, 1, 1)),
+    )
+}
 
 
 CATALOGUE: dict[FecFile, BulkFile] = {

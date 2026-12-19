@@ -31,9 +31,11 @@ def seed() -> str:
     build_id = paths.format_build_id(datetime.now(UTC))
     with FakeFec().running() as fec:
         fec_fixture.serve(fec)
-        # The CLI reads its settings from the environment; only the FEC address and the
-        # overrides are the seed's.
+        # The CLI reads its settings from the environment; only the FEC addresses and the
+        # overrides are the seed's. The fake lists no day zips: a run's archive extract must not
+        # reach FEC's real bucket.
         os.environ["FEC_BULK_URL"] = fec.url
+        os.environ["FEC_ARCHIVE_URL"] = fec.url
         os.environ["OVERRIDES_PATH"] = str(NO_OVERRIDES)
         get_settings.cache_clear()
         try:
@@ -46,7 +48,11 @@ def seed() -> str:
             if code:
                 raise SystemExit(f"fundlens run exited {code}")
         finally:
-            del os.environ["FEC_BULK_URL"], os.environ["OVERRIDES_PATH"]
+            del (
+                os.environ["FEC_BULK_URL"],
+                os.environ["FEC_ARCHIVE_URL"],
+                os.environ["OVERRIDES_PATH"],
+            )
             get_settings.cache_clear()
     typer.echo(f"seeded cycle {fec_fixture.CYCLE} as build {build_id}")
     return build_id

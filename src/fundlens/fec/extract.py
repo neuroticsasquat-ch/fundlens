@@ -106,7 +106,7 @@ def _retryable(exc: Exception) -> bool:
     )
 
 
-def _with_retries[T](what: str, attempt: Callable[[], T], sleep: Sleep) -> T:
+def with_retries[T](what: str, attempt: Callable[[], T], sleep: Sleep) -> T:
     for n in range(1, ATTEMPTS + 1):
         try:
             return attempt()
@@ -119,13 +119,13 @@ def _with_retries[T](what: str, attempt: Callable[[], T], sleep: Sleep) -> T:
     raise AssertionError("unreachable")
 
 
-def _request(url: str, method: str) -> Request:
+def request(url: str, method: str) -> Request:
     return Request(url, method=method, headers={"User-Agent": USER_AGENT})
 
 
 def _head(url: str) -> Source:
     # urllib follows FEC's redirect to S3 and keeps the method HEAD.
-    with urlopen(_request(url, "HEAD"), timeout=TIMEOUT_SECONDS) as response:
+    with urlopen(request(url, "HEAD"), timeout=TIMEOUT_SECONDS) as response:
         return Source.from_headers(url, response.headers)
 
 
@@ -145,7 +145,7 @@ def _download(file: BulkFile, url: str, dest: Path) -> Source:
     dest.parent.mkdir(parents=True, exist_ok=True)
     partial = dest.with_name(dest.name + ".part")
     try:
-        with urlopen(_request(url, "GET"), timeout=TIMEOUT_SECONDS) as response:
+        with urlopen(request(url, "GET"), timeout=TIMEOUT_SECONDS) as response:
             # This response's own headers, not the HEAD's: the file may have changed in between.
             source = Source.from_headers(url, response.headers)
             with partial.open("wb") as out:
@@ -188,7 +188,7 @@ def _drop_historical(data_dir: Path, current: int) -> None:
     bronze = data_dir / "bronze"
     if not bronze.is_dir():
         return
-    for cycle_dir in bronze.iterdir():
+    for cycle_dir in bronze.glob("cycle=*"):
         if cycle_dir.is_dir() and cycle_dir.name != f"cycle={current}":
             shutil.rmtree(cycle_dir)
 
@@ -208,7 +208,7 @@ def extract_file(
     keep_local = cycle == current_cycle(today)
     local_dir = paths.local_path(data_dir, paths.bronze_dir(cycle, file.name))
 
-    remote = _with_retries(f"HEAD {url}", lambda: _head(url), sleep)
+    remote = with_retries(f"HEAD {url}", lambda: _head(url), sleep)
     newest = _newest(store, cycle, file.name)
     if newest is not None and newest[1] == remote:
         key = newest[0]
@@ -224,7 +224,7 @@ def extract_file(
     bronze_key = paths.bronze_csv if file.format == "csv" else paths.bronze_zip
     key = bronze_key(cycle, file.name, today)
     local = paths.local_path(data_dir, key)
-    source = _with_retries(f"GET {url}", lambda: _download(file, url, local), sleep)
+    source = with_retries(f"GET {url}", lambda: _download(file, url, local), sleep)
     try:
         store.put(key, local, metadata=source.metadata())
     finally:
