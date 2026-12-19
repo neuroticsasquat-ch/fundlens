@@ -25,8 +25,9 @@ from opentelemetry import trace
 
 from fundlens import __version__, paths, pipeline
 from fundlens.api.app import openapi_json
+from fundlens.fec import archive as fec_archive
 from fundlens.fec import extract as fec_extract
-from fundlens.fec.files import CATALOGUE, current_cycle
+from fundlens.fec.files import ARCHIVES, CATALOGUE, current_cycle
 from fundlens.heartbeat import JobFamily, heartbeat_for
 from fundlens.load import gold as gold_load
 from fundlens.logging import configure_logging
@@ -235,6 +236,53 @@ def api(
 
 def _new_build_id() -> str:
     return paths.format_build_id(datetime.now(UTC))
+
+
+def _iso_date(value: str | None, hint: str) -> date | None:
+    if value is None:
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError as exc:
+        raise typer.BadParameter("not a date, YYYY-MM-DD", param_hint=hint) from exc
+
+
+@app.command("extract-archive")
+# No family, like `extract`: a hand run of a wider window must not push the weekly monitor up.
+@step("extract-archive")
+def extract_archive(
+    since: Annotated[
+        str | None,
+        typer.Option(
+            help="The first day to extract, YYYY-MM-DD. Default: 2023-01-01, the window the"
+            " weekly run keeps current."
+        ),
+    ] = None,
+    until: Annotated[
+        str | None, typer.Option(help="The last day to extract, YYYY-MM-DD. Default: today.")
+    ] = None,
+) -> None:
+    """Download FEC's daily electronic-filing zips into R2 bronze, any day whose size or
+    Last-Modified differs from bronze's newest object for it again, as a new dated object
+    (spec §9, ADR-0018)."""
+    first, last = _iso_date(since, "--since"), _iso_date(until, "--until")
+    settings = get_settings()
+    try:
+        results = fec_archive.extract_archive(
+            ARCHIVES["electronic"],
+            R2.from_settings(settings),
+            bucket_url=settings.fec_archive_url,
+            data_dir=settings.data_dir,
+            today=_today(),
+            since=first,
+            until=last,
+        )
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc), param_hint="--since") from exc
+    fetched = [day for day in results if day.downloaded]
+    typer.echo(f"electronic: {len(results)} days, {len(fetched)} downloaded")
+    for day in fetched:
+        typer.echo(f"{day.name}: downloaded {day.key}")
 
 
 @app.command()
@@ -1043,8 +1091,14 @@ def _stages(
             # Every cycle's, training the model under this build: nothing resolved yet.
             resolve(full=True, build_id=build_id)
 
+    def extract_stage() -> None:
+        # The archive first: the `extracted` marker is the bulk files' extract's last write, so a
+        # failed archive leaves the step to run again on a resume.
+        extract_archive(since=None, until=None)
+        extract(cycle=cycle, file=None, build_id=build_id)
+
     return {
-        "extract": lambda: extract(cycle=cycle, file=None, build_id=build_id),
+        "extract": extract_stage,
         "transform": transform_stage,
         "resolve": resolve_stage,
         "load": lambda: load(cycle=cycle, build_id=build_id),
