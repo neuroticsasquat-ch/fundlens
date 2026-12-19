@@ -83,8 +83,9 @@ class ExtractedDay:
 def parse_listing(body: bytes, archive: DayArchive) -> tuple[list[ListedDay], str | None]:
     """The day zips of one page of a bucket listing, and the token of the next page, if any.
 
-    A key that is not a day zip is skipped with a warning (the listing is of the archive's prefix),
-    as is one whose first eight digits are not a date.
+    A key that is not a day zip is skipped (the listing is of the archive's prefix), with a warning
+    unless it is one of the archive's known `other_files`; a key whose first eight digits are not a
+    date is skipped with a warning.
     """
     root = ElementTree.fromstring(body)
     days: list[ListedDay] = []
@@ -94,9 +95,10 @@ def parse_listing(body: bytes, archive: DayArchive) -> tuple[list[ListedDay], st
         modified = item.findtext(f"{_S3}LastModified")
         if key is None or size is None or modified is None:
             raise DownloadError(f"a listed object lacks its key, size or last-modified: {key}")
-        match = _DAY_KEY.fullmatch(key.removeprefix(archive.prefix))
+        name = key.removeprefix(archive.prefix)
+        match = _DAY_KEY.fullmatch(name)
         if match is None:
-            if key != archive.prefix:
+            if key != archive.prefix and name not in archive.other_files:
                 log.warning("%s: not a day zip, skipped", key)
             continue
         try:

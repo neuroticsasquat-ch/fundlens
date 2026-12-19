@@ -212,6 +212,9 @@ class DayArchive:
     prefix: str
     # The first day extract keeps by default: the 2023-on window (spec §9).
     first_day: date
+    # Names below the prefix that FEC keeps beside the days and that are known not to be days: the
+    # listing skips these quietly, and warns of any other key that is not a day.
+    other_files: frozenset[str] = frozenset()
 
 
 ARCHIVES: dict[ArchiveName, DayArchive] = {
@@ -219,7 +222,14 @@ ARCHIVES: dict[ArchiveName, DayArchive] = {
     for archive in (
         # The electronic filings, `bulk-downloads/electronic/<yyyymmdd>.zip`, a range zip
         # (`19970620-20010201.zip`) or a `_2.zip`, the day's later zip, being days like any other.
-        DayArchive("electronic", "bulk-downloads/electronic/", date(2023, 1, 1)),
+        # `eFilingFormats.zip` (the formats' column lists, NEU-3153) and `efile readme.txt` sit
+        # beside the days.
+        DayArchive(
+            "electronic",
+            "bulk-downloads/electronic/",
+            date(2023, 1, 1),
+            frozenset({"eFilingFormats.zip", "efile readme.txt"}),
+        ),
     )
 }
 
