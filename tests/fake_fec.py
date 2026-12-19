@@ -10,12 +10,18 @@ import threading
 import zipfile
 from collections.abc import Generator
 from contextlib import contextmanager
+from datetime import UTC
+from email.utils import parsedate_to_datetime
+from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
 
 # What FEC's bucket sent for a 2024 file on the day this was written.
 LAST_MODIFIED = "Fri, 30 Oct 2026 05:43:50 GMT"
 ZIP = "application/zip"
 CSV = "text/csv"
+# Where FEC's bucket keeps the electronic archive; the fake is its root (FEC_ARCHIVE_URL).
+ELECTRONIC = "/bulk-downloads/electronic/"
 
 
 def zipped(member: str, text: str | bytes) -> bytes:
@@ -34,6 +40,8 @@ class FakeFec:
         self.failures: dict[str, list[int]] = {}
         # (method, path) of every request, in arrival order.
         self.requests: list[tuple[str, str]] = []
+        # Keys a bucket listing answers with at most per page, FEC's own being 1,000.
+        self.page_size = 1000
         self.url = ""
 
     def serve(
@@ -58,8 +66,56 @@ class FakeFec:
         self.files[path] = (body, last_modified, content_type)
         return path
 
+    def serve_day(
+        self, name: str, body: bytes | None = None, last_modified: str = LAST_MODIFIED
+    ) -> str:
+        """Publish the electronic archive's day zip `name` (`20240101`, `20240101_2`); its path."""
+        return self.serve_path(
+            f"{ELECTRONIC}{name}.zip",
+            body or zipped("1.fec", f"filing|{name}\n"),
+            last_modified=last_modified,
+        )
+
     def gets(self) -> list[str]:
-        return [path for method, path in self.requests if method == "GET"]
+        """The paths of every GET that was not a bucket listing."""
+        return [
+            path for method, path in self.requests if method == "GET" and "list-type" not in path
+        ]
+
+    def listings(self) -> list[str]:
+        """The query of every bucket listing asked for."""
+        return [
+            urlsplit(path).query
+            for method, path in self.requests
+            if method == "GET" and "list-type" in path
+        ]
+
+    def _listing(self, query: str) -> bytes:
+        """S3's ListObjectsV2 answer for `query`: the served paths under its prefix, paged."""
+        params = parse_qs(query)
+        prefix = params["prefix"][0]
+        keys = sorted(path.removeprefix("/") for path in self.files)
+        keys = [key for key in keys if key.startswith(prefix)]
+        start = int(params["continuation-token"][0]) if "continuation-token" in params else 0
+        page = keys[start : start + self.page_size]
+        truncated = start + self.page_size < len(keys)
+        contents = ""
+        for key in page:
+            body, last_modified, _ = self.files["/" + key]
+            stamp = parsedate_to_datetime(last_modified).astimezone(UTC)
+            contents += (
+                f"<Contents><Key>{escape(key)}</Key>"
+                f"<LastModified>{stamp:%Y-%m-%dT%H:%M:%S}.000Z</LastModified>"
+                f"<Size>{len(body)}</Size></Contents>"
+            )
+        token = f"<NextContinuationToken>{start + self.page_size}</NextContinuationToken>"
+        return (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">'
+            f"<Prefix>{escape(prefix)}</Prefix><KeyCount>{len(page)}</KeyCount>"
+            f"<IsTruncated>{str(truncated).lower()}</IsTruncated>"
+            f"{token if truncated else ''}{contents}</ListBucketResult>"
+        ).encode()
 
     def _handler(self) -> type[BaseHTTPRequestHandler]:
         fake = self
@@ -73,6 +129,15 @@ class FakeFec:
 
             def _answer(self, *, with_body: bool) -> None:
                 fake.requests.append((self.command, self.path))
+                if "list-type" in self.path:
+                    listing = fake._listing(urlsplit(self.path).query)  # pyright: ignore[reportPrivateUsage]
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/xml")
+                    self.send_header("Content-Length", str(len(listing)))
+                    self.end_headers()
+                    if with_body:
+                        self.wfile.write(listing)
+                    return
                 pending = fake.failures.get(self.path)
                 if with_body and pending:
                     self.send_error(pending.pop(0))

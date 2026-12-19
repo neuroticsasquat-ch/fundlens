@@ -114,6 +114,19 @@ def bronze_csv(cycle: int, file: str, download_date: date) -> str:
     return f"{bronze_dir(cycle, file)}{download_date.isoformat()}.csv"
 
 
+def bronze_archive_dir(archive: str, name: str) -> str:
+    """Every download of one day of one FEC day archive: `bronze/<archive>/<name>/`.
+
+    `name` is the day zip's own: `20240101`, `20240101_2` for the day's second zip, or the range
+    zip's `19970620-20010201`."""
+    return f"bronze/{archive}/{name}/"
+
+
+def bronze_archive_zip(archive: str, name: str, download_date: date) -> str:
+    """One day zip, as downloaded on `download_date`: `bronze/<archive>/<name>/<date>.zip`."""
+    return f"{bronze_archive_dir(archive, name)}{download_date.isoformat()}.zip"
+
+
 def download_date_of(key: str) -> str:
     """The ISO download date a bronze key ends in, zip or CSV: `2026-11-02` for
     `bronze/cycle=2026/indiv/2026-11-02.zip`. Raises `ValueError` for any other key."""

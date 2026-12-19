@@ -323,3 +323,25 @@ def test_yes_without_scheduled_is_a_usage_error(fake_pipeline: FakePipeline) -> 
 
     assert result.exit_code == 2, result.output
     assert fake_pipeline.calls == []
+
+
+def test_the_extract_stage_extracts_the_archive_before_the_bulk_files_that_write_the_marker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[str, dict[str, object]]] = []
+
+    def archive(**kwargs: object) -> None:
+        calls.append(("archive", kwargs))
+
+    def extract(**kwargs: object) -> None:
+        calls.append(("extract", kwargs))
+
+    monkeypatch.setattr(cli, "extract_archive", archive)
+    monkeypatch.setattr(cli, "extract", extract)
+
+    cli._stages(2026, BUILD)["extract"]()  # pyright: ignore[reportPrivateUsage]
+
+    assert calls == [
+        ("archive", {"since": None, "until": None}),
+        ("extract", {"cycle": 2026, "file": None, "build_id": BUILD}),
+    ]

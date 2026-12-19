@@ -58,6 +58,7 @@ Bulk files are catalogued only in `fundlens.fec.files`: a file outside the file 
 | `leadership` | Leadership PACs and sponsors | csv | `data.fec.gov/leadership<yyyy>.csv` | 2010 | M4 | NEU-2174 |
 | `lobbyist` | Lobbyist/registrant committees | csv | `data.fec.gov/lobbyist.csv` | undated: one file, labelled 2007–2026 | M4 | NEU-2174 |
 | `lobbyist_bundle` | Lobbyist bundled filings | csv | `data.fec.gov/lobbyist_bundle.csv` | undated: one file, labelled 2009–2026 | M4 | NEU-2174 |
+| `electronic` (a day archive) | Electronically filed reports (.fec) | one zip per day | bucket key `bulk-downloads/electronic/<yyyymmdd>.zip` | 2000-10-15, kept from 2023-01-01 | M5 | NEU-3152 |
 
 - The page links every file above for each cycle from its first to 2026, with no gap.
 - `weball` and `webk` have no header file on FEC's site: the page links one for `oppexp` and for each of v1's six, and `data_dictionaries/<file>_header_file.csv` was a 404 for both on 2026-11-05 (`docs/measurements/summary-files-2024.md`, its header-sources row). Their column lists are vendored from FEC's file descriptions (NEU-2142).
@@ -66,6 +67,7 @@ Bulk files are catalogued only in `fundlens.fec.files`: a file outside the file 
 - Every cycle of the three outside-spending files, 2010 to 2026, was read through `register_bulk` on 2026-11-24 with no cast failing (`docs/specs/NEU-2164-outside-spending-csvs-catalogue-fixture.md` §5). The 24/48-hour file's header row is lower case. Dates are `DD-MON-YY` in `ie_24_48` and `ElectioneeringComm`, `YYYYMMDD` in `CommunicationCosts`. `CommunicationCosts` carries the itemized files' transaction key, so its view reads a repeated row once.
 - `ElectioneeringComm` starts in 2010, not 2008 as the Linear tickets said until this spec was written: the page links nine files, 2010 to 2026, and `2008/ElectioneeringComm_2008.csv` was a 404 on 2026-11-18.
 - `leadership` exists for even years only, 2010–2026: `leadership2008.csv` and every odd year tried (2009, 2011, 2023, 2025) answered 404 on 2026-11-25. Each file holds one row per leadership PAC of its cycle. The two undated files hold every cycle from 2010: `lobbyist.csv` Form 1s filed from 2009-03-10, `lobbyist_bundle.csv` reports whose coverage ends from 2009-04-30, each placed in a cycle by its own date. All three are read through `register_bulk` with no cast failing (`docs/measurements/leadership-lobbyist-2024.md` Q1, Q12; §7.1).
+- **The electronic-filing archive is a day archive, not a bulk file** (NEU-3152; §9, ADR-0018). `fundlens.fec.files.ARCHIVES` catalogues it beside `CATALOGUE`: one zip per day under `bulk-downloads/electronic/` in FEC's public bucket (`FEC_ARCHIVE_URL`), found by listing the bucket anonymously (`list-type=2`) with each key's size and `Last-Modified`, and downloaded from the bucket by key, since `www.fec.gov`'s redirect answered 0-byte bodies for 915 day zips under load (`docs/spikes/raw-electronic-filings.md` Q1). A day is the zip's own name: `20240101`, `20240101_2` (three days have a second zip) or a range zip (`19970620-20010201`, `20010201-20010403`), all days like any other. Bronze keeps each as downloaded, `bronze/electronic/<day>/<download date>.zip`, with the listed size and `Last-Modified` as object metadata. A day whose newest object's size or `Last-Modified` differs from the listing is downloaded again as a new dated object, since FEC adds filings to past days (Q1j); one that matches is not fetched. The selector is a range of days, a range zip dated by its first: `fundlens extract-archive --since --until`, by default 2023-01-01 to today, which the weekly run's extract step runs first. Its zips never stay on the box (ADR-0002), and it writes no marker: the `extracted` marker is the bulk files'. Reading the zips is NEU-3153's.
 
 ### 3.2 On FEC's page and not read
 
@@ -79,10 +81,9 @@ Bulk files are catalogued only in `fundlens.fec.files`: a file outside the file 
 | `FalseFictitiousFilings.csv` | False and fictitious filings | one file, labelled 2016–2026 | No money |
 | Postgres dump files | Postgres database dump files | one listing, "1975 to present" | Schedules A, B and E and committee history again: they duplicate the bulk files |
 | Senate filings at `docquery.fec.gov/senate/` | Senate unofficial electronic filings | 2008–2018 | Already in `indiv` |
-| Daily `.fec` archives under `electronic/` | Electronically filed reports (.fec) | by day | Read from M5: moves to §3.1 when NEU-3152 catalogues it (§9) |
 | Daily `.fec` archives under `paper/` | Paper filed reports (.fec) | by day | Over 99% of its Schedule A money is 2006–2018's, 64% of it Senate campaigns' receipts, which FEC keys into the bulk files; it holds almost nothing since 2019. The paper filings fundlens lacks are fetched by file number instead (NEU-3157; §9, ADR-0018) |
 
-The page has 26 download entries, each under its own label: v1's six, §3.1's ten and the ten rows above. A file FEC adds to the page later goes in one of the two tables, by the ticket that notices it.
+The page has 26 download entries, each under its own label: v1's six, §3.1's ten bulk files and the day archive of the electronic filings, and the nine rows above. A file FEC adds to the page later goes in one of the two tables, by the ticket that notices it.
 
 ## 4. Reported totals (M1)
 

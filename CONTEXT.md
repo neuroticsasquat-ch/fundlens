@@ -306,6 +306,10 @@ _Avoid_: latest model, newest model (a newer one may be saved and not live)
 The regulator bulk files fundlens reads. A file outside it is neither downloaded nor read.
 _Avoid_: file list, registry, manifest (the manifest is a snapshot's)
 
+**Day archive**:
+A regulator archive published as one zip per day, not per cycle, such as FEC's electronic filings. It is catalogued apart from the bulk files (`fec.files.ARCHIVES`), found by listing the regulator's bucket, and kept in bronze by day. A day is downloaded again when its size or `Last-Modified` changes, because the regulator adds filings to past days.
+_Avoid_: daily file, filing dump, electronic file
+
 **Undated file**:
 A regulator bulk file published once for every cycle, not once per cycle. Bronze keeps a copy under each cycle extracted, so a cycle rebuilds from its own bronze alone.
 _Avoid_: global file, cycle-less file, shared file
