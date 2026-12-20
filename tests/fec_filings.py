@@ -74,6 +74,7 @@ def schedule_a(
     memo: str = "",
     back_ref: str = "",
     employer: str = "ACME",
+    entity: str = "IND",
 ) -> str:
     """An itemized receipt: transaction id (3), back reference (4), entity (6), name (8, 9), city
     (15), state (16), zip (17), date (20), amount (21), employer (24), occupation (25), memo code
@@ -85,7 +86,7 @@ def schedule_a(
             2: committee,
             3: tran_id,
             4: back_ref,
-            6: "IND",
+            6: entity,
             8: last,
             9: first,
             15: "TOWSON",

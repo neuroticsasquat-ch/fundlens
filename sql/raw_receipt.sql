@@ -53,7 +53,8 @@
 -- 4. The memo parent (NEU-2275). A memo line's raw row names its parent by `BACK_REF_TRAN_ID`, which
 --    the bulk files drop. `raw_memo_parent` has one row for each such line of a counted filing
 --    whose parent is on the same filing's Schedule A, and says whether the line is a gift of its
---    own: only when the parent is no memo line and the bulk files hold no row of it. The orphaned
+--    own: only when the parent is no memo line and no row of `indiv` or `oth`, neither one the
+--    bulk files hold nor one this model adds (2., NEU-3285). The orphaned
 --    attribution rule (04_contribution.sql, NEU-2198) drops the lines it says are not, and keeps
 --    its own verdict on every line with no row here (no `BACK_REF_TRAN_ID`, a parent on no
 --    Schedule A of the filing, a filing that is not read).
@@ -138,27 +139,6 @@ WHERE later.counted
     AND later.source_record_id NOT IN (SELECT filing FROM raw_bulk_filing)
     AND earlier.source_record_id IN (SELECT filing FROM raw_bulk_filing);
 
--- A memo line's parent (NEU-2275): one hop. A parent that is itself a memo line ends the chain, as
--- one the bulk files hold does, so the parent's own parent is never read. A row naming its own
--- TRAN_ID names no parent (4 rows in 2024).
-CREATE TEMP TABLE raw_memo_parent AS
-SELECT
-    child.filing,
-    child.tran_id,
-    NOT parent.is_memo AND NOT EXISTS (
-        SELECT 1 FROM raw_bulk_key AS held
-        WHERE held.FILE_NUM = child.filing AND held.TRAN_ID = child.back_ref
-    ) AS is_gift
-FROM raw_schedule_a AS child
-JOIN raw_schedule_a AS parent
-    ON parent.filing = child.filing AND parent.tran_id = child.back_ref
-WHERE child.is_memo
-    AND child.back_ref IS NOT NULL
-    AND child.back_ref <> child.tran_id
-QUALIFY row_number() OVER (PARTITION BY child.filing, child.tran_id ORDER BY parent.line) = 1;
-
-DROP TABLE raw_bulk_key;
-
 CREATE TEMP TABLE raw_missing AS
 SELECT raw_schedule_a.filing, raw_schedule_a.tran_id
 FROM raw_schedule_a
@@ -208,6 +188,36 @@ JOIN raw_filing AS f ON f.source_record_id = s.filing
 JOIN raw_missing AS m ON m.filing = s.filing AND m.tran_id = upper(s.tran_id)
 WHERE s.entity IN ('IND', 'ORG')
 QUALIFY row_number() OVER (PARTITION BY s.filing, upper(s.tran_id) ORDER BY s.line) = 1;
+
+-- A memo line's parent (NEU-2275): one hop. A parent that is itself a memo line ends the chain, as
+-- one the bulk files hold does, so the parent's own parent is never read. A row naming its own
+-- TRAN_ID names no parent (4 rows in 2024). Built after `raw_recovered`: a parent the recovery adds
+-- is a row of `indiv` as one the bulk files hold is, so its lines are its attribution and no gift
+-- of their own (NEU-3285; Fairshake's $14,000,000 gift and its two $7,000,000 lines, counted
+-- twice). A parent the recovery does not add (an entity that is neither IND nor ORG, a filing
+-- left to the bulk files) is no row of `indiv`, and its lines stay a gift.
+CREATE TEMP TABLE raw_memo_parent AS
+SELECT
+    child.filing,
+    child.tran_id,
+    NOT parent.is_memo
+    AND NOT EXISTS (
+        SELECT 1 FROM raw_bulk_key AS held
+        WHERE held.FILE_NUM = child.filing AND held.TRAN_ID = child.back_ref
+    )
+    AND NOT EXISTS (
+        SELECT 1 FROM raw_recovered AS added
+        WHERE added.FILE_NUM = child.filing AND added.TRAN_ID = child.back_ref
+    ) AS is_gift
+FROM raw_schedule_a AS child
+JOIN raw_schedule_a AS parent
+    ON parent.filing = child.filing AND parent.tran_id = child.back_ref
+WHERE child.is_memo
+    AND child.back_ref IS NOT NULL
+    AND child.back_ref <> child.tran_id
+QUALIFY row_number() OVER (PARTITION BY child.filing, child.tran_id ORDER BY parent.line) = 1;
+
+DROP TABLE raw_bulk_key;
 
 DROP TABLE raw_schedule_a;
 DROP TABLE raw_bulk_filing;

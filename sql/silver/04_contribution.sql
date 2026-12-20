@@ -339,9 +339,11 @@ HAVING sum(earlier.rows) * 2 >= original.rows;
 -- 08_organization_receipt.sql read these lines as counted rows too.
 -- Where a raw filing is read, its word on a line's parent decides in the rule's place for a line
 -- it names one for (`raw_memo_parent`, sql/raw_receipt.sql, NEU-2275, ADR-0018): a line is a gift
--- of its own only when its parent is no memo line and the bulk files hold no row of it, and the
--- rule's lines whose parent is a memo line (113 lines, $761,141, on 2024: the Republican
--- Leadership Fund's and John Huffman's) or is in bulk (40, $56,498) are dropped. The rule above
+-- of its own only when its parent is no memo line and no row of `indiv` or `oth`, one the bulk
+-- files hold or one `raw_recovered` adds (NEU-3285: Fairshake's $14,000,000 gift from AH Capital
+-- Management and its two $7,000,000 lines were counted twice), and the rule's lines whose parent
+-- is a memo line (113 lines, $761,141, on 2024: the Republican Leadership Fund's and John
+-- Huffman's), is in bulk (40, $56,498) or is recovered are dropped. The rule above
 -- stays for every other line, a filing with no raw record (paper, cycles before the raw archive)
 -- or a line naming no parent.
 CREATE TEMP TABLE memo_line AS
@@ -451,8 +453,8 @@ FROM attribution_shaped
 WHERE SUB_ID NOT IN (SELECT SUB_ID FROM attributes)
     AND SUB_ID NOT IN (SELECT SUB_ID FROM restated)
     -- Where the raw filing names the line's parent (sql/raw_receipt.sql, NEU-2275), its word
-    -- replaces the inference above: a parent that is a memo line, or that the bulk files hold,
-    -- makes the line no gift of its own.
+    -- replaces the inference above: a parent that is a memo line, that the bulk files hold or
+    -- that the recovery adds makes the line no gift of its own.
     AND NOT EXISTS (
         SELECT 1 FROM raw_memo_parent AS raw
         WHERE raw.filing = attribution_shaped.FILE_NUM

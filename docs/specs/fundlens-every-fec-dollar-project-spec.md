@@ -769,7 +769,7 @@ The tickets, each blocked by the one before it in this list or by NEU-3153:
 
 1. NEU-3152 catalogues and extracts the archive.
 2. NEU-3153 reads it in transform, and writes silver `raw_filing` with R1's `counted` flag.
-3. NEU-2206 recovers the missing rows, reports and cents (built: v1 spec §4, `sql/raw_receipt.sql`); NEU-2404 puts the filed line on `contribution` and `organization_receipt` (built: `fec.lines.placed_line`, `sql/raw_receipt.sql`); NEU-2275 resolves the memo parent (built: `raw_memo_parent` in `sql/raw_receipt.sql`, read by the orphaned-attribution rule in `sql/silver/04_contribution.sql`: a memo line the rule would count is dropped when its raw parent is a memo line or a row the bulk files hold; the rule alone stays for a line with no raw parent named).
+3. NEU-2206 recovers the missing rows, reports and cents (built: v1 spec §4, `sql/raw_receipt.sql`); NEU-2404 puts the filed line on `contribution` and `organization_receipt` (built: `fec.lines.placed_line`, `sql/raw_receipt.sql`); NEU-2275 resolves the memo parent (built: `raw_memo_parent` in `sql/raw_receipt.sql`, read by the orphaned-attribution rule in `sql/silver/04_contribution.sql`: a memo line the rule would count is dropped when its raw parent is a memo line, a row the bulk files hold or a row the recovery adds (NEU-3285: a parent counted beside its attributions counted the gift twice, Fairshake's $14,000,000 of 2024); the rule alone stays for a line with no raw parent named, or whose parent the recovery does not add).
 4. NEU-3154 (loans), NEU-3155 (debts) and NEU-3156 (bundlers) add a silver table each, with its page; each joins the dataset as §8 says.
 5. NEU-3157 fetches paper filings since 2019; NEU-3158 backfills 2008–2022.
 

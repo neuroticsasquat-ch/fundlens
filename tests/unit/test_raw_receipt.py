@@ -474,6 +474,73 @@ def test_a_parent_held_by_oth_and_not_indiv_is_in_bulk_too(
     assert memo_parents(con) == [(100, "M1", False)]
 
 
+def test_a_memo_line_is_no_gift_of_its_own_when_its_parent_is_a_row_the_raw_filing_gives_indiv(
+    con: duckdb.DuckDBPyConnection,
+) -> None:
+    # NEU-3285. Fairshake's filing 1752853: a $14,000,000 gift from an organization the bulk files
+    # omit, two $7,000,000 memo lines naming it. The recovery adds the parent as a row, so the
+    # lines attributing it are no gift of their own, as they are not when the bulk files hold it.
+    filed(con, 100)
+    receipt(con, 100, "P1", "14000000", entity="ORG", name="AH CAPITAL MANAGEMENT")
+    receipt(con, 100, "M1", "7000000", memo_code="X", back_ref="P1")
+    receipt(con, 100, "M2", "7000000", memo_code="X", back_ref="P1")
+    receipt(con, 100, "P2", "10000", line="SA17A")
+    receipt(con, 100, "M3", "500", memo_code="X", back_ref="P2")
+
+    build(con)
+
+    assert recovered(con) == [
+        (100, "P1", Decimal("14000000.00")),
+        (100, "P2", Decimal("10000.00")),
+    ]
+    assert memo_parents(con) == [
+        (100, "M1", False),
+        (100, "M2", False),
+        (100, "M3", False),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("entity", "line"),
+    [
+        # An itemized line's row from a committee (a Form 3X's 11(a)(i) holds individuals and
+        # organizations; one that is neither is not added), and a row on a line the model does not
+        # read: the parent is no row of `indiv`, so its lines stay the orphaned rule's to judge.
+        ("COM", "SA11AI"),
+        ("IND", "SA11C"),
+    ],
+)
+def test_a_memo_line_is_still_a_gift_when_its_parent_is_a_row_the_recovery_does_not_add(
+    con: duckdb.DuckDBPyConnection, entity: str, line: str
+) -> None:
+    filed(con, 100)
+    receipt(con, 100, "P1", "10000", entity=entity, line=line)
+    receipt(con, 100, "M1", "500", memo_code="X", back_ref="P1")
+
+    build(con)
+
+    assert recovered(con) == []
+    assert memo_parents(con) == [(100, "M1", True)]
+
+
+def test_a_memo_line_is_still_a_gift_when_its_parents_filing_is_left_to_the_bulk_files(
+    con: duckdb.DuckDBPyConnection,
+) -> None:
+    # An amendment the bulk files hold no row of, whose earlier filing they do
+    # (`raw_receipt_skipped`): its rows are not recovered, so a parent no row of `indiv` has
+    # leaves its lines the gift.
+    filed(con, 100)
+    filed(con, 101, form="F3XA", amends=100)
+    bulk(con, 100, "A.1", "5", 4_000_000_000_000_000_001)
+    receipt(con, 101, "P1", "10000")
+    receipt(con, 101, "M1", "500", memo_code="X", back_ref="P1")
+
+    build(con)
+
+    assert recovered(con) == []
+    assert memo_parents(con) == [(101, "M1", True)]
+
+
 def test_a_memo_line_the_raw_filing_names_no_parent_for_has_no_say(
     con: duckdb.DuckDBPyConnection,
 ) -> None:
