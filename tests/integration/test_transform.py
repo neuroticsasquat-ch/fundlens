@@ -933,6 +933,69 @@ def test_an_orphaned_attribution_counts_only_when_the_raw_filing_says_its_parent
     assert counted == {first + 1, first + 3, first + 9}
 
 
+def test_an_attribution_whose_parent_the_raw_filing_gives_the_bulk_files_is_no_gift_of_its_own(
+    store: R2, cli_env: Path, tmp_path: Path
+) -> None:
+    # NEU-3285, where NEU-2275 meets NEU-2206: Fairshake's filing 1752853 has a $14,000,000 gift
+    # from AH Capital Management that the bulk files omit and two $7,000,000 memo lines naming it
+    # (`p1`; here $10,000 and two $1,500 lines). The orphaned attribution rule counts the lines (no
+    # row of `indiv` is their parent by date, page or amount), the raw filing says their parent is
+    # a non-memo row the bulk files lack, and the recovery adds that row: the gift counted
+    # $14,000,000 twice. The third line names a parent the recovery does not add (`p2`, a
+    # committee's row on line 11(a)(i)), so it stays a gift of its own, as before.
+    cmte = "C00800103"
+    first = 4249999999999999971
+
+    def memo_line(offset: int, tran_id: str, name: str, day: str) -> str:
+        return (
+            f"{cmte}|N|Q2|P2024|20240630000000{offset:04d}|10|IND|{name}|TOWSON|MD|21204|"
+            f"{name.split(',')[0]} LLC|MEMBER|{day}|1500||{tran_id}|9000041|X|PARTNERSHIP "
+            f"ATTRIBUTION|{first + offset}\n"
+        )
+
+    rows = [
+        memo_line(0, "M1", "ALPHA, ALAN", "05012024"),
+        memo_line(1, "M2", "BRAVO, BETH", "05022024"),
+        memo_line(2, "M3", "CHARLIE, CARL", "05032024"),
+    ]
+    put_filing_day(
+        store,
+        "20240715",
+        {
+            9000041: fec_filings.filing_file(
+                "8.4",
+                [
+                    fec_filings.cover_f3x(cmte),
+                    fec_filings.schedule_a(cmte, "P1", "10000.00", last="AH CAPITAL", entity="ORG"),
+                    fec_filings.schedule_a(cmte, "P2", "10000.00", entity="COM"),
+                    fec_filings.schedule_a(cmte, "M1", "1500.00", memo="X", back_ref="P1"),
+                    fec_filings.schedule_a(cmte, "M2", "1500.00", memo="X", back_ref="P1"),
+                    fec_filings.schedule_a(cmte, "M3", "1500.00", memo="X", back_ref="P2"),
+                ],
+            )
+        },
+    )
+    put_bronze(store, texts={"indiv": fec_fixture.bulk_text("indiv") + "".join(rows)})
+    seats_report()
+
+    result = transform()
+
+    assert result.exit_code == 0, result.output
+    counted = [
+        row
+        for table in ("contribution", "organization_receipt")
+        for row in read_silver(store, table, tmp_path)
+        if row["file_num"] == 9000041
+    ]
+    # The recovered parent, and the line whose parent is no row of `indiv`.
+    assert sorted(
+        (cast(bool, row["from_raw_filing"]), cast(Decimal, row["amount"])) for row in counted
+    ) == [(False, Decimal("1500.00")), (True, Decimal("10000.00"))]
+    assert {
+        cast(int, row["source_record_id"]) for row in counted if not row["from_raw_filing"]
+    } == {first + 2}
+
+
 def test_a_raw_row_and_its_bulk_row_are_one_transaction_whatever_the_case_of_their_transaction_id(
     store: R2, cli_env: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:

@@ -22,6 +22,7 @@ FEC publishes every electronic filing as filed, in a daily archive. NEU-2181 mea
    - FEC's paper archive is not read.
 2. **Where both hold a row, the bulk row stays and the raw filing corrects it.** A row joins its raw record by (`FILE_NUM`, `TRAN_ID`), the key's letters in capitals on both sides: the bulk files capitalise every `TRAN_ID` and the raw filing keeps its filer's (NEU-3265).
    - The raw record gives the filed amount with cents, the filed line and the memo parent.
+   - A memo line is a gift of its own only when its parent is no memo line and no row of `indiv` or `oth`: a parent the bulk files hold and one the raw filing adds are both rows, and the line attributes them (NEU-3285). The alternative, dropping the recovered parent when it has memo lines, would keep the bulk files' attributions and lose the row the committee itemized, with its date, donor and cents.
    - A counted filing's Schedule A row that no bulk row has is added, marked as from a raw filing.
    - Where no raw filing is read (paper before 2019, cycles not yet backfilled), the bulk rules stand: `fec_line`, the orphaned-attribution rule, whole dollars.
 3. **The parser is our own.** DuckDB reads each file's records. FEC's column list for the file's format version names each record's columns; the lists are vendored. Dollar fields are found by name. A line that is not UTF-8 is read again as Latin-1. No dependency is added.
