@@ -42,14 +42,22 @@
 -- on a row of `oth` no raw row matches), so the models that read `SELECT *` of both stay
 -- aligned and the silver tables can mark a row.
 --
--- Nothing here changes a row's TRANSACTION_TP or memo parent: NEU-2275 uses the raw filings for
--- the parent.
+-- 4. The memo parent (NEU-2275). A memo line's raw row names its parent by `BACK_REF_TRAN_ID`, which
+--    the bulk files drop. `raw_memo_parent` has one row for each such line of a counted filing
+--    whose parent is on the same filing's Schedule A, and says whether the line is a gift of its
+--    own: only when the parent is no memo line and the bulk files hold no row of it. The orphaned
+--    attribution rule (04_contribution.sql, NEU-2198) drops the lines it says are not, and keeps
+--    its own verdict on every line with no row here (no `BACK_REF_TRAN_ID`, a parent on no
+--    Schedule A of the filing, a filing that is not read).
+--
+-- Nothing here changes a row's TRANSACTION_TP.
 CREATE TEMP TABLE raw_schedule_a AS
 SELECT
     s.filing,
     s.tran_id,
     s.line,
     s.amount,
+    nullif(trim(s.back_ref), '') AS back_ref,
     upper(coalesce(s.memo_code, '')) = 'X' AS is_memo
 FROM electronic_schedule_a AS s
 JOIN electronic_filing AS e ON e.filing = s.filing AND e.day = s.day
@@ -98,6 +106,17 @@ SELECT FILE_NUM AS filing FROM indiv WHERE FILE_NUM IS NOT NULL GROUP BY FILE_NU
 UNION
 SELECT FILE_NUM FROM oth WHERE FILE_NUM IS NOT NULL GROUP BY FILE_NUM;
 
+-- The keys the bulk files hold, of the filings a memo line of the raw filings sits on.
+CREATE TEMP TABLE raw_memo_filing AS
+SELECT DISTINCT filing FROM raw_schedule_a WHERE is_memo AND back_ref IS NOT NULL;
+
+CREATE TEMP TABLE raw_bulk_key AS
+SELECT FILE_NUM, TRAN_ID FROM indiv WHERE FILE_NUM IN (SELECT filing FROM raw_memo_filing)
+UNION
+SELECT FILE_NUM, TRAN_ID FROM oth WHERE FILE_NUM IN (SELECT filing FROM raw_memo_filing);
+
+DROP TABLE raw_memo_filing;
+
 CREATE TEMP TABLE raw_receipt_skipped AS
 SELECT DISTINCT later.source_record_id AS filing
 FROM raw_filing AS later
@@ -108,6 +127,27 @@ JOIN raw_filing AS earlier
 WHERE later.counted
     AND later.source_record_id NOT IN (SELECT filing FROM raw_bulk_filing)
     AND earlier.source_record_id IN (SELECT filing FROM raw_bulk_filing);
+
+-- A memo line's parent (NEU-2275): one hop. A parent that is itself a memo line ends the chain, as
+-- one the bulk files hold does, so the parent's own parent is never read. A row naming its own
+-- TRAN_ID names no parent (4 rows in 2024).
+CREATE TEMP TABLE raw_memo_parent AS
+SELECT
+    child.filing,
+    child.tran_id,
+    NOT parent.is_memo AND NOT EXISTS (
+        SELECT 1 FROM raw_bulk_key AS held
+        WHERE held.FILE_NUM = child.filing AND held.TRAN_ID = child.back_ref
+    ) AS is_gift
+FROM raw_schedule_a AS child
+JOIN raw_schedule_a AS parent
+    ON parent.filing = child.filing AND parent.tran_id = child.back_ref
+WHERE child.is_memo
+    AND child.back_ref IS NOT NULL
+    AND child.back_ref <> child.tran_id
+QUALIFY row_number() OVER (PARTITION BY child.filing, child.tran_id ORDER BY parent.line) = 1;
+
+DROP TABLE raw_bulk_key;
 
 CREATE TEMP TABLE raw_missing AS
 SELECT raw_schedule_a.filing, raw_schedule_a.tran_id

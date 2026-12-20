@@ -802,6 +802,73 @@ def test_a_receipt_the_raw_filing_files_on_line_17_is_other_lines_money_whatever
     }
 
 
+def test_an_orphaned_attribution_counts_only_when_the_raw_filing_says_its_parent_is_no_memo_line(
+    store: R2, cli_env: Path, tmp_path: Path
+) -> None:
+    # NEU-2275. Four partners' PARTNERSHIP ATTRIBUTION memo lines, each a gift of its own by the
+    # orphaned attribution rule (NEU-2198): no row of their filing is their parent by date, page
+    # or amount. The raw filing says the first's parent is a memo line the bulk files omit (the
+    # Republican Leadership Fund's), the second's a non-memo row they omit (kept), the third's a
+    # row they hold (the rule double-counts it), and names no parent for the fourth (the rule's
+    # verdict stands). The parents' amounts differ from their lines', so no bulk inference finds
+    # them, and the omitted one is on line 11(c), which is not recovered as a row of its own.
+    cmte = "C00800103"
+    first = 4249999999999999991
+
+    def memo_line(offset: int, tran_id: str, name: str, day: str) -> str:
+        return (
+            f"{cmte}|N|Q2|P2024|20240630000000{offset:04d}|10|IND|{name}|TOWSON|MD|21204|"
+            f"{name.split(',')[0]} LLC|MEMBER|{day}|1500||{tran_id}|9000011|X|PARTNERSHIP "
+            f"ATTRIBUTION|{first + offset}\n"
+        )
+
+    parent_in_bulk = (
+        f"{cmte}|N|Q2|P2024|202406300000099999|15|IND|HELD, HOLLY|TOWSON|MD|21204|ACME|CLERK|"
+        f"01022024|10000||P3|9000011|||{first + 9}\n"
+    )
+    rows = [
+        memo_line(0, "M1", "ALPHA, ALAN", "05012024"),
+        memo_line(1, "M2", "BRAVO, BETH", "05022024"),
+        memo_line(2, "M3", "CHARLIE, CARL", "05032024"),
+        memo_line(3, "M4", "DELTA, DANA", "05042024"),
+    ]
+    put_filing_day(
+        store,
+        "20240715",
+        {
+            9000011: fec_filings.filing_file(
+                "8.4",
+                [
+                    fec_filings.cover_f3x(cmte),
+                    fec_filings.schedule_a(cmte, "P1", "10000.00", memo="X"),
+                    fec_filings.schedule_a(cmte, "P2", "10000.00", line="SA11C"),
+                    fec_filings.schedule_a(cmte, "P3", "10000.00"),
+                    fec_filings.schedule_a(cmte, "M1", "1500.00", memo="X", back_ref="P1"),
+                    fec_filings.schedule_a(cmte, "M2", "1500.00", memo="X", back_ref="P2"),
+                    fec_filings.schedule_a(cmte, "M3", "1500.00", memo="X", back_ref="P3"),
+                    fec_filings.schedule_a(cmte, "M4", "1500.00", memo="X"),
+                ],
+            )
+        },
+    )
+    put_bronze(
+        store, texts={"indiv": fec_fixture.bulk_text("indiv") + "".join(rows) + parent_in_bulk}
+    )
+    seats_report()
+
+    result = transform()
+
+    assert result.exit_code == 0, result.output
+    counted = {
+        cast(int, row["source_record_id"])
+        for row in read_silver(store, "contribution", tmp_path)
+        if cast(int, row["source_record_id"]) in range(first, first + 10)
+    }
+    # The second (an omitted non-memo parent) and the fourth (no parent named) count; the memo
+    # line's and the held row's do not. The held row itself is an ordinary gift.
+    assert counted == {first + 1, first + 3, first + 9}
+
+
 def test_transform_logs_each_check_write_and_upload_after_the_last_model(
     store: R2, cli_env: Path, caplog: pytest.LogCaptureFixture
 ) -> None:

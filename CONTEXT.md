@@ -43,7 +43,7 @@ A joint fundraising committee participant's memo line (FEC type 15J) naming the 
 _Avoid_: JFC contribution, attributed contribution
 
 **Orphaned attribution**:
-A memo line that is the only record of a gift: a partnership's, LLC's or trust's gift itemized as its members' shares, whose parent row the regulator's bulk file leaves out. Counted as its giver's gift, a contribution or an organization receipt by its entity type. Every other memo line, an earmark's or a JFC attribution among them, is not counted.
+A memo line that is the only record of a gift: a partnership's, LLC's or trust's gift itemized as its members' shares, whose parent row the regulator's bulk file leaves out, and is no memo line itself. Where the committee's raw filing is read, its `BACK_REF_TRAN_ID` names the parent: a memo line whose parent is a memo line, or a row the bulk file holds, is not counted. Counted as its giver's gift, a contribution or an organization receipt by its entity type. Every other memo line, an earmark's or a JFC attribution among them, is not counted.
 _Avoid_: memo contribution, unparented memo
 
 **JFC transfer**:
