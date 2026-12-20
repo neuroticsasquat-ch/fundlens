@@ -933,6 +933,120 @@ def test_an_orphaned_attribution_counts_only_when_the_raw_filing_says_its_parent
     assert counted == {first + 1, first + 3, first + 9}
 
 
+def test_a_raw_row_and_its_bulk_row_are_one_transaction_whatever_the_case_of_their_transaction_id(
+    store: R2, cli_env: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    # NEU-3265. FEC's bulk files write every TRAN_ID in capitals; the raw filing keeps what the
+    # filer's software wrote: `SA11Ai-CN20331` (Trail Blazer, WALKER 4 NC's filing 1751895, 212 of
+    # 212 rows), `11ai-000650225` (the NGP VAN kind, 2024's big party filings). Matched by exact
+    # string no row matched, so the recovery added every raw row beside its bulk row and a
+    # committee's itemized total doubled. Here two bulk rows have their raw rows under such keys
+    # (one with the cents the bulk file rounded), and a third raw row has none in the bulk files.
+    cmte = "C00800103"
+    first = 4249999999999999961
+
+    def bulk_row(offset: int, tran_id: str, name: str, amount: str) -> str:
+        return (
+            f"{cmte}|N|Q2|P2024|20240630000000{offset:04d}|15|IND|{name}|TOWSON|MD|21204|ACME|"
+            f"CLERK|05122024|{amount}||{tran_id}|9000021|||{first + offset}\n"
+        )
+
+    put_filing_day(
+        store,
+        "20240715",
+        {
+            9000021: fec_filings.filing_file(
+                "8.4",
+                [
+                    fec_filings.cover_f3(cmte),
+                    fec_filings.schedule_a(cmte, "SA11Ai-CN20331", "250.00", last="BECKSTEIN"),
+                    fec_filings.schedule_a(cmte, "11ai-000650225", "100.40", last="YURKO"),
+                    fec_filings.schedule_a(cmte, "11ai-000650226", "75.10", last="MISSING"),
+                ],
+            )
+        },
+    )
+    put_bronze(
+        store,
+        texts={
+            "indiv": fec_fixture.bulk_text("indiv")
+            + bulk_row(0, "SA11AI-CN20331", "BECKSTEIN, PAT", "250")
+            + bulk_row(1, "11AI-000650225", "YURKO, PAT", "100")
+        },
+    )
+    seats_report()
+    caplog.set_level(logging.INFO, logger="fundlens")
+
+    result = transform()
+
+    assert result.exit_code == 0, result.output
+    rows = [
+        row for row in read_silver(store, "contribution", tmp_path) if row["file_num"] == 9000021
+    ]
+    # One row for each transaction: the two bulk rows (the second with its filed cents), and the
+    # raw row the bulk files lack, its TRAN_ID in capitals like theirs.
+    assert sorted(
+        (
+            cast(str, row["contributor_name"]),
+            cast(Decimal, row["amount"]),
+            cast(bool, row["from_raw_filing"]),
+        )
+        for row in rows
+    ) == [
+        ("BECKSTEIN, PAT", Decimal("250.00"), False),
+        ("MISSING, PAT", Decimal("75.10"), True),
+        ("YURKO, PAT", Decimal("100.40"), False),
+    ]
+    assert (
+        "raw receipts 2024: 1 days read; 1 rows ($75.10) recovered from 1 filings,"
+        " 1 amounts corrected" in caplog.text
+    )
+
+
+def test_an_attribution_whose_parent_the_bulk_files_hold_is_no_gift_whatever_the_case_of_the_keys(
+    store: R2, cli_env: Path, tmp_path: Path
+) -> None:
+    # NEU-3265, as NEU-2275's third case: the memo line `m3` of the raw filing names its parent
+    # `p3`, which the bulk files hold as `P3`, so the raw filing's lower case must not hide it.
+    cmte = "C00800103"
+    first = 4249999999999999981
+    memo_line = (
+        f"{cmte}|N|Q2|P2024|202406300000000003|10|IND|CHARLIE, CARL|TOWSON|MD|21204|"
+        f"CHARLIE LLC|MEMBER|05032024|1500||M3|9000022|X|PARTNERSHIP ATTRIBUTION|{first}\n"
+    )
+    parent_in_bulk = (
+        f"{cmte}|N|Q2|P2024|202406300000099999|15|IND|HELD, HOLLY|TOWSON|MD|21204|ACME|CLERK|"
+        f"01022024|10000||P3|9000022|||{first + 1}\n"
+    )
+    put_filing_day(
+        store,
+        "20240715",
+        {
+            9000022: fec_filings.filing_file(
+                "8.4",
+                [
+                    fec_filings.cover_f3x(cmte),
+                    fec_filings.schedule_a(cmte, "p3", "10000.00"),
+                    fec_filings.schedule_a(cmte, "m3", "1500.00", memo="X", back_ref="p3"),
+                ],
+            )
+        },
+    )
+    put_bronze(store, texts={"indiv": fec_fixture.bulk_text("indiv") + memo_line + parent_in_bulk})
+    seats_report()
+
+    result = transform()
+
+    assert result.exit_code == 0, result.output
+    counted = {
+        cast(int, row["source_record_id"])
+        for row in read_silver(store, "contribution", tmp_path)
+        if cast(int, row["source_record_id"]) in range(first, first + 2)
+    }
+    # The held row is an ordinary gift; the memo line is its attribution, so not one.
+    assert counted == {first + 1}
+
+
 def test_transform_logs_each_check_write_and_upload_after_the_last_model(
     store: R2, cli_env: Path, caplog: pytest.LogCaptureFixture
 ) -> None:

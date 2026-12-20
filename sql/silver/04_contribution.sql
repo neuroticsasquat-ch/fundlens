@@ -456,7 +456,7 @@ WHERE SUB_ID NOT IN (SELECT SUB_ID FROM attributes)
     AND NOT EXISTS (
         SELECT 1 FROM raw_memo_parent AS raw
         WHERE raw.filing = attribution_shaped.FILE_NUM
-            AND raw.tran_id = attribution_shaped.TRAN_ID
+            AND raw.tran_id = upper(attribution_shaped.TRAN_ID)
             AND NOT raw.is_gift
     );
 

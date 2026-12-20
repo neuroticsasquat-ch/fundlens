@@ -5,8 +5,16 @@
 -- The bulk files carry less than was filed: some Schedule A rows are missing, some whole reports
 -- are, and every amount is written in whole dollars (docs/spikes/raw-electronic-filings.md Q4, Q7;
 -- docs/measurements/summary-files-2024.md Q9). A raw Schedule A row and a bulk row are the same
--- transaction when they share (FILE_NUM, TRAN_ID): unique among a filing's raw rows (Q4a), and
--- shared by the rows FEC's own files repeat, which `register_bulk` has already read once. Rows of
+-- transaction when they share (FILE_NUM, TRAN_ID) in capitals: unique among a filing's raw rows
+-- (Q4a), and shared by the rows FEC's own files repeat, which `register_bulk` has already read
+-- once. The capitals are NEU-3265's: FEC's bulk files write every TRAN_ID in capitals, the raw
+-- filing keeps what the filer's software wrote (`SA11Ai-CN20331` of Trail Blazer, `11ai-000650225`
+-- of NGP VAN's), so matched as written no row of such a filing matched and the recovery added
+-- every row beside its bulk row, 213,496 rows ($21.8M) of 2024's, at 199 committees. A key is
+-- folded with `upper()`, the one change between the two forms found in the nine filings of the
+-- largest such committees checked (no space, no prefix, no other filing number). The cost: two raw
+-- rows of one filing whose keys differ only in case are one transaction here, and the first, by
+-- line, is kept; none was found in those nine filings' 48,000 rows. Rows of
 -- a conduit's filings (`conduit`, ActBlue and WinRed) are left alone: FEC's bulk files hold the
 -- conduit's side of each earmark in other rows, and 166M of the conduits' raw rows are lines the
 -- recipients itemize (Q7a, "conduits apart").
@@ -54,10 +62,10 @@
 CREATE TEMP TABLE raw_schedule_a AS
 SELECT
     s.filing,
-    s.tran_id,
+    upper(s.tran_id) AS tran_id,
     s.line,
     s.amount,
-    nullif(trim(s.back_ref), '') AS back_ref,
+    upper(nullif(trim(s.back_ref), '')) AS back_ref,
     upper(coalesce(s.memo_code, '')) = 'X' AS is_memo
 FROM electronic_schedule_a AS s
 JOIN electronic_filing AS e ON e.filing = s.filing AND e.day = s.day
@@ -67,7 +75,8 @@ WHERE f.counted
     AND nullif(trim(s.tran_id), '') IS NOT NULL
     AND s.amount IS NOT NULL;
 
--- Each bulk row with a raw match: indiv's and oth's rows, the first of each key by SUB_ID.
+-- Each bulk row with a raw match: indiv's and oth's rows, the first of each key by SUB_ID. A key is
+-- in capitals on both sides (NEU-3265).
 CREATE TEMP TABLE raw_match AS
 SELECT
     bulk.source,
@@ -78,9 +87,9 @@ SELECT
     raw_schedule_a.amount AS filed_amount,
     raw_schedule_a.line
 FROM (
-    SELECT 'indiv' AS source, SUB_ID, FILE_NUM, TRAN_ID, TRANSACTION_AMT FROM indiv
+    SELECT 'indiv' AS source, SUB_ID, FILE_NUM, upper(TRAN_ID) AS TRAN_ID, TRANSACTION_AMT FROM indiv
     UNION ALL
-    SELECT 'oth', SUB_ID, FILE_NUM, TRAN_ID, TRANSACTION_AMT FROM oth
+    SELECT 'oth', SUB_ID, FILE_NUM, upper(TRAN_ID), TRANSACTION_AMT FROM oth
 ) AS bulk
 JOIN raw_schedule_a ON raw_schedule_a.filing = bulk.FILE_NUM AND raw_schedule_a.tran_id = bulk.TRAN_ID
 QUALIFY row_number() OVER (
@@ -111,9 +120,10 @@ CREATE TEMP TABLE raw_memo_filing AS
 SELECT DISTINCT filing FROM raw_schedule_a WHERE is_memo AND back_ref IS NOT NULL;
 
 CREATE TEMP TABLE raw_bulk_key AS
-SELECT FILE_NUM, TRAN_ID FROM indiv WHERE FILE_NUM IN (SELECT filing FROM raw_memo_filing)
+SELECT FILE_NUM, upper(TRAN_ID) AS TRAN_ID FROM indiv
+WHERE FILE_NUM IN (SELECT filing FROM raw_memo_filing)
 UNION
-SELECT FILE_NUM, TRAN_ID FROM oth WHERE FILE_NUM IN (SELECT filing FROM raw_memo_filing);
+SELECT FILE_NUM, upper(TRAN_ID) FROM oth WHERE FILE_NUM IN (SELECT filing FROM raw_memo_filing);
 
 DROP TABLE raw_memo_filing;
 
@@ -163,8 +173,9 @@ WHERE raw_schedule_a.line IN ('SA11AI', 'SA11A1', 'SA17A')
 
 DROP TABLE raw_match;
 
--- One `indiv` row for each, in the catalogue's columns. A row whose filing carries a key twice has
--- its first (Q4a says none does): a made SUB_ID must be unique.
+-- One `indiv` row for each, in the catalogue's columns, its TRAN_ID in capitals like a bulk row's
+-- (NEU-3265). A row whose filing carries a key twice has its first (Q4a says none does): a made
+-- SUB_ID must be unique.
 CREATE TEMP TABLE raw_recovered AS
 SELECT
     f.committee_id AS CMTE_ID,
@@ -184,19 +195,19 @@ SELECT
     strftime(try_strptime(s.date, '%Y%m%d'), '%m%d%Y') AS TRANSACTION_DT,
     CAST(s.amount AS DECIMAL(14, 2)) AS TRANSACTION_AMT,
     nullif(trim(s.donor_committee_id), '') AS OTHER_ID,
-    s.tran_id AS TRAN_ID,
+    upper(s.tran_id) AS TRAN_ID,
     s.filing AS FILE_NUM,
     CAST(NULL AS VARCHAR) AS MEMO_CD,
     nullif(trim(s.memo_text), '') AS MEMO_TEXT,
     CAST(9000000000000000000 AS UBIGINT)
-        + md5_number_lower(concat_ws('|', s.filing, s.tran_id)) % 100000000000000000 AS SUB_ID,
+        + md5_number_lower(concat_ws('|', s.filing, upper(s.tran_id))) % 100000000000000000 AS SUB_ID,
     s.line AS filed_code
 FROM electronic_schedule_a AS s
 JOIN electronic_filing AS e ON e.filing = s.filing AND e.day = s.day
 JOIN raw_filing AS f ON f.source_record_id = s.filing
-JOIN raw_missing AS m ON m.filing = s.filing AND m.tran_id = s.tran_id
+JOIN raw_missing AS m ON m.filing = s.filing AND m.tran_id = upper(s.tran_id)
 WHERE s.entity IN ('IND', 'ORG')
-QUALIFY row_number() OVER (PARTITION BY s.filing, s.tran_id ORDER BY s.line) = 1;
+QUALIFY row_number() OVER (PARTITION BY s.filing, upper(s.tran_id) ORDER BY s.line) = 1;
 
 DROP TABLE raw_schedule_a;
 DROP TABLE raw_bulk_filing;

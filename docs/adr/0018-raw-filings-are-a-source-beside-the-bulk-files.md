@@ -20,7 +20,7 @@ FEC publishes every electronic filing as filed, in a daily archive. NEU-2181 mea
    - Extract keeps FEC's daily electronic-filing zips in bronze as downloaded (ADR-0002). It lists FEC's bucket and downloads a day again when its size or `Last-Modified` changes, because FEC adds filings to past days.
    - Paper filings since 2019 that the bulk files name are fetched by file number from docquery.
    - FEC's paper archive is not read.
-2. **Where both hold a row, the bulk row stays and the raw filing corrects it.** A row joins its raw record by (`FILE_NUM`, `TRAN_ID`).
+2. **Where both hold a row, the bulk row stays and the raw filing corrects it.** A row joins its raw record by (`FILE_NUM`, `TRAN_ID`), the key's letters in capitals on both sides: the bulk files capitalise every `TRAN_ID` and the raw filing keeps its filer's (NEU-3265).
    - The raw record gives the filed amount with cents, the filed line and the memo parent.
    - A counted filing's Schedule A row that no bulk row has is added, marked as from a raw filing.
    - Where no raw filing is read (paper before 2019, cycles not yet backfilled), the bulk rules stand: `fec_line`, the orphaned-attribution rule, whole dollars.
