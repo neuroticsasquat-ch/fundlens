@@ -70,14 +70,15 @@ def receipt(
     memo_code: str | None = None,
     day: str = DAY,
     name: str = "DONOR, PAT",
+    back_ref: str | None = None,
 ) -> None:
     """A raw Schedule A row (`electronic_schedule_a`) of the day's Parquet."""
     con.execute(
-        "INSERT INTO electronic_schedule_a (day, filing, line, tran_id, entity, name, city, state,"
-        " zip, date, amount, amount_raw, employer, occupation, donor_committee_id, memo_code,"
-        " memo_text) VALUES (?, ?, ?, ?, ?, ?, 'TOWSON', 'MD', '21204', '20240512', ?, ?, 'ACME',"
-        " 'CLERK', '', ?, 'A MEMO')",
-        [day, filing, line, tran_id, entity, name, Decimal(amount), amount, memo_code],
+        "INSERT INTO electronic_schedule_a (day, filing, line, tran_id, back_ref, entity, name,"
+        " city, state, zip, date, amount, amount_raw, employer, occupation, donor_committee_id,"
+        " memo_code, memo_text) VALUES (?, ?, ?, ?, ?, ?, ?, 'TOWSON', 'MD', '21204', '20240512',"
+        " ?, ?, 'ACME', 'CLERK', '', ?, 'A MEMO')",
+        [day, filing, line, tran_id, back_ref, entity, name, Decimal(amount), amount, memo_code],
     )
 
 
@@ -429,3 +430,84 @@ def test_a_filing_that_does_not_count_gives_its_bulk_rows_no_filed_code(
     build(con)
 
     assert con.execute("SELECT filed_code FROM indiv").fetchall() == [(None,)]
+
+
+def memo_parents(con: duckdb.DuckDBPyConnection) -> list[tuple[int, str, bool]]:
+    """What the raw filings say of each memo line's parent: filing, TRAN_ID, whether the line is a
+    gift of its own (`raw_memo_parent`)."""
+    return [
+        (int(filing), tran_id, is_gift)
+        for filing, tran_id, is_gift in con.execute(
+            "SELECT filing, tran_id, is_gift FROM raw_memo_parent ORDER BY filing, tran_id"
+        ).fetchall()
+    ]
+
+
+def test_a_memo_line_is_a_gift_of_its_own_only_when_its_parent_is_no_memo_line_and_not_in_bulk(
+    con: duckdb.DuckDBPyConnection,
+) -> None:
+    # NEU-2275. P1 is a non-memo row the bulk files omit, P2 a memo line they omit (the Republican
+    # Leadership Fund's, Q8f), P3 a non-memo row they hold (Q8e's 40 double-counted lines).
+    filed(con, 100)
+    receipt(con, 100, "P1", "10000", line="SA11C")
+    receipt(con, 100, "P2", "10000", memo_code="X")
+    receipt(con, 100, "P3", "10000")
+    bulk(con, 100, "P3", "10000", 4_000_000_000_000_000_001)
+    for number in (1, 2, 3):
+        receipt(con, 100, f"M{number}", "500", memo_code="X", back_ref=f"P{number}")
+
+    build(con)
+
+    assert memo_parents(con) == [(100, "M1", True), (100, "M2", False), (100, "M3", False)]
+
+
+def test_a_parent_held_by_oth_and_not_indiv_is_in_bulk_too(
+    con: duckdb.DuckDBPyConnection,
+) -> None:
+    filed(con, 100)
+    receipt(con, 100, "P1", "10000", entity="ORG")
+    bulk(con, 100, "P1", "10000", 4_000_000_000_000_000_001, file="oth")
+    receipt(con, 100, "M1", "500", memo_code="X", back_ref="P1")
+
+    build(con)
+
+    assert memo_parents(con) == [(100, "M1", False)]
+
+
+def test_a_memo_line_the_raw_filing_names_no_parent_for_has_no_say(
+    con: duckdb.DuckDBPyConnection,
+) -> None:
+    # No BACK_REF_TRAN_ID, one naming the line's own TRAN_ID (4 rows in 2024), one naming a row on
+    # no Schedule A of the filing, and a line that is no memo line: the rule's verdict stands.
+    filed(con, 100)
+    receipt(con, 100, "M1", "500", memo_code="X")
+    receipt(con, 100, "M2", "500", memo_code="X", back_ref="M2")
+    receipt(con, 100, "M3", "500", memo_code="X", back_ref="NOWHERE")
+    receipt(con, 100, "P1", "10000", line="SA11C")
+    receipt(con, 100, "S1", "500", back_ref="P1")
+
+    build(con)
+
+    assert memo_parents(con) == []
+
+
+def test_a_parent_is_read_on_the_memo_lines_own_filing_and_a_filing_that_is_not_read_has_none(
+    con: duckdb.DuckDBPyConnection,
+) -> None:
+    # A TRAN_ID is the filing's: another filing's row of that id is no parent, and a conduit's
+    # filing, or one an amendment replaces, is not read.
+    filed(con, 100)
+    filed(con, 200)
+    receipt(con, 200, "P1", "10000", line="SA11C")
+    receipt(con, 100, "M1", "500", memo_code="X", back_ref="P1")
+    filed(con, 300, committee=CONDUIT)
+    receipt(con, 300, "P1", "10000", line="SA11C")
+    receipt(con, 300, "M1", "500", memo_code="X", back_ref="P1")
+    filed(con, 400)
+    filed(con, 401, form="F3XA", amends=400)
+    receipt(con, 400, "P1", "10000", line="SA11C")
+    receipt(con, 400, "M1", "500", memo_code="X", back_ref="P1")
+
+    build(con)
+
+    assert memo_parents(con) == []
