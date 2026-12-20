@@ -672,7 +672,9 @@ SELECT
     -- 10s on line 11(a)(i) and refunds them as 20Ys. Unless a 10's or 10J's memo begins with the
     -- account's name: the filer's mark, which the cycle's `cm` type can miss (NEU-2400).
     coalesce(
-        fec_line(kept.TRANSACTION_TP, recipient.type, kept.MEMO_TEXT, kept.TRAN_ID)
+        placed_line(
+            kept.TRANSACTION_TP, recipient.type, kept.MEMO_TEXT, kept.TRAN_ID, kept.filed_code
+        )
             = 'non-contribution account',
         false
     ) AS is_non_contribution_account,
@@ -686,10 +688,15 @@ SELECT
     -- (INDV_ITEM_CONTB). A type the rule does not place counts, as every type did before it:
     -- `indiv` is individuals' contributions. A row whose memo names a cost coming back to the
     -- committee (a tax, vendor or expense refund; NEU-2402) is on line 15 and counts nowhere: no
-    -- gift.
-    fec_line(kept.TRANSACTION_TP, recipient.type, kept.MEMO_TEXT, kept.TRAN_ID) AS fec_line,
+    -- gift. Where a raw filing has the row, the line it was filed on wins over all of this
+    -- (`placed_line`, NEU-2404): a type 10 filed on line 17 is other federal receipts.
+    placed_line(
+        kept.TRANSACTION_TP, recipient.type, kept.MEMO_TEXT, kept.TRAN_ID, kept.filed_code
+    ) AS fec_line,
     coalesce(
-        fec_line(kept.TRANSACTION_TP, recipient.type, kept.MEMO_TEXT, kept.TRAN_ID)
+        placed_line(
+            kept.TRANSACTION_TP, recipient.type, kept.MEMO_TEXT, kept.TRAN_ID, kept.filed_code
+        )
             NOT IN ('11(a)(i)', '11(d) candidate', '20 refunds', 'non-contribution account'),
         false
     ) AS is_other_line,

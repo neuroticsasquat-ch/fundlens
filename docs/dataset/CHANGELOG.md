@@ -4,6 +4,19 @@ Every change to the dataset's tables or columns, newest first: a table or column
 renamed or retyped, or a column whose meaning changed. Each entry is dated by the change's merge
 and reaches the bucket with the next snapshot. Each table's schema is at `schema/<table>.json`.
 
+## 2026-12-19 — `fec_line` is the line the committee filed, where its filing is read
+
+No column added; **a changed meaning** on `contribution.fec_line` and `organization_receipt.fec_line`
+(and so on `is_other_line`, `is_non_contribution_account` and the committee totals they feed).
+Where a committee's own filing is read, a row's `fec_line` is the line that filing puts it on, in
+place of the line inferred from the row's type, memo and transaction id: a type-10 receipt filed on
+line 17 is `17 other receipts`, `is_other_line` true, and in no `total_individual` or
+`total_from_organizations`. On 2024 the two disagreed on 12,767 rows ($223.3M) at 305 committees,
+mostly lines 11(c) and 17, and the other way on 4,986 rows ($18.9M) at 204. A hybrid PAC's
+non-contribution account stays one where it is filed on line 17; a row of it filed on line 11(a)(i)
+counts there (2024: 3,953 rows, $1.9M, at 20 committees). A cycle with no filing read keeps
+the inferred line. A cycle built before the change has the inferred line throughout.
+
 ## 2026-12-19 — `contribution.from_raw_filing` and `organization_receipt.from_raw_filing` added; amounts in cents
 
 One column on each of two tables, an additive change: `from_raw_filing`, true for a row the FEC's

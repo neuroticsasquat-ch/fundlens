@@ -16,8 +16,9 @@ Plain SQL over DuckDB, no dbt. The runner gives the SQL these tables and views t
   `indiv` and `oth` are then replaced, once silver `raw_filing` is built, by views of what the
   committees filed (`sql/raw_receipt.sql`, spec §9, NEU-2206): the filed amounts, cents included,
   where a counted raw filing has the row, and the Schedule A rows and whole reports of an itemized
-  line that the bulk files lack, read as `indiv` rows with `from_raw_filing` true. The bulk rows
-  stay in `indiv_bulk` and `oth_bulk`;
+  line that the bulk files lack, read as `indiv` rows with `from_raw_filing` true, and each matched
+  row's `filed_code`, the Schedule A code of the line its raw filing puts it on (NEU-2404). The
+  bulk rows stay in `indiv_bulk` and `oth_bulk`;
   A catalogued file FEC does not publish for the cycle (`ccl` before 2000, spec §4) is an empty
   table of the same columns, so the SQL reads it as a file with no rows;
 - `race`, the cycle's seat calendar (`transform.seats`), which candidates attach to;
@@ -46,7 +47,9 @@ Plain SQL over DuckDB, no dbt. The runner gives the SQL these tables and views t
 - the contributor normalizers of `resolve.normalize` as SQL functions (`normalize_name`, `zip5`,
   `normalize_employer`, `normalize_occupation`), from which the contributor key is built, and
   `organization_key`, which groups organization receipts (ADR-0011);
-- `fec_line`, the Form 3/3X line FEC files a transaction type on (`fec.lines`, NEU-2193);
+- `fec_line`, the Form 3/3X line FEC files a transaction type on (`fec.lines`, NEU-2193), and
+  `placed_line`, which takes the line a row's raw filing names instead where one is read
+  (NEU-2404);
 - `spending_category`, an operating expenditure's category and its source (`transform.spending`,
   NEU-2153).
 

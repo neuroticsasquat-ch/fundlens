@@ -1,5 +1,6 @@
 """`fec_line`: the Form 3/3X line FEC files each transaction type on (NEU-2193), or the line the
-filer's `TRAN_ID` names (NEU-2276)."""
+filer's `TRAN_ID` names (NEU-2276); `placed_line`: the line the committee's raw filing puts the row
+on, where one is read (NEU-2404)."""
 
 from collections.abc import Callable, Iterator
 
@@ -31,6 +32,27 @@ def fec_line(con: duckdb.DuckDBPyConnection) -> FecLine:
         [(placed,)] = con.execute(
             "SELECT fec_line(?::VARCHAR, ?::VARCHAR, ?::VARCHAR, ?::VARCHAR)",
             [transaction_type, committee_type, memo_text, tran_id],
+        ).fetchall()
+        return placed
+
+    return line
+
+
+type PlacedLine = Callable[..., str | None]
+
+
+@pytest.fixture
+def placed_line(con: duckdb.DuckDBPyConnection) -> PlacedLine:
+    def line(
+        transaction_type: str | None,
+        committee_type: str | None,
+        filed: str | None,
+        memo_text: str | None = None,
+        tran_id: str | None = None,
+    ) -> str | None:
+        [(placed,)] = con.execute(
+            "SELECT placed_line(?::VARCHAR, ?::VARCHAR, ?::VARCHAR, ?::VARCHAR, ?::VARCHAR)",
+            [transaction_type, committee_type, memo_text, tran_id, filed],
         ).fetchall()
         return placed
 
@@ -263,3 +285,82 @@ def test_a_memo_naming_a_refund_alone_leaves_the_types_line(
 def test_a_tran_id_naming_another_line_outranks_the_memo(fec_line: FecLine) -> None:
     assert fec_line("15", "Y", "PAYROLL TAX REFUND", "SA17.4313") == "17 other receipts"
     assert fec_line("15", "Y", "PAYROLL TAX REFUND", "SA11AI.0001") == "15 other receipts"
+
+
+@pytest.mark.parametrize(
+    ("filed", "line"),
+    [
+        ("SA11AI", "11(a)(i)"),
+        ("SA11A1", "11(a)(i)"),
+        ("SA11B", "11(b) party committees"),
+        ("SA11C", "11(c) other committees"),
+        ("SA12", "12 transfers"),
+        ("SA13", "13 loans"),
+        ("SA14", "14 other receipts"),
+        ("SA15", "15 other receipts"),
+        ("SA16", "16 other receipts"),
+        ("SA17", "17 other receipts"),
+        ("SASL1A", "Schedule L Levin funds"),
+        # A line `fec_line` has no name for.
+        ("SA11D", None),
+        ("SA17A", None),
+        ("SA21", None),
+        (None, None),
+    ],
+)
+def test_a_filed_line_is_named_as_fec_line_names_a_line(
+    con: duckdb.DuckDBPyConnection, filed: str | None, line: str | None
+) -> None:
+    assert con.execute("SELECT filed_line(?::VARCHAR)", [filed]).fetchall() == [(line,)]
+
+
+@pytest.mark.parametrize(
+    ("transaction_type", "committee_type", "memo_text", "filed", "line"),
+    [
+        # DemocracyFirst PAC's two type-10 rows (NEU-2404): memo REFUNDED EXPENSE, a committee `cm`
+        # types Q, filed on line 17. fec_line put them on 11(a)(i), then 15.
+        ("10", "Q", "REFUNDED EXPENSE", "SA17", "17 other receipts"),
+        ("10", "Q", None, "SA17", "17 other receipts"),
+        # Another filer's 10 on line 11(c), which a type-10 rule could not tell from a gift.
+        ("10", "O", None, "SA11C", "11(c) other committees"),
+        ("15", "Y", None, "SA12", "12 transfers"),
+        # The filed line moves a row onto 11(a)(i) as readily as off it.
+        ("30", "Y", None, "SA11AI", "11(a)(i)"),
+        ("10", "V", None, "SA11AI", "11(a)(i)"),
+        ("15", "H", "PAYROLL TAX REFUND", "SA11AI", "11(a)(i)"),
+        ("18U", "X", None, "SA11AI", "11(a)(i)"),
+        # A refund's or a candidate's own money's line stands where 11(a)(i) is filed too:
+        # `committee_cycle` reads `refunds` off the first.
+        ("22Y", "Y", None, "SA11AI", "20 refunds"),
+        ("15C", "H", None, "SA11AI", "11(d) candidate"),
+        ("15", "H", None, "SA11AI", "11(a)(i)"),
+        # A hybrid PAC's non-contribution account is filed on line 17.
+        ("10", "V", None, "SA17", "non-contribution account"),
+        ("20Y", "W", None, "SA17", "non-contribution account"),
+        ("10", "Q", "NON-CONTRIBUTION ACCOUNT", "SA17", "non-contribution account"),
+        # But not on another line.
+        ("10", "V", None, "SA11C", "11(c) other committees"),
+        # A refund filed on line 17 is no individual's refund.
+        ("22Y", "Y", None, "SA17", "17 other receipts"),
+        # A line with no name leaves fec_line standing, as no raw filing at all does.
+        ("10", "Q", None, "SA17A", "11(a)(i)"),
+        ("10", "V", None, "SA11D", "non-contribution account"),
+        ("10", "Q", None, None, "11(a)(i)"),
+        ("30", "Y", None, None, "party account 30"),
+        ("15J", "Q", None, None, None),
+    ],
+)
+def test_where_a_raw_filing_is_read_the_line_it_names_is_the_rows_line(
+    placed_line: PlacedLine,
+    transaction_type: str,
+    committee_type: str,
+    memo_text: str | None,
+    filed: str | None,
+    line: str | None,
+) -> None:
+    assert placed_line(transaction_type, committee_type, filed, memo_text) == line
+
+
+def test_the_filed_line_outranks_a_tran_id_naming_another_line(placed_line: PlacedLine) -> None:
+    assert placed_line("10", "O", "SA11AI", None, "SA17.4313") == "11(a)(i)"
+    assert placed_line("10", "O", None, None, "SA17.4313") == "17 other receipts"
