@@ -802,6 +802,70 @@ def test_a_receipt_the_raw_filing_files_on_line_17_is_other_lines_money_whatever
     }
 
 
+def test_a_hybrid_pacs_type_10_the_raw_filing_files_on_11ai_is_unmarked_and_passes_the_check(
+    store: R2, cli_env: Path, tmp_path: Path
+) -> None:
+    # NEU-3267. A type 10 at a hybrid PAC (W) is its non-contribution account's by type, but where
+    # the raw filing files it on 11(a)(i) `placed_line` counts it there (NEU-2404; 2024: 3,953
+    # rows, $1.9M, 20 committees, docs/spikes/raw-electronic-filings.md Q8b) and it is not marked.
+    # `silver_non_contribution_account.sql` rejected such a row, so a real 2024 transform ended
+    # "silver checks failed, nothing uploaded". Here a person's and an organization's type 10 filed
+    # on SA11AI, one filed on SA17 (the account's line, still marked), and one with no raw filing
+    # (marked by its type), all at HYBRID_PAC.
+    first = 4249999999999999991
+
+    def bulk_row(sub_id: int, tran_id: str, entity: str, name: str) -> str:
+        return (
+            f"{HYBRID_PAC}|N|Q2|P2024|202406300000000001|10|{entity}|{name}|TOWSON|MD|21204|ACME|"
+            f"CLERK|05122024|1000||{tran_id}|9000006|||{sub_id}\n"
+        )
+
+    rows = [
+        bulk_row(first, "SA11AI.61", "IND", "FIELDS, ANNA"),
+        bulk_row(first + 1, "SA11AI.62", "ORG", "ACME HOLDINGS"),
+        bulk_row(first + 2, "SA17.63", "IND", "FIELDS, BEN"),
+        bulk_row(first + 3, "NORAW.64", "IND", "FIELDS, CARL"),
+    ]
+    put_filing_day(
+        store,
+        "20240715",
+        {
+            9000006: fec_filings.filing_file(
+                "8.4",
+                [
+                    fec_filings.cover_f3x(HYBRID_PAC),
+                    fec_filings.schedule_a(HYBRID_PAC, "SA11AI.61", "1000.00"),
+                    fec_filings.schedule_a(HYBRID_PAC, "SA11AI.62", "1000.00"),
+                    fec_filings.schedule_a(HYBRID_PAC, "SA17.63", "1000.00", line="SA17"),
+                ],
+            )
+        },
+    )
+    put_bronze(store, texts={"indiv": fec_fixture.bulk_text("indiv") + "".join(rows)})
+    seats_report()
+
+    result = transform()
+
+    assert result.exit_code == 0, result.output
+    ours = range(first, first + 4)
+    placed = {
+        cast(int, row["source_record_id"]): (
+            table,
+            row["fec_line"],
+            row["is_non_contribution_account"],
+        )
+        for table in ("contribution", "organization_receipt")
+        for row in read_silver(store, table, tmp_path)
+        if cast(int, row["source_record_id"]) in ours
+    }
+    assert placed == {
+        first: ("contribution", "11(a)(i)", False),
+        first + 1: ("organization_receipt", "11(a)(i)", False),
+        first + 2: ("contribution", "non-contribution account", True),
+        first + 3: ("contribution", "non-contribution account", True),
+    }
+
+
 def test_an_orphaned_attribution_counts_only_when_the_raw_filing_says_its_parent_is_no_memo_line(
     store: R2, cli_env: Path, tmp_path: Path
 ) -> None:
@@ -3294,6 +3358,7 @@ def test_the_conduit_side_check_fails_on_a_24t_a_24i_and_a_refund_of_an_earmark(
 
 
 def test_the_non_contribution_account_check_fails_on_a_flag_its_type_contradicts() -> None:
+    nca, ln = "non-contribution account", "11(a)(i)"
     with duckdb.connect() as con:
         con.execute(
             "CREATE TABLE committee AS SELECT * FROM (VALUES ('C1', 'V'), ('C2', 'W'), ('C3', 'O'))"
@@ -3301,42 +3366,55 @@ def test_the_non_contribution_account_check_fails_on_a_flag_its_type_contradicts
         )
         con.execute(
             "CREATE TABLE contribution AS SELECT * FROM (VALUES"
-            " (1, 'C1', '10', NULL, true), (2, 'C1', '15', NULL, false),"
-            " (3, 'C2', '10J', NULL, false), (4, 'C3', '10', NULL, true),"
-            " (5, 'C3', '10', NULL, false), (9, 'C1', '20Y', NULL, true),"
-            " (10, 'C1', '20Y', NULL, false), (11, 'C1', '22Y', NULL, false),"
-            " (12, 'C1', '22Y', NULL, true), (13, 'C3', '20Y', NULL, false),"
-            " (15, 'C2', '24I', '* NON-CONTRIBUTION ACCOUNT', true),"
-            " (16, 'C1', '24I', '* NON-CONTRIBUTION ACCOUNT', false),"
-            " (17, 'C2', '24I', 'EARMARKED', false), (18, 'C1', '24I', NULL, true),"
-            " (19, 'C3', '24I', '* NON-CONTRIBUTION ACCOUNT', false),"
-            " (20, 'C3', '10', 'NON-CONTRIBUTION ACCOUNT', false),"
-            " (21, 'C3', '10J', '* NON-CONTRIBUTION ACCOUNT', true)"
+            f" (1, 'C1', '10', NULL, true, '{nca}'), (2, 'C1', '15', NULL, false, '{ln}'),"
+            f" (3, 'C2', '10J', NULL, false, '{nca}'), (4, 'C3', '10', NULL, true, '{nca}'),"
+            f" (5, 'C3', '10', NULL, false, '{ln}'), (9, 'C1', '20Y', NULL, true, '{nca}'),"
+            f" (10, 'C1', '20Y', NULL, false, '{nca}'), (11, 'C1', '22Y', NULL, false, '{ln}'),"
+            f" (12, 'C1', '22Y', NULL, true, '{nca}'), (13, 'C3', '20Y', NULL, false, '{ln}'),"
+            f" (15, 'C2', '24I', '* NON-CONTRIBUTION ACCOUNT', true, '{nca}'),"
+            f" (16, 'C1', '24I', '* NON-CONTRIBUTION ACCOUNT', false, '{nca}'),"
+            f" (17, 'C2', '24I', 'EARMARKED', false, '{ln}'),"
+            f" (18, 'C1', '24I', NULL, true, '{nca}'),"
+            f" (19, 'C3', '24I', '* NON-CONTRIBUTION ACCOUNT', false, '{ln}'),"
+            f" (20, 'C3', '10', 'NON-CONTRIBUTION ACCOUNT', false, '{nca}'),"
+            f" (21, 'C3', '10J', '* NON-CONTRIBUTION ACCOUNT', true, '{nca}'),"
+            # A hybrid PAC's 10 or 20Y its raw filing files on 11(a)(i), or on line 17 as other
+            # receipts, is that line's money, not marked (NEU-2404, NEU-3267); a marked row
+            # whose line is another one, or one the account's rule does not name, is a fault.
+            f" (22, 'C2', '10', NULL, false, '{ln}'), (23, 'C1', '20Y', NULL, false, '15 other'),"
+            f" (24, 'C2', '10', NULL, true, '{ln}'), (25, 'C3', '10', NULL, false, '{nca}')"
             ") AS t(source_record_id, recipient_committee_id, transaction_type, memo_text,"
-            " is_non_contribution_account)"
+            " is_non_contribution_account, fec_line)"
         )
         con.execute(
             "CREATE TABLE organization_receipt AS SELECT * FROM (VALUES"
-            " (6, 'C2', '10', NULL, true), (7, 'C2', '10', NULL, false),"
-            " (8, 'C1', '22Y', NULL, true), (14, 'C2', '20Y', NULL, true)"
+            f" (6, 'C2', '10', NULL, true, '{nca}'), (7, 'C2', '10', NULL, false, '{nca}'),"
+            f" (8, 'C1', '22Y', NULL, true, '{nca}'), (14, 'C2', '20Y', NULL, true, '{nca}'),"
+            f" (26, 'C2', '10', NULL, false, '{ln}')"
             ") AS t(source_record_id, recipient_committee_id, transaction_type, memo_text,"
-            " is_non_contribution_account)"
+            " is_non_contribution_account, fec_line)"
         )
 
-        # An unmarked 10J to a W, a marked 10 to a super PAC, an unmarked 20Y and a marked 22Y at
-        # a V, an unmarked 24I under the account's memo and a marked one without it (NEU-2207);
-        # an unmarked 10 to a W, and a marked 22Y at a V; and an unmarked 10 to a super PAC under
-        # the account's memo, which is the account's at any committee (NEU-2400).
+        # An unmarked 10J to a W whose line is still the account's, a marked 10 to a super PAC, an
+        # unmarked 20Y whose line is still the account's and a marked 22Y at a V, an unmarked 24I
+        # under the account's memo whose line is still the account's and a marked one without it
+        # (NEU-2207); an unmarked 10 to a W whose line is still the account's, and a marked 22Y at
+        # a V; and an unmarked 10 to a super PAC under the account's memo, which is the account's
+        # at any committee (NEU-2400). Rows 22, 23 and 26, a type 10 or 20Y at a hybrid PAC with
+        # another line, are what a raw filing leaves (NEU-3267); row 24, the same marked, and row
+        # 25, a 10 at a super PAC with the account's line and no mark, are not.
         assert sorted(failing_rows(con, "silver_non_contribution_account.sql")) == [
-            ("contribution", 3, "10J", "W", False),
-            ("contribution", 4, "10", "O", True),
-            ("contribution", 10, "20Y", "V", False),
-            ("contribution", 12, "22Y", "V", True),
-            ("contribution", 16, "24I", "V", False),
-            ("contribution", 18, "24I", "V", True),
-            ("contribution", 20, "10", "O", False),
-            ("organization_receipt", 7, "10", "W", False),
-            ("organization_receipt", 8, "22Y", "V", True),
+            ("contribution", 3, "10J", "W", False, nca),
+            ("contribution", 4, "10", "O", True, nca),
+            ("contribution", 10, "20Y", "V", False, nca),
+            ("contribution", 12, "22Y", "V", True, nca),
+            ("contribution", 16, "24I", "V", False, nca),
+            ("contribution", 18, "24I", "V", True, nca),
+            ("contribution", 20, "10", "O", False, nca),
+            ("contribution", 24, "10", "W", True, ln),
+            ("contribution", 25, "10", "O", False, nca),
+            ("organization_receipt", 7, "10", "W", False, nca),
+            ("organization_receipt", 8, "22Y", "V", True, nca),
         ]
 
 
