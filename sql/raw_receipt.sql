@@ -32,11 +32,18 @@
 --    they do, is not recovered: FEC kept that earlier version's rows for the report, and adding
 --    the amendment's would count it twice. `raw_receipt_skipped` lists those filings.
 --
--- `from_raw_filing` is the last column of `indiv` and of `oth` (false on all of the latter's), so
--- the models that read `SELECT *` of both stay aligned and the silver tables can mark a row.
+-- 3. The filed line (NEU-2404). Every bulk row with a raw match carries the code of the line its raw row is
+--    on (`SA11AI`, `SA17`) as `filed_code`, NULL where it has none: `fec.lines.placed_line` puts
+--    the row on that line in silver `contribution` and `organization_receipt`, where `fec_line`
+--    alone could only infer it from the row's type, memo and TRAN_ID. A row this model adds is on
+--    an itemized line by construction and carries its own.
 --
--- Nothing here changes a row's TRANSACTION_TP, line or memo parent: NEU-2404 and NEU-2275 use the
--- raw filings for those.
+-- `filed_code` and `from_raw_filing` are the last columns of `indiv` and of `oth` (NULL and false
+-- on a row of `oth` no raw row matches), so the models that read `SELECT *` of both stay
+-- aligned and the silver tables can mark a row.
+--
+-- Nothing here changes a row's TRANSACTION_TP or memo parent: NEU-2275 uses the raw filings for
+-- the parent.
 CREATE TEMP TABLE raw_schedule_a AS
 SELECT
     s.filing,
@@ -71,6 +78,10 @@ JOIN raw_schedule_a ON raw_schedule_a.filing = bulk.FILE_NUM AND raw_schedule_a.
 QUALIFY row_number() OVER (
     PARTITION BY bulk.FILE_NUM, bulk.TRAN_ID ORDER BY bulk.SUB_ID, bulk.source
 ) = 1;
+
+-- The line each matched bulk row was filed on (NEU-2404).
+CREATE TEMP TABLE raw_filed_code AS
+SELECT source, SUB_ID, line AS filed_code FROM raw_match;
 
 CREATE TEMP TABLE raw_correction AS
 SELECT source, SUB_ID, CAST(filed_amount AS DECIMAL(14, 2)) AS filed_amount
@@ -138,7 +149,8 @@ SELECT
     CAST(NULL AS VARCHAR) AS MEMO_CD,
     nullif(trim(s.memo_text), '') AS MEMO_TEXT,
     CAST(9000000000000000000 AS UBIGINT)
-        + md5_number_lower(concat_ws('|', s.filing, s.tran_id)) % 100000000000000000 AS SUB_ID
+        + md5_number_lower(concat_ws('|', s.filing, s.tran_id)) % 100000000000000000 AS SUB_ID,
+    s.line AS filed_code
 FROM electronic_schedule_a AS s
 JOIN electronic_filing AS e ON e.filing = s.filing AND e.day = s.day
 JOIN raw_filing AS f ON f.source_record_id = s.filing
@@ -158,15 +170,18 @@ SELECT
     bulk.* REPLACE (
         coalesce(correction.filed_amount, bulk.TRANSACTION_AMT) AS TRANSACTION_AMT
     ),
+    filed.filed_code,
     false AS from_raw_filing
 FROM indiv_bulk AS bulk
 LEFT JOIN raw_correction AS correction
     ON correction.source = 'indiv' AND correction.SUB_ID = bulk.SUB_ID
+LEFT JOIN raw_filed_code AS filed
+    ON filed.source = 'indiv' AND filed.SUB_ID = bulk.SUB_ID
 UNION ALL
 SELECT
     CMTE_ID, AMNDT_IND, RPT_TP, TRANSACTION_PGI, IMAGE_NUM, TRANSACTION_TP, ENTITY_TP, NAME, CITY,
     STATE, ZIP_CODE, EMPLOYER, OCCUPATION, TRANSACTION_DT, TRANSACTION_AMT, OTHER_ID, TRAN_ID,
-    FILE_NUM, MEMO_CD, MEMO_TEXT, SUB_ID, true
+    FILE_NUM, MEMO_CD, MEMO_TEXT, SUB_ID, filed_code, true
 FROM raw_recovered;
 
 CREATE VIEW oth AS
@@ -174,7 +189,10 @@ SELECT
     bulk.* REPLACE (
         coalesce(correction.filed_amount, bulk.TRANSACTION_AMT) AS TRANSACTION_AMT
     ),
+    filed.filed_code,
     false AS from_raw_filing
 FROM oth_bulk AS bulk
 LEFT JOIN raw_correction AS correction
-    ON correction.source = 'oth' AND correction.SUB_ID = bulk.SUB_ID;
+    ON correction.source = 'oth' AND correction.SUB_ID = bulk.SUB_ID
+LEFT JOIN raw_filed_code AS filed
+    ON filed.source = 'oth' AND filed.SUB_ID = bulk.SUB_ID;

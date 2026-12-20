@@ -385,4 +385,47 @@ def test_a_cycle_with_no_raw_filings_leaves_the_bulk_rows_as_they_are(
         for view in ("indiv", "oth")
     )
     assert indiv == oth
-    assert indiv[-1] == "from_raw_filing"
+    assert indiv[-2:] == ["filed_code", "from_raw_filing"]
+
+
+def test_a_bulk_row_carries_the_line_its_raw_record_is_filed_on_and_a_row_with_none_carries_null(
+    con: duckdb.DuckDBPyConnection,
+) -> None:
+    # NEU-2404: DemocracyFirst PAC's two type-10 rows are on SA17 in the raw filing, and nothing
+    # in the bulk row says so.
+    filed(con, 100)
+    filed(con, 101, end=date(2024, 3, 31), committee=OTHER)
+    bulk(con, 100, "10284089", "50000", 4_000_000_000_000_000_001, type="10")
+    receipt(con, 100, "10284089", "50000.00", line="SA17", entity="ORG")
+    bulk(con, 100, "SA11AI.2", "40", 4_000_000_000_000_000_002)
+    receipt(con, 100, "SA11AI.2", "40.00")
+    # An `oth` row, and an `indiv` row of a filing the raw filings do not hold.
+    bulk(con, 100, "SA11C.1", "6", 4_000_000_000_000_000_003, file="oth", type="18U")
+    receipt(con, 100, "SA11C.1", "6.00", line="SA11C", entity="PAC")
+    bulk(con, 999, "X.1", "5", 4_000_000_000_000_000_004)
+    # A raw row on an itemized line that no bulk row has, recovered, carries its own.
+    receipt(con, 100, "SA11AI.3", "7.50")
+
+    build(con)
+
+    assert con.execute("SELECT TRAN_ID, filed_code FROM indiv ORDER BY TRAN_ID").fetchall() == [
+        ("10284089", "SA17"),
+        ("SA11AI.2", "SA11AI"),
+        ("SA11AI.3", "SA11AI"),
+        ("X.1", None),
+    ]
+    assert con.execute("SELECT filed_code FROM oth").fetchall() == [("SA11C",)]
+
+
+def test_a_filing_that_does_not_count_gives_its_bulk_rows_no_filed_code(
+    con: duckdb.DuckDBPyConnection,
+) -> None:
+    # 100 is amended by 101, so only 101 counts (R1); its rows' lines are 101's, not 100's.
+    filed(con, 100)
+    filed(con, 101, amends=100, form="F3XA")
+    bulk(con, 100, "A.1", "5", 4_000_000_000_000_000_001)
+    receipt(con, 100, "A.1", "5.00", line="SA17")
+
+    build(con)
+
+    assert con.execute("SELECT filed_code FROM indiv").fetchall() == [(None,)]

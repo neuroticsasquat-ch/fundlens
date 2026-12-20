@@ -4,7 +4,7 @@ status: accepted
 
 # Raw filings are a source beside the bulk files, read by our own reader, one filing per amendment chain
 
-**Partly built:** NEU-3152 extracts the day zips and NEU-3153 reads them in transform (`fundlens.fec.raw_filings`) and writes silver `raw_filing`. NEU-2206 uses their Schedule A rows to correct and complete `indiv` and `oth` (`sql/raw_receipt.sql`). The rest of M5 (NEU-3154 to NEU-3158, NEU-2404, NEU-2275) uses the rows; until then fundlens takes a row's line, memo parent and loans, debts and bundlers from the bulk files alone.
+**Partly built:** NEU-3152 extracts the day zips and NEU-3153 reads them in transform (`fundlens.fec.raw_filings`) and writes silver `raw_filing`. NEU-2206 uses their Schedule A rows to correct and complete `indiv` and `oth` (`sql/raw_receipt.sql`), and NEU-2404 gives each matched row its filed line (`fec.lines.placed_line`). The rest of M5 (NEU-3154 to NEU-3158, NEU-2275) uses the rows; until then fundlens takes a row's memo parent and loans, debts and bundlers from the bulk files alone.
 
 fundlens read only FEC's bulk files. They drop what committees filed:
 - whole Schedule A rows, and whole reports;

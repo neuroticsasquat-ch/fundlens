@@ -45,7 +45,7 @@ WITH individual AS (
     SELECT
         SUB_ID, CMTE_ID, NAME, CITY, STATE, ZIP_CODE, TRANSACTION_AMT, TRANSACTION_DT,
         TRANSACTION_TP, ENTITY_TP, RPT_TP, AMNDT_IND, MEMO_TEXT, IMAGE_NUM, FILE_NUM, OTHER_ID,
-        TRAN_ID, from_raw_filing
+        TRAN_ID, filed_code, from_raw_filing
     FROM indiv
     WHERE (
             trim(ENTITY_TP) = 'ORG'
@@ -112,7 +112,7 @@ other AS (
     SELECT
         SUB_ID, CMTE_ID, NAME, CITY, STATE, ZIP_CODE, TRANSACTION_AMT, TRANSACTION_DT,
         TRANSACTION_TP, ENTITY_TP, RPT_TP, AMNDT_IND, MEMO_TEXT, IMAGE_NUM, FILE_NUM, TRAN_ID,
-        from_raw_filing,
+        filed_code, from_raw_filing,
         regexp_replace(upper(NAME), '[^A-Z0-9]', '', 'g') AS name_key
     FROM oth
     WHERE trim(ENTITY_TP) = 'ORG'
@@ -154,13 +154,13 @@ kept AS (
     SELECT
         SUB_ID, CMTE_ID, NAME, CITY, STATE, ZIP_CODE, TRANSACTION_AMT, TRANSACTION_DT,
         TRANSACTION_TP, ENTITY_TP, RPT_TP, AMNDT_IND, MEMO_TEXT, IMAGE_NUM, FILE_NUM, TRAN_ID,
-        from_raw_filing
+        filed_code, from_raw_filing
     FROM classified_kept
     UNION ALL
     SELECT
         SUB_ID, CMTE_ID, NAME, CITY, STATE, ZIP_CODE, TRANSACTION_AMT, TRANSACTION_DT,
         TRANSACTION_TP, ENTITY_TP, RPT_TP, AMNDT_IND, MEMO_TEXT, IMAGE_NUM, FILE_NUM, TRAN_ID,
-        from_raw_filing
+        filed_code, from_raw_filing
     FROM other
     WHERE SUB_ID NOT IN (SELECT SUB_ID FROM mirrored)
 ),
@@ -227,7 +227,9 @@ SELECT
     -- "* NON-CONTRIBUTION ACCOUNT" (NEU-2207), or a 10 or 10J at any committee whose memo begins
     -- with the account's name (NEU-2400), kept out of committee_cycle.total_from_organizations.
     coalesce(
-        fec_line(kept.TRANSACTION_TP, recipient.type, kept.MEMO_TEXT, kept.TRAN_ID)
+        placed_line(
+            kept.TRANSACTION_TP, recipient.type, kept.MEMO_TEXT, kept.TRAN_ID, kept.filed_code
+        )
             = 'non-contribution account',
         false
     ) AS is_non_contribution_account,
@@ -237,10 +239,16 @@ SELECT
     -- 18U, a transfer, or a gift whose TRAN_ID names another line, as a super PAC's 10 on 11(c)
     -- from a political organization often does (NEU-2276). Kept, the organization's gift, and
     -- marked, so committee_cycle puts it in total_other_lines, not total_from_organizations: FEC
-    -- files a party's accounts on line 17, and its itemized figure leaves them out.
-    fec_line(kept.TRANSACTION_TP, recipient.type, kept.MEMO_TEXT, kept.TRAN_ID) AS fec_line,
+    -- files a party's accounts on line 17, and its itemized figure leaves them out. Where a raw
+    -- filing has the row, the line it was filed on wins over all of this (`placed_line`,
+    -- NEU-2404): DemocracyFirst PAC's two type 10s are on line 17.
+    placed_line(
+        kept.TRANSACTION_TP, recipient.type, kept.MEMO_TEXT, kept.TRAN_ID, kept.filed_code
+    ) AS fec_line,
     coalesce(
-        fec_line(kept.TRANSACTION_TP, recipient.type, kept.MEMO_TEXT, kept.TRAN_ID)
+        placed_line(
+            kept.TRANSACTION_TP, recipient.type, kept.MEMO_TEXT, kept.TRAN_ID, kept.filed_code
+        )
             NOT IN ('11(a)(i)', '11(d) candidate', '20 refunds', 'non-contribution account'),
         false
     ) AS is_other_line,

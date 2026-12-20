@@ -188,7 +188,7 @@
       "x-duckdb-type": "BOOLEAN"
     },
     "fec_line": {
-      "description": "The line of the FEC form the row is filed on at its recipient (`11(a)(i)`, `party account 31` …), from its transaction type and the filer's transaction id; null when neither places it.",
+      "description": "The line of the FEC form the row is filed on at its recipient (`11(a)(i)`, `party account 31` …): the line the committee's own filing puts it on where that filing is read, else from its transaction type and the filer's transaction id; null when neither places it.",
       "type": [
         "string",
         "null"

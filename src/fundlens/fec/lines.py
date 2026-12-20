@@ -67,6 +67,24 @@ row keeps its line: the rule moves no money between a hybrid PAC's accounts. Rej
 payer's name, which misses a state treasury and the IRS by name and would drop a real gift's
 spelling.
 
+Where a raw filing is read, the line the committee filed the row on wins (NEU-2404,
+`placed_line`). A raw filing's Schedule A row carries its line (`SA17`, `SA11AI`) and the bulk
+row's `FILE_NUM` and `TRAN_ID` find it (`sql/raw_receipt.sql`, where it is the row's `filed_code`).
+The bulk files give no sign of it where a type, a memo and a `TRAN_ID` name no line: DemocracyFirst
+PAC's two type-10 rows ($57,290, memo `REFUNDED EXPENSE`) are on line 17, and `fec_line` placed
+them on 11(a)(i), then 15. Across 2024 `fec_line` and the filed line disagree on 12,767 rows
+($223.3M) at 305 committees, mostly lines 11(c) and 17, and on 4,986 rows ($18.9M) at 204
+committees the other way (`docs/spikes/raw-electronic-filings.md` Q8). The filed line is read as
+`tran_id_line` reads a `TRAN_ID`, with 11(a)(i) added (`filed_line`): a line fundlens has no name
+for (11(d), 17(a), 21) leaves `fec_line` standing, as does a row with no raw filing, where every
+bulk rule above stands. Three things `placed_line` keeps: a hybrid PAC's non-contribution account
+filed on line 17, where its filer writes it; a refund type filed on 11(a)(i), which stays
+`20 refunds` since `committee_cycle` reads `refunds` off that line; and a candidate's own money
+filed on 11(a)(i), which stays `11(d) candidate`. A non-contribution account's row filed on
+11(a)(i) counts there (2024: 3,953 rows, $1.9M, at 20 committees; Q8b). Rejected: a hand override
+of the two `SUB_ID`s, which fixes one committee and teaches nothing about the others, and a memo
+rule keyed on `REFUNDED EXPENSE`, which two rows do not support.
+
 Only the 11(a)(i) lines, a candidate's 15C and the refunds of either are in a `total_individual`
 or a `total_from_organizations`; `sql/silver/04_contribution.sql` and
 `sql/silver/08_organization_receipt.sql` mark the rest `is_other_line` (NEU-2205).
@@ -155,9 +173,37 @@ CREATE MACRO fec_line(transaction_type, committee_type, memo_text, tran_id) AS C
 END
 """
 
+# The line a raw filing's Schedule A row names (`SA11AI`, `SA17`, `SASL1A`), in `fec_line`'s
+# words; NULL for a line with no name there (11(d), 17(a), a Form 3P's lines, 21), which leaves
+# `fec_line` standing (NEU-2404).
+FILED_LINE = r"""
+CREATE MACRO filed_line(filed_code) AS CASE
+    WHEN regexp_matches(filed_code, '^SA11A[I1]') THEN '11(a)(i)'
+    ELSE tran_id_line(filed_code)
+END
+"""
+
+# The line a row is on where its raw filing is read: the filed line, with the two exceptions the
+# module docstring gives. `filed_code` is NULL where no raw filing is read.
+PLACED_LINE = r"""
+CREATE MACRO placed_line(transaction_type, committee_type, memo_text, tran_id, filed_code) AS CASE
+    WHEN filed_line(filed_code) IS NULL
+        THEN fec_line(transaction_type, committee_type, memo_text, tran_id)
+    WHEN filed_line(filed_code) = '17 other receipts'
+        AND fec_line(transaction_type, committee_type, memo_text, tran_id)
+            = 'non-contribution account'
+        THEN 'non-contribution account'
+    WHEN filed_line(filed_code) = '11(a)(i)'
+        AND fec_line(transaction_type, committee_type, memo_text, tran_id)
+            IN ('11(a)(i)', '11(d) candidate', '20 refunds')
+        THEN fec_line(transaction_type, committee_type, memo_text, tran_id)
+    ELSE filed_line(filed_code)
+END
+"""
+
 
 def register(con: duckdb.DuckDBPyConnection) -> None:
-    """Make `fec_line`, `returned_cost`, and the `type_line` and `tran_id_line` `fec_line` reads,
-    macros on `con`."""
-    for macro in (TYPE_LINE, TRAN_ID_LINE, RETURNED_COST, FEC_LINE):
+    """Make `placed_line`, `fec_line`, `returned_cost`, and the `filed_line`, `type_line` and
+    `tran_id_line` they read, macros on `con`."""
+    for macro in (TYPE_LINE, TRAN_ID_LINE, RETURNED_COST, FEC_LINE, FILED_LINE, PLACED_LINE):
         con.execute(macro)

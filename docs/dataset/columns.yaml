@@ -57,8 +57,9 @@ contribution:
       limits and outside its individual total.
     fec_line: >-
       The line of the FEC form the row is filed on at its recipient (`11(a)(i)`, `13 loans`,
-      `party account 31` …), from its transaction type and the filer's transaction id; null when
-      neither places it.
+      `party account 31` …): the line the committee's own filing puts it on where that filing is
+      read, else from its transaction type and the filer's transaction id; null when neither
+      places it.
     is_other_line: >-
       True when the row is filed on a line other than 11(a)(i), 11(d), refunds or a
       non-contribution account: a party account, a loan, a transfer. Kept in a donor's figures,
@@ -323,8 +324,8 @@ organization_receipt:
       limits and outside its organizations' total.
     fec_line: >-
       The line of the FEC form the row is filed on at its recipient (`11(a)(i)`, `party account
-      31` …), from its transaction type and the filer's transaction id; null when neither places
-      it.
+      31` …): the line the committee's own filing puts it on where that filing is read, else from
+      its transaction type and the filer's transaction id; null when neither places it.
     is_other_line: >-
       True when the row is filed on a line other than 11(a)(i), 11(d), refunds or a
       non-contribution account: a party account, a transfer. Outside a committee's organizations'

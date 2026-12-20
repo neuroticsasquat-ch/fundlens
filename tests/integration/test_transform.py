@@ -740,6 +740,68 @@ def test_raw_filings_give_a_bulk_row_its_cents_and_add_the_rows_and_reports_the_
     assert [path for path in scratch.rglob("*") if path.is_file()] == []
 
 
+def test_a_receipt_the_raw_filing_files_on_line_17_is_other_lines_money_whatever_its_type_says(
+    store: R2, cli_env: Path, tmp_path: Path
+) -> None:
+    # NEU-2404. DemocracyFirst PAC's two type-10 rows (memo REFUNDED EXPENSE, a committee `cm`
+    # types otherwise) are on Schedule A line 17 in the raw filing and name no line in the bulk
+    # row: fec_line placed them on 11(a)(i), so they counted as an organization's gift. Here a
+    # type-10 row of an organization with no memo, which only the raw filing places, and one of a
+    # person with DemocracyFirst's memo, both filed on 17, and a type-15 row on 11(a)(i) and one
+    # with no raw row, which keep the line their type gives. `is_other_line` is what
+    # `committee_cycle` leaves out of `total_individual` and `total_from_organizations`
+    # (sql/gold/00_committee_cycle.sql; tests/integration/test_load.py).
+    cmte = "C00800103"
+
+    def bulk_row(
+        sub_id: int, tran_id: str, kind: str, entity: str, name: str, memo: str = ""
+    ) -> str:
+        return (
+            f"{cmte}|N|Q2|P2024|202406300000000001|{kind}|{entity}|{name}|TOWSON|MD|21204|ACME|"
+            f"CLERK|05122024|50000||{tran_id}|9000005||{memo}|{sub_id}\n"
+        )
+
+    rows = [
+        bulk_row(4249999999999999981, "10284089", "10", "ORG", "GPS IMPACT"),
+        bulk_row(4249999999999999982, "10455622", "10", "IND", "FIELDS, ANNA", "REFUNDED EXPENSE"),
+        bulk_row(4249999999999999983, "SA11AI.5", "15", "ORG", "ACME HOLDINGS"),
+        bulk_row(4249999999999999984, "NORAW.1", "10", "ORG", "NO RAW CO"),
+    ]
+    put_filing_day(
+        store,
+        "20240715",
+        {
+            9000005: fec_filings.filing_file(
+                "8.4",
+                [
+                    fec_filings.cover_f3x(cmte),
+                    fec_filings.schedule_a(cmte, "10284089", "50000.00", line="SA17"),
+                    fec_filings.schedule_a(cmte, "10455622", "50000.00", line="SA17"),
+                    fec_filings.schedule_a(cmte, "SA11AI.5", "50000.00"),
+                ],
+            )
+        },
+    )
+    put_bronze(store, texts={"indiv": fec_fixture.bulk_text("indiv") + "".join(rows)})
+    seats_report()
+
+    result = transform()
+
+    assert result.exit_code == 0, result.output
+    lines = {
+        cast(int, row["source_record_id"]): (row["fec_line"], row["is_other_line"])
+        for table in ("contribution", "organization_receipt")
+        for row in read_silver(store, table, tmp_path)
+        if cast(int, row["source_record_id"]) in range(4249999999999999981, 4249999999999999985)
+    }
+    assert lines == {
+        4249999999999999981: ("17 other receipts", True),
+        4249999999999999982: ("17 other receipts", True),
+        4249999999999999983: ("11(a)(i)", False),
+        4249999999999999984: ("11(a)(i)", False),
+    }
+
+
 def test_transform_logs_each_check_write_and_upload_after_the_last_model(
     store: R2, cli_env: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
