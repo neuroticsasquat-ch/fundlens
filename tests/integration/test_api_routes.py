@@ -1377,3 +1377,88 @@ def test_a_committee_with_no_debt_has_an_empty_list(client: TestClient) -> None:
     [cycle] = ok(client.get("/v1/committees/C00800103"))["cycles"]
 
     assert cycle["debts"] == []
+
+
+@contextmanager
+def planted_bundlers(gold_db: str) -> Generator[None]:
+    """Four bundlers in `gold.committee_bundler`, which the fixture cycle has none of (no raw
+    filing is in its bronze), removed again: OKAFOR's principal committee names two lobbyists, one
+    of them on two reports; her authorized committee names one; a committee credited to nobody
+    names one."""
+    columns = (
+        "committee_id, cycle, rank, candidate_id, bundler_name, bundler_entity_type, city, state,"
+        " employer, occupation, amount, coverage_start, coverage_end"
+    )
+    rows = [
+        ("C00800103", 1, "S4MD00103", "CAPITOL STRATEGIES LLC", "ORG", None, 12500),
+        ("C00800103", 2, "S4MD00103", "SMITH, JANE", "IND", "LAW OFFICES OF SMITH", 4000),
+        ("C00800103", 3, "S4MD00103", "SMITH, JANE", "IND", "LAW OFFICES OF SMITH", 900.5),
+        ("C00800113", 1, "S4MD00103", "HILL ADVISORS", "ORG", None, 7000),
+        ("C00800201", 1, None, "PARTY LOBBYIST", "ORG", None, 50000),
+    ]
+    with psycopg.connect(gold_db, autocommit=True) as conn:
+        for committee, rank, candidate, bundler, entity, employer, amount in rows:
+            conn.execute(
+                f"INSERT INTO gold.committee_bundler ({columns}) VALUES"
+                " (%s, %s, %s, %s, %s, %s, 'WASHINGTON', 'DC', %s, NULL, %s, '2024-07-01',"
+                " '2024-09-30')",
+                (committee, CYCLE, rank, candidate, bundler, entity, employer, amount),
+            )
+        try:
+            yield
+        finally:
+            conn.execute("DELETE FROM gold.committee_bundler")
+
+
+def test_a_candidate_page_lists_the_bundlers_of_their_committees_the_largest_amount_first(
+    client: TestClient, gold_db: str
+) -> None:
+    [before] = ok(client.get("/v1/candidates/S4MD00103"))["cycles"]
+    with planted_bundlers(gold_db):
+        [cycle] = ok(client.get("/v1/candidates/S4MD00103"))["cycles"]
+        [other] = ok(client.get("/v1/candidates/H4MD05106"))["cycles"]
+
+    # Across the principal and the authorized committee; the party committee's lobbyist is nobody's.
+    assert [(b["committee_id"], b["bundler_name"], b["amount"]) for b in cycle["bundlers"]] == [
+        ("C00800103", "CAPITOL STRATEGIES LLC", 12500.0),
+        ("C00800113", "HILL ADVISORS", 7000.0),
+        ("C00800103", "SMITH, JANE", 4000.0),
+        ("C00800103", "SMITH, JANE", 900.5),
+    ]
+    assert cycle["bundlers"][2] == {
+        "committee_id": "C00800103",
+        "committee_name": ok(client.get("/v1/committees/C00800103"))["name"],
+        "bundler_name": "SMITH, JANE",
+        "bundler_entity_type": "IND",
+        "city": "WASHINGTON",
+        "state": "DC",
+        "employer": "LAW OFFICES OF SMITH",
+        "occupation": None,
+        "amount": 4000.0,
+        "coverage_start": "2024-07-01",
+        "coverage_end": "2024-09-30",
+    }
+    assert other["bundlers"] == []
+    # A bundled amount is in no total: the page is what it was, but for its bundlers.
+    assert cycle | {"bundlers": []} == before
+
+
+def test_a_candidate_page_answers_with_no_bundlers_while_gold_has_no_bundler_table(
+    client: TestClient, gold_db: str
+) -> None:
+    # The API deploys before a load and publish put `committee_bundler` live: no 500 until then.
+    with psycopg.connect(gold_db, autocommit=True) as conn:
+        conn.execute("ALTER TABLE gold.committee_bundler RENAME TO committee_bundler_off")
+        try:
+            [candidate] = ok(client.get("/v1/candidates/S4MD00103"))["cycles"]
+        finally:
+            conn.execute("ALTER TABLE gold.committee_bundler_off RENAME TO committee_bundler")
+
+    assert candidate["bundlers"] == []
+
+
+def test_a_candidate_with_no_bundler_has_an_empty_list(client: TestClient) -> None:
+    # The fixture's bronze holds no raw filing, so no committee has one.
+    [cycle] = ok(client.get("/v1/candidates/S4MD00103"))["cycles"]
+
+    assert cycle["bundlers"] == []

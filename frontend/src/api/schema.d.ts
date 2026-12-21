@@ -367,10 +367,41 @@ export interface components {
             state: string | null;
         };
         /**
+         * CandidateBundler
+         * @description A bundler named by one of the candidate's committees (`gold.committee_bundler.candidate_id`):
+         *     the committees their reported figures are the sum of.
+         */
+        CandidateBundler: {
+            /** Amount */
+            amount: number | null;
+            /** Bundler Entity Type */
+            bundler_entity_type: string | null;
+            /** Bundler Name */
+            bundler_name: string | null;
+            /** City */
+            city: string | null;
+            /** Committee Id */
+            committee_id: string;
+            /** Committee Name */
+            committee_name: string | null;
+            /** Coverage End */
+            coverage_end: string | null;
+            /** Coverage Start */
+            coverage_start: string | null;
+            /** Employer */
+            employer: string | null;
+            /** Occupation */
+            occupation: string | null;
+            /** State */
+            state: string | null;
+        };
+        /**
          * CandidateCycle
          * @description `gold.candidate_cycle`: a candidate's money in one cycle.
          */
         CandidateCycle: {
+            /** Bundlers */
+            bundlers: components["schemas"]["CandidateBundler"][];
             /** Contributor Count */
             contributor_count: number | null;
             /** Coverage */
@@ -1585,6 +1616,7 @@ export interface components {
     pathItems: never;
 }
 export type Candidate = components['schemas']['Candidate'];
+export type CandidateBundler = components['schemas']['CandidateBundler'];
 export type CandidateCycle = components['schemas']['CandidateCycle'];
 export type CandidateLoan = components['schemas']['CandidateLoan'];
 export type Committee = components['schemas']['Committee'];

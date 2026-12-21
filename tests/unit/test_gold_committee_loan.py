@@ -175,6 +175,7 @@ def test_the_rank_check_fails_on_a_gap_in_a_committees_loans(
         "payee_top_payer",
         "donor_top_recipient",
         "committee_debt",
+        "committee_bundler",
     ):
         con.execute(
             f"CREATE TABLE {table} (race_id VARCHAR, committee_id VARCHAR, candidate_id VARCHAR,"

@@ -42,10 +42,10 @@ Plain SQL over DuckDB, no dbt. The runner gives the SQL these tables and views t
   year before the cycle, each read once and kept in R2 (`parsed/`) until its bronze zip changes,
   so the first run after a change reads the days it lacks and a weekly one the few that changed.
   An archive with no day in bronze is an empty table, and `raw_filing` has no rows;
-- `electronic_target`, the Schedule C and D records (`SC`, `SC1`, `SC2`, `SD`) of the cycle's
-  counted filings, as their days' target Parquet holds them (`fec.raw_filings.register_target`,
-  spec §9, NEU-3154, NEU-3155), which silver `loan` and `debt` read; an empty table when no day
-  holds a counted filing;
+- `electronic_target`, the Schedule C and D records (`SC`, `SC1`, `SC2`, `SD`) and Form 3L's
+  `SA3L` lines of the cycle's counted filings, as their days' target Parquet holds them
+  (`fec.raw_filings.register_target`, spec §9, NEU-3154, NEU-3155, NEU-3156), which silver
+  `loan`, `debt` and `bundler` read; an empty table when no day holds a counted filing;
 - `unmatched_filing`, the cycle's `app.unmatched_filing` rows, written by `fundlens seats
   --report`, which must therefore run first;
 - the contributor normalizers of `resolve.normalize` as SQL functions (`normalize_name`, `zip5`,
@@ -848,10 +848,10 @@ def _register_target_records(
     *,
     work: Path,
 ) -> None:
-    """The Schedule C and D records of the cycle's counted filings, `electronic_target`: read from
-    the days of the archive that hold a counted filing and from no other (the days' target Parquet
-    is fetched into `work`, which the caller removes). Runs once `raw_filing` is built, before
-    `loan` and `debt`."""
+    """The Schedule C and D records and Form 3L's `SA3L` lines of the cycle's counted filings,
+    `electronic_target`: read from the days of the archive that hold a counted filing and from no
+    other (the days' target Parquet is fetched into `work`, which the caller removes). Runs once
+    `raw_filing` is built, before `loan`, `debt` and `bundler`."""
     needed = {
         day
         for (day,) in con.execute(
@@ -897,6 +897,21 @@ def _log_debts(con: duckdb.DuckDBPyConnection, cycle: int) -> None:
         f"{committees:,}",
         f"{reports:,}",
         f"{Decimal(balance):,.2f}",
+    )
+
+
+def _log_bundlers(con: duckdb.DuckDBPyConnection, cycle: int) -> None:
+    """Log the cycle's bundlers, what they bundled and at how many committees: the figures a
+    cycle's `bundler` is checked against (NEU-3156, spike Q5g)."""
+    [(bundlers, amount, committees)] = con.execute(
+        "SELECT count(*), coalesce(sum(amount), 0), count(DISTINCT committee_id) FROM bundler"
+    ).fetchall()
+    log.info(
+        "bundler %d: %s bundlers named at %s committees, $%s bundled",
+        cycle,
+        f"{bundlers:,}",
+        f"{committees:,}",
+        f"{Decimal(amount):,.2f}",
     )
 
 
@@ -1001,6 +1016,7 @@ def transform(
             _log_raw_filings(con, cycle)
             _log_loans(con, cycle)
             _log_debts(con, cycle)
+            _log_bundlers(con, cycle)
             written: dict[SilverTable, tuple[str, Path, int]] = {}
             for table in write_order([table for table, _ in models]):
                 written[table] = _write(

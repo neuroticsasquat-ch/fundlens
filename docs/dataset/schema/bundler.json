@@ -1,0 +1,181 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://data.fundlens.org/v1/schema/bundler.json",
+  "title": "bundler",
+  "description": "One lobbyist or registrant a committee's Form 3L report names as having bundled contributions to it (from 2008), with the amount: a row for each line of each counted report, so a bundler named on two reports is two rows. A report lists what was bundled in its own period and restates none, so these rows are summed, per report, as filed (2024: 502 rows, $53.2M, at 67 committees). Each gift bundled is already a row of `contribution`, so never add `amount` to a receipt total, to a `contribution` amount or to `bundling_report`'s `amount`, which is the same money in the reports' totals. A bundler is not linked to `lobbyist_pac` or to a resolved donor. Partitioned by cycle.",
+  "x-key": [
+    "cycle",
+    "source",
+    "source_record_id"
+  ],
+  "type": "object",
+  "properties": {
+    "cycle": {
+      "description": "The two-year election cycle, named by its even year: that of the report that names the bundler.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "x-duckdb-type": "INTEGER"
+    },
+    "source": {
+      "description": "Where the row comes from. `fec` for every row of v1.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-duckdb-type": "VARCHAR"
+    },
+    "source_record_id": {
+      "description": "A number made from the line's filing, its transaction id and its place among the filing's lines with that transaction id (an MD5 of them), the same on every build; not an FEC id.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "x-duckdb-type": "BIGINT"
+    },
+    "jurisdiction": {
+      "description": "The regulator whose rules and ids the row follows. `US` (the FEC) for every row of v1.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-duckdb-type": "VARCHAR"
+    },
+    "committee_id": {
+      "description": "The FEC id of the committee whose Form 3L names the bundler.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-duckdb-type": "VARCHAR"
+    },
+    "bundler_name": {
+      "description": "The bundler as the filing names them, in capitals: the organization's name, else `LAST, FIRST`. Null when the filing names none.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-duckdb-type": "VARCHAR"
+    },
+    "bundler_entity_type": {
+      "description": "The bundler's entity type as filed (`ORG`, `IND` …).",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-duckdb-type": "VARCHAR"
+    },
+    "street": {
+      "description": "The bundler's street address as filed, in capitals; null when the filing gives none.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-duckdb-type": "VARCHAR"
+    },
+    "city": {
+      "description": "The bundler's city as filed, in capitals.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-duckdb-type": "VARCHAR"
+    },
+    "state": {
+      "description": "The bundler's state as filed, in capitals.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-duckdb-type": "VARCHAR"
+    },
+    "zip": {
+      "description": "The bundler's ZIP code as filed.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-duckdb-type": "VARCHAR"
+    },
+    "employer": {
+      "description": "The bundler's employer as filed, in capitals; filled on about half the rows.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-duckdb-type": "VARCHAR"
+    },
+    "occupation": {
+      "description": "The bundler's occupation as filed, in capitals; filled on about half the rows.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-duckdb-type": "VARCHAR"
+    },
+    "amount": {
+      "description": "The amount bundled on this report, in dollars, as filed (the line's bundled amount, not the semi-annual aggregate a semi-annual report also gives). Already counted among the individuals' contributions: never added to one.",
+      "type": [
+        "number",
+        "null"
+      ],
+      "x-duckdb-type": "DECIMAL(16,2)"
+    },
+    "coverage_start": {
+      "description": "The first day the report covers.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date",
+      "x-duckdb-type": "DATE"
+    },
+    "coverage_end": {
+      "description": "The last day the report covers.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date",
+      "x-duckdb-type": "DATE"
+    },
+    "tran_id": {
+      "description": "The transaction id the filing gives the line, in capitals.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-duckdb-type": "VARCHAR"
+    },
+    "file_num": {
+      "description": "The FEC filing number of the Form 3L report that names the bundler.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "x-duckdb-type": "BIGINT"
+    }
+  },
+  "required": [
+    "cycle",
+    "source",
+    "source_record_id",
+    "jurisdiction",
+    "committee_id",
+    "bundler_name",
+    "bundler_entity_type",
+    "street",
+    "city",
+    "state",
+    "zip",
+    "employer",
+    "occupation",
+    "amount",
+    "coverage_start",
+    "coverage_end",
+    "tran_id",
+    "file_num"
+  ],
+  "additionalProperties": false
+}

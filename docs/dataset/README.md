@@ -36,6 +36,7 @@ it.
 | `raw_filing` | electronic filing in the FEC's archive, with the filing that counts per amendment chain marked (from 2008) | `raw_filing/cycle=<c>/*.parquet` |
 | `loan` | loan a committee's filings list on Schedule C, once, at its latest balance of the cycle (from 2008) | `loan/cycle=<c>/*.parquet` |
 | `debt` | debt a committee's filings list on Schedule D, once, at its latest balance of the cycle (from 2008) | `debt/cycle=<c>/*.parquet` |
+| `bundler` | lobbyist or registrant a committee's Form 3L report names as having bundled contributions, a row for each report (from 2008) | `bundler/cycle=<c>/*.parquet` |
 
 Every column of every table is described in its JSON Schema, `schema/<table>.json` (for
 example [`schema/contribution.json`](schema/contribution.json)), and every change to them is in
@@ -88,6 +89,12 @@ A few things to know before you add anything up:
   cycle's `balance`, never several cycles'. A debt is as filed: one filer's debts to its own
   candidate are in the table, and no figure here corrects them. Never add a debt to a receipt or
   spending total.
+- **A `bundler` row is a report's line, and its `amount` is in no total.** Form 3L lists what was
+  bundled in its own period and restates none, so a bundler named on two reports has two rows, and
+  summing a committee's rows is its bundlers' total. Each gift bundled is already a row of
+  `contribution`: never add `amount` to a receipt total or a `contribution` amount, nor to
+  `bundling_report`'s `amount`, the same money as the reports' own totals. No row names the gifts
+  or the donors, and a bundler is not linked to `lobbyist_pac` or to a resolved donor.
 - **A leadership PAC's money is its own.** `leadership_pac.sponsor_candidate_id` links a PAC to
   its sponsor; never add the PAC's money to the sponsor's.
 - **Organizations are not resolved.** Their gifts are grouped by `organization_key`, the

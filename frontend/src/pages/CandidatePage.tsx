@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router";
 import { $api } from "../api/client";
 import type { Candidate, CandidateCycle, LeadershipPac } from "../api/client";
 import { CONTRIBUTION_PAGES } from "../api/contributions";
+import BundlersTable from "../components/BundlersTable";
 import ContributionsTable from "../components/ContributionsTable";
 import DataTable from "../components/DataTable";
 import type { Column } from "../components/DataTable";
@@ -307,6 +308,25 @@ function CandidateDetail({ candidate }: { candidate: Candidate }) {
                   lists. A loan is never added to the totals above.
                 </Text>
                 <LoansTable key={shown.cycle} loans={shown.loans} withCommittee />
+              </section>
+            )}
+            {shown.bundlers.length > 0 && (
+              <section aria-labelledby="bundlers">
+                <Title order={3} id="bundlers">
+                  Bundled by lobbyists
+                </Title>
+                <Text c="dimmed" size="sm" mb="sm">
+                  Lobbyists and registrants the candidate&apos;s committees name on Form 3L as
+                  having bundled contributions, one row for each report that names them. The
+                  gifts are already counted as the individuals&apos;, so these amounts are never
+                  added to the totals above.
+                </Text>
+                <Text size="sm" mb="sm">
+                  {shown.bundlers.length} {shown.bundlers.length === 1 ? "line" : "lines"},{" "}
+                  {money(shown.bundlers.reduce((sum, bundler) => sum + (bundler.amount ?? 0), 0))}{" "}
+                  bundled in all
+                </Text>
+                <BundlersTable key={shown.cycle} bundlers={shown.bundlers} />
               </section>
             )}
             {/* Others' money, never the candidate's: after what they received, before the long

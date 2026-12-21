@@ -5,7 +5,7 @@ import type { ChartOption } from "../components/charts/echarts";
 import { http } from "../test/api";
 import { renderApp } from "../test/app";
 import { allOptions } from "../test/echarts";
-import { CANDIDATE_CALDER_1998, CANDIDATE_OKAFOR, loan } from "../test/fixtures";
+import { CANDIDATE_CALDER_1998, CANDIDATE_OKAFOR, bundler, loan } from "../test/fixtures";
 import { figures } from "../test/reported";
 
 const section = (name: string) => screen.getByRole("region", { name });
@@ -534,6 +534,57 @@ describe("CandidatePage loans", () => {
     await screen.findByRole("region", { name: "Reported to the FEC" });
 
     expect(screen.queryByRole("region", { name: "Loans" })).not.toBeInTheDocument();
+  });
+});
+
+describe("CandidatePage bundlers", () => {
+  it("lists the lobbyists named on Form 3L, each with its committee, and says they add to nothing", async () => {
+    renderApp("/candidate/S4MD00103", {
+      handlers: okafor({
+        bundlers: [
+          bundler({ bundler_name: "CAPITOL STRATEGIES LLC", amount: 12500 }),
+          bundler({
+            bundler_name: "SMITH, JANE",
+            bundler_entity_type: "IND",
+            amount: 4000,
+            employer: "LAW OFFICES OF SMITH",
+            city: "BALTIMORE",
+            state: "MD",
+          }),
+        ],
+      }),
+    });
+    const bundled = await screen.findByRole("region", { name: "Bundled by lobbyists" });
+
+    expect(
+      within(bundled)
+        .getAllByRole("columnheader")
+        .map((header) => header.textContent),
+    ).toEqual(["Bundler", "Committee", "Amount bundled", "Report through", "Employer", "Location"]);
+    expect(rows("Bundled by lobbyists").map(cells)).toEqual([
+      ["CAPITOL STRATEGIES LLC", "OKAFOR FOR MARYLAND", "$12,500", "2024-09-30", "—", "WASHINGTON, DC"],
+      [
+        "SMITH, JANE",
+        "OKAFOR FOR MARYLAND",
+        "$4,000",
+        "2024-09-30",
+        "LAW OFFICES OF SMITH",
+        "BALTIMORE, MD",
+      ],
+    ]);
+    expect(within(bundled).getAllByRole("link", { name: "OKAFOR FOR MARYLAND" })[0]).toHaveAttribute(
+      "href",
+      "/committee/C00800103",
+    );
+    expect(within(bundled).getByText(/never added to the totals above/)).toBeInTheDocument();
+    expect(within(bundled).getByText("2 lines, $16,500 bundled in all")).toBeInTheDocument();
+  });
+
+  it("shows no bundlers section for a candidate whose committees name none", async () => {
+    renderApp("/candidate/S4MD00103");
+    await screen.findByRole("region", { name: "Reported to the FEC" });
+
+    expect(screen.queryByRole("region", { name: "Bundled by lobbyists" })).not.toBeInTheDocument();
   });
 });
 

@@ -1,5 +1,6 @@
 import type {
   Candidate,
+  CandidateBundler,
   Committee,
   CommitteeCycle,
   Loan,
@@ -542,6 +543,7 @@ export const CANDIDATE_OKAFOR: Candidate = {
       // donors told apart, which this fixture does not plant for her.
       gift_sizes: [{ bucket: "unitemized", amount: 10300, donors: null }],
       loans: [],
+      bundlers: [],
     },
   ],
 };
@@ -647,6 +649,22 @@ export const loan = (loan: Partial<Loan> = {}): Loan => ({
   collateral: null,
   guarantors: null,
   ...loan,
+});
+
+/** A bundler a candidate's committee names on Form 3L; `bundler` names what a test plants. */
+export const bundler = (bundler: Partial<CandidateBundler> = {}): CandidateBundler => ({
+  committee_id: "C00800103",
+  committee_name: "OKAFOR FOR MARYLAND",
+  bundler_name: "CAPITOL STRATEGIES LLC",
+  bundler_entity_type: "ORG",
+  city: "WASHINGTON",
+  state: "DC",
+  employer: null,
+  occupation: null,
+  amount: 12500,
+  coverage_start: "2024-07-01",
+  coverage_end: "2024-09-30",
+  ...bundler,
 });
 
 /** A debt with FEC's other fields left out; `debt` names what a test plants. */
@@ -949,6 +967,7 @@ export const CANDIDATE_CALDER_1998: Candidate = {
         { bucket: "2000_or_more", amount: 0, donors: 0 },
       ],
       loans: [],
+      bundlers: [],
     },
   ],
 };
