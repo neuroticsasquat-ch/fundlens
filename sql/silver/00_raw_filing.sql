@@ -17,17 +17,58 @@
 -- rows kept are the cycle's.
 --
 -- The cycle is the coverage end's, else the date signed's, else the archive day's: the year,
--- rounded up to even. Paper filings join a chain by committee and coverage end once the paper
--- ticket brings them (spec §9, NEU-3157).
+-- rounded up to even.
+--
+-- Paper filings (NEU-3157) are rows of `electronic_filing` too, read from docquery's files in
+-- FEC's paper formats (`version` P1.0 to P3.4, `day` `paper`). A paper filing's header names no
+-- filing it amends, so a paper Form 3, 3X or 3P joins an electronic chain by committee and
+-- coverage end (Q6): it is taken to amend the lowest-numbered electronic Form 3, 3X or 3P of its
+-- committee that ends on the same date, and so is in that chain, where R1 counts it if it is the
+-- latest. An electronic filing that names a paper one in its header is followed to it. Any other
+-- paper filing is a chain of its own.
 CREATE TABLE raw_filing AS
-WITH RECURSIVE walk(filing, node, depth) AS (
-    SELECT filing, coalesce(amends, filing), 0
+WITH RECURSIVE link AS (
+    SELECT
+        electronic_filing.filing,
+        coalesce(
+            electronic_filing.amends,
+            CASE
+                WHEN
+                    electronic_filing.version LIKE 'P%'
+                    AND regexp_replace(upper(electronic_filing.form), '[NAT]$', '')
+                    IN ('F3', 'F3X', 'F3P')
+                    AND electronic_filing.committee_id IS NOT NULL
+                    AND electronic_filing.coverage_through IS NOT NULL
+                    -- A paper filing an electronic one amends starts a chain of its own: linking it
+                    -- up would close a loop through that amendment.
+                    AND NOT EXISTS (
+                        SELECT 1
+                        FROM electronic_filing AS amender
+                        WHERE amender.amends = electronic_filing.filing
+                    )
+                    THEN (
+                        SELECT min(held.filing)
+                        FROM electronic_filing AS held
+                        WHERE
+                            held.version NOT LIKE 'P%'
+                            AND held.committee_id = electronic_filing.committee_id
+                            AND held.coverage_through = electronic_filing.coverage_through
+                            AND regexp_replace(upper(held.form), '[NAT]$', '')
+                            IN ('F3', 'F3X', 'F3P')
+                    )
+            END
+        ) AS amends_link
     FROM electronic_filing
+),
+
+walk(filing, node, depth) AS (
+    SELECT filing, coalesce(amends_link, filing), 0
+    FROM link
     UNION ALL
-    SELECT walk.filing, held.amends, walk.depth + 1
+    SELECT walk.filing, held.amends_link, walk.depth + 1
     FROM walk
-    JOIN electronic_filing AS held ON held.filing = walk.node
-    WHERE held.amends IS NOT NULL AND held.amends <> walk.node AND walk.depth < 50
+    JOIN link AS held ON held.filing = walk.node
+    WHERE held.amends_link IS NOT NULL AND held.amends_link <> walk.node AND walk.depth < 50
 ),
 chain AS (
     SELECT filing, arg_max(node, depth) AS root

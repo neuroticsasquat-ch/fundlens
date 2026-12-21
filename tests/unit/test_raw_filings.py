@@ -22,6 +22,7 @@ from fundlens.fec.raw_filings import (
     UnsupportedFormat,
     list_version,
     parse_day,
+    parse_directory,
     register_columns,
 )
 from tests import fec_filings as fec
@@ -74,8 +75,38 @@ def rows(con: duckdb.DuckDBPyConnection, path: Path, order: str) -> list[dict[st
     return [dict(zip(names, row, strict=True)) for row in cursor.fetchall()]
 
 
-def test_the_vendored_lists_are_formats_8_0_to_8_4(vendored: list[str]) -> None:
-    assert vendored == ["8.0", "8.1", "8.2", "8.3", "8.4"]
+def read_paper(
+    con: duckdb.DuckDBPyConnection, tmp_path: Path, filings: dict[int, bytes]
+) -> tuple[raw_filings.DayParse, Path]:
+    """Parse paper filings as the paper "day" of bronze is: the stats, the Parquet directory."""
+    files = tmp_path / "paper-files"
+    files.mkdir(parents=True, exist_ok=True)
+    for number, body in filings.items():
+        (files / f"{number}.fec").write_bytes(body)
+    out = tmp_path / "out"
+    return parse_directory(con, files, len(filings), "paper", out=out, paper=True), out
+
+
+def test_the_vendored_lists_are_electronic_formats_8_0_to_8_4_and_paper_formats_p1_0_to_p3_4(
+    vendored: list[str],
+) -> None:
+    assert vendored == [
+        "8.0",
+        "8.1",
+        "8.2",
+        "8.3",
+        "8.4",
+        "P1.0",
+        "P2.2",
+        "P2.3",
+        "P2.4",
+        "P2.6",
+        "P3.0",
+        "P3.1",
+        "P3.2",
+        "P3.3",
+        "P3.4",
+    ]
 
 
 def test_format_8_5_is_read_with_8_4s_lists_and_an_unlisted_one_with_the_nearest_below(
@@ -100,7 +131,7 @@ def test_every_vendored_list_gives_each_dollar_cover_and_schedule_a_field_a_posi
     lists: duckdb.DuckDBPyConnection, vendored: list[str]
 ) -> None:
     con = lists
-    for version in vendored:
+    for version in (v for v in vendored if not v.startswith("P")):
         for sheet, pattern in AMOUNTS.items():
             position = raw_filings.field_position(con, version, sheet, pattern)
             assert position is not None and position <= FIELDS, (version, sheet)
@@ -131,6 +162,29 @@ def test_every_vendored_list_gives_each_dollar_cover_and_schedule_a_field_a_posi
         "coverage_through",
         "date_signed",
     }
+
+
+def test_every_paper_list_gives_each_dollar_field_and_the_cover_a_position_it_reads(
+    lists: duckdb.DuckDBPyConnection, vendored: list[str]
+) -> None:
+    # A paper format names a field for its page (`13 - 5 COVERAGE FROM DATE`): the dollar fields
+    # are found by name in each of its ten versions, as an electronic list's are (NEU-3157).
+    # What a paper filing lacks is a transaction id, so its Schedule A is not read.
+    papers = [v for v in vendored if v.startswith("P")]
+    assert len(papers) == 10
+    for version in papers:
+        for sheet, pattern in AMOUNTS.items():
+            position = raw_filings.field_position(lists, version, sheet, pattern)
+            assert position is not None and position <= FIELDS, (version, sheet)
+        for sheet in ("F3", "F3X"):
+            for like in raw_filings.PAPER_COVER_FIELDS.values():
+                found = lists.execute(
+                    "SELECT count(*) FROM efiling_column WHERE version = ? AND record_type = ?"
+                    " AND upper(regexp_replace(regexp_replace(name, '^[0-9]+ *- *', ''), '\\s+',"
+                    " ' ', 'g')) LIKE ?",
+                    [version, sheet, like],
+                ).fetchone()
+                assert found is not None and found[0] >= 1, (version, sheet, like)
 
 
 def test_the_vendored_lists_match_fecs_workbooks_in_shape() -> None:
@@ -332,6 +386,90 @@ def test_a_line_that_is_not_utf8_is_read_not_dropped_and_its_neighbours_keep_the
     names = {r["tran_id"]: r["name"] for r in rows(con, out / "schedule_a.parquet", "tran_id")}
     assert names == {"A1": "SOLAGES, CARRIÉ", "A2": "O’BRIEN, PAT", "A3": "ZÜRICH, PAT"}
     assert result.records == 5
+
+
+def test_a_paper_filings_header_cover_and_dollars_are_read_by_the_paper_lists(
+    con: duckdb.DuckDBPyConnection, tmp_path: Path
+) -> None:
+    # Filing 1769604's shape (NEU-2181, Q1): `HDR`, the format in the second field, an F3XN cover
+    # with its coverage in fields 13 and 14, itemized receipts and disbursements. Paper has no
+    # header field naming a filing it amends, and the days of the archive are not its days.
+    body = fec.paper_filing_file(
+        [
+            fec.paper_cover_f3x(COMMITTEE, report="Q1", start="20240101", end="20240331"),
+            fec.paper_schedule_a(COMMITTEE, "5000.00"),
+            fec.paper_schedule_a(COMMITTEE, "250.50"),
+            fec.paper_schedule_b(COMMITTEE, "12.00"),
+        ]
+    )
+
+    result, out = read_paper(con, tmp_path, {1769604: body})
+
+    assert (result.name, result.files, result.filings, result.records) == ("paper", 1, 1, 5)
+    # No dollar field failed to cast: each is found by name in the paper list.
+    assert result.bad_amounts == 0
+    assert rows(con, out / "filing.parquet", "filing") == [
+        {
+            "day": "paper",
+            "archive_day": None,
+            "filing": 1769604,
+            "version": "P3.4",
+            "report_id": None,
+            "amends": None,
+            "form": "F3XN",
+            "committee_id": COMMITTEE,
+            "report_code": "Q1",
+            "coverage_from": date(2024, 1, 1),
+            "coverage_through": date(2024, 3, 31),
+            "date_signed": date(2024, 7, 15),
+        }
+    ]
+    census = {
+        r["form_type"]: (r["sheet"], r["rows"], r["amount"], r["bad_amounts"])
+        for r in rows(con, out / "census.parquet", "form_type")
+    }
+    assert census["SA11AI"] == ("SA", 2, Decimal("5250.50"), 0)
+    assert census["SB29"] == ("SB", 1, Decimal("12.00"), 0)
+    # A paper filing's lines carry no transaction id of the bulk files', so none is kept.
+    assert rows(con, out / "schedule_a.parquet", "filing") == []
+    assert rows(con, out / "target.parquet", "filing") == []
+
+
+def test_paper_filings_of_other_formats_and_one_with_no_format_are_read_not_refused(
+    con: duckdb.DuckDBPyConnection, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    older = fec.paper_filing_file(
+        [fec.paper_cover_f3x(COMMITTEE, end="20240630"), fec.paper_schedule_a(COMMITTEE, "1.00")],
+        version="P3.2",
+    )
+    # A blank format, as FEC's keying leaves a few: read with the last published list.
+    blank = fec.paper_filing_file([fec.paper_cover_f3x(COMMITTEE, end="20240930")], version="")
+    # A format FEC has not named (P3.5): the nearest paper list below it, and never an electronic.
+    newer = fec.paper_filing_file([fec.paper_cover_f3x(COMMITTEE, end="20241231")], version="P3.5")
+
+    result, out = read_paper(con, tmp_path, {1: older, 2: blank, 3: newer})
+
+    assert (result.filings, result.bad_amounts) == (3, 0)
+    assert [
+        (r["filing"], r["version"], r["coverage_through"])
+        for r in rows(con, out / "filing.parquet", "filing")
+    ] == [
+        (1, "P3.2", date(2024, 6, 30)),
+        (2, "P0.0", date(2024, 9, 30)),
+        (3, "P3.5", date(2024, 12, 31)),
+    ]
+    assert "paper format 'P0.0' has no vendored list" in caplog.text
+    assert "format P3.5 has no vendored column list" in caplog.text
+
+
+def test_a_paper_format_is_read_with_a_paper_list_and_an_electronic_one_with_an_electronic_list(
+    vendored: list[str],
+) -> None:
+    assert list_version("P3.4", vendored) == ("P3.4", False)
+    assert list_version("P3.5", vendored) == ("P3.4", True)
+    assert list_version("8.5", vendored) == ("8.4", True)
+    with pytest.raises(UnsupportedFormat):
+        list_version("P4.0", vendored)
 
 
 def test_a_file_with_no_header_or_in_a_format_no_list_reads_is_refused(

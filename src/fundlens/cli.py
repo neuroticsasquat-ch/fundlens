@@ -27,6 +27,7 @@ from fundlens import __version__, paths, pipeline
 from fundlens.api.app import openapi_json
 from fundlens.fec import archive as fec_archive
 from fundlens.fec import extract as fec_extract
+from fundlens.fec import paper as fec_paper
 from fundlens.fec.files import ARCHIVES, CATALOGUE, current_cycle
 from fundlens.heartbeat import JobFamily, heartbeat_for
 from fundlens.load import gold as gold_load
@@ -42,6 +43,7 @@ from fundlens.resolve import runner as resolution
 from fundlens.resolve import validate as validation
 from fundlens.settings import Settings, get_settings
 from fundlens.telemetry import init_sentry, known_release, pipeline_integrations
+from fundlens.transform import paper as paper_candidates
 from fundlens.transform import runner
 from fundlens.transform import seats as seat_calendar
 
@@ -317,10 +319,45 @@ def extract(
         data_dir=settings.data_dir,
         base_url=settings.fec_bulk_url,
         file=file,
+        # The whole cycle's step also fetches the paper filings its files name, before the marker
+        # that says it is done.
+        before_marker=lambda: _extract_paper(cycle, settings),
     )
     for result in results:
         outcome = "downloaded" if result.downloaded else "unchanged"
         typer.echo(f"{result.file}: {outcome} {result.key}")
+
+
+def _extract_paper(cycle: int, settings: Settings) -> None:
+    """Fetch the paper filings `cycle`'s bulk files name that bronze lacks and the electronic
+    archive does not hold, from docquery into bronze (NEU-3157)."""
+    store = R2.from_settings(settings)
+    wanted = paper_candidates.paper_filings_to_fetch(
+        store, cycle, limits=runner.Limits.from_settings(settings), data_dir=settings.data_dir
+    )
+    fetched = fec_paper.extract_paper(
+        wanted,
+        store,
+        docquery_url=settings.fec_docquery_url,
+        data_dir=settings.data_dir,
+        today=_today(),
+    )
+    got = [filing for filing in fetched if filing.key is not None]
+    typer.echo(
+        f"paper {cycle}: {len(wanted)} filings named by the bulk files in neither archive nor"
+        f" bronze, {len(got)} fetched from docquery"
+    )
+
+
+@app.command("extract-paper")
+@step("extract-paper")
+def extract_paper(
+    cycle: Annotated[int, typer.Option(help="The cycle, by its even year.")],
+) -> None:
+    """Fetch the paper filings the cycle's bulk files name that neither the electronic archive nor
+    bronze holds, by file number from docquery, into R2 bronze (spec §9, ADR-0018). `extract` does
+    this itself once the cycle's files are in; this is for a run by hand."""
+    _extract_paper(cycle, get_settings())
 
 
 @app.command()

@@ -96,6 +96,10 @@ class Settings(BaseSettings):
         alias="FEC_ARCHIVE_URL",
     )
 
+    # Where FEC serves a paper filing by its file number, `<url>/paper/posted/<FILE_NUM>.fec`
+    # (`fec.paper`, NEU-3157). A fake server's address in the tests.
+    fec_docquery_url: str = Field(default="https://docquery.fec.gov", alias="FEC_DOCQUERY_URL")
+
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
 
     # Zone purge at publish (spec §5.5, §10.2). Both unset in dev and CI, where there is no zone

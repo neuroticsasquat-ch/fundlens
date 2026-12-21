@@ -21,8 +21,17 @@ from fundlens.fec.files import FecFile, files_for
 from fundlens.paths import SilverTable
 from fundlens.r2 import R2
 from fundlens.resolve import normalize
+from fundlens.settings import get_settings
 from fundlens.transform import seats
-from fundlens.transform.runner import ChecksFailed, fetch_bulk, register_bulk, render, write_order
+from fundlens.transform.paper import paper_filings_to_fetch
+from fundlens.transform.runner import (
+    ChecksFailed,
+    Limits,
+    fetch_bulk,
+    register_bulk,
+    render,
+    write_order,
+)
 from fundlens.transform.seats import Race
 from tests import fec_filings, fec_fixture
 from tests.fake_fec import FakeFec, zipped
@@ -652,6 +661,46 @@ def test_raw_filings_in_bronze_are_read_into_r2_by_day_and_one_filing_per_chain_
     assert [path for path in scratch.rglob("*") if path.is_file()] == []
     assert "raw filings 2024: 2 days in bronze, 2 read now" in caplog.text
     assert "1 lines not UTF-8" in caplog.text
+
+
+def test_a_paper_filing_in_bronze_is_read_as_a_day_of_its_own_and_amends_the_electronic_report(
+    store: R2, cli_env: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    # NEU-3157: the committee amended its Q2 report on paper. FEC's paper archive holds no paper
+    # filing of 2024's, so R1 counted the electronic original; the paper filing, fetched from
+    # docquery into bronze, joins its chain by committee and coverage end and counts instead.
+    cmte = "C00100001"
+    put_filing_day(
+        store,
+        "20240715",
+        {1001: fec_filings.filing_file("8.4", [fec_filings.cover_f3x(cmte)])},
+    )
+    store.put(
+        paths.bronze_paper_filing(1005, date(2026, 12, 2)),
+        fec_filings.paper_filing_file(
+            [
+                fec_filings.paper_cover_f3x(cmte, form="F3XA"),
+                fec_filings.paper_schedule_a(cmte, "5000.00"),
+            ]
+        ),
+    )
+    put_bronze(store)
+    seats_report()
+    caplog.set_level(logging.INFO, logger="fundlens")
+
+    result = transform()
+
+    assert result.exit_code == 0, result.output
+    filings = {row["source_record_id"]: row for row in read_silver(store, "raw_filing", tmp_path)}
+    assert {n: row["counted"] for n, row in filings.items()} == {1001: False, 1005: True}
+    assert (filings[1005]["format_version"], filings[1005]["chain_root_file_num"]) == ("P3.4", 1001)
+    assert filings[1005]["amends_file_num"] is None
+    assert {key.rsplit("/", 1)[0] for key in store.list_keys("parsed/")} == {
+        "parsed/electronic/20240715/2026-12-01",
+        "parsed/paper/2026-12-02",
+    }
+    assert [path for path in paths.scratch_dir(cli_env).rglob("*") if path.is_file()] == []
+    assert "paper: 1 files" in caplog.text
 
 
 def test_a_loan_and_a_debt_are_one_row_each_at_the_last_balance_and_a_bundler_a_row_a_report(
@@ -4238,3 +4287,35 @@ def test_a_bronze_csv_reads_as_utf8_without_its_nuls(store: R2, tmp_path: Path) 
     rows, _ = sample_model(store, tmp_path)
 
     assert rows == [("C1", "CAFÉ PAC", Decimal("1.00"), "20241016")]
+
+
+def test_the_filings_the_bulk_files_name_that_no_archive_holds_are_the_paper_candidates(
+    store: R2, cli_env: Path
+) -> None:
+    # NEU-3157: extract fetches from docquery each filing a bulk file names that is in neither
+    # the electronic archive nor bronze's paper filings, and numbered after the archive's first.
+    # The fixture's bulk files name 1701010 to 2999701.
+    cmte = "C00100001"
+    put_filing_day(
+        store,
+        "20240715",
+        {
+            number: fec_filings.filing_file("8.4", [fec_filings.cover_f3x(cmte)])
+            for number in (1701012, 1701020)
+        },
+    )
+    store.put(
+        paths.bronze_paper_filing(1701030, date(2026, 12, 2)),
+        fec_filings.paper_filing_file([fec_filings.paper_cover_f3x(cmte)]),
+    )
+    put_bronze(store)
+
+    named = paper_filings_to_fetch(
+        store, 2024, limits=Limits.from_settings(get_settings()), data_dir=cli_env
+    )
+
+    assert named == sorted(named)
+    assert 1701013 in named and 2999701 in named
+    # Before the archive's first filing, in the archive, and already in bronze: none is fetched.
+    assert not {1701010, 1701011, 1701012, 1701020, 1701030} & set(named)
+    assert [path for path in paths.scratch_dir(cli_env).rglob("*") if path.is_file()] == []

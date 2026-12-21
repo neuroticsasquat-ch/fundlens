@@ -5,6 +5,10 @@ record's name. A record here is given as the positions it fills (`{3: "A1", 21: 
 way FEC's column lists number them from 1, and padded with empty fields to its width in format
 8.4: SA 45, SC 38, SC1 48, SC2 17, SD 20, F3X 123, F3 93. `day_zip` zips filings as the archive's
 day zips are, one `<file number>.fec` each.
+
+A paper filing (`fec.paper`, NEU-3157) is FEC's keying of a paper report, in a format of its own:
+`paper_filing_file` and the `paper_*` records write one as docquery serves it (format P3.4: `HDR`,
+the format, the vendor; F3X 125 fields, SA 24, SB 33).
 """
 
 import io
@@ -161,3 +165,63 @@ def day_zip(filings: Mapping[int, bytes], *, extra: Mapping[str, bytes] | None =
         for name, body in (extra or {}).items():
             archive.writestr(name, body)
     return buffer.getvalue()
+
+
+# Each record type's width in paper format P3.4's list.
+PAPER_WIDTH = {"F3X": 125, "F3": 95, "SA": 24, "SB": 33}
+
+
+def paper_record(kind: str, name: str, at: Mapping[int, str] | None = None) -> str:
+    """One record of a paper filing: as `record`, at paper format P3.4's widths."""
+    cells = [""] * PAPER_WIDTH[kind]
+    cells[0] = name
+    for position, value in (at or {}).items():
+        cells[position - 1] = value
+    return FS.join(cells)
+
+
+def paper_cover_f3x(
+    committee: str,
+    *,
+    form: str = "F3XN",
+    report: str = "Q2",
+    start: str = "20240401",
+    end: str = "20240630",
+    signed: str = "20240715",
+) -> str:
+    """A paper Form 3X cover: report code (10), coverage (13, 14) and the treasurer's date (20)."""
+    return paper_record("F3X", form, {2: committee, 10: report, 13: start, 14: end, 20: signed})
+
+
+def paper_schedule_a(committee: str, amount: str, *, line: str = "SA11AI") -> str:
+    """A paper itemized receipt: name (4, 5), city (11), state (12), zip (13), date (14), employer
+    (16), occupation (17), aggregate (20) and amount (21). A paper line has no transaction id."""
+    return paper_record(
+        "SA",
+        line,
+        {
+            2: committee,
+            4: "DONOR",
+            5: "PAT",
+            11: "TOWSON",
+            12: "MD",
+            13: "21204",
+            14: "20240512",
+            16: "ACME",
+            17: "CLERK",
+            20: amount,
+            21: amount,
+        },
+    )
+
+
+def paper_schedule_b(committee: str, amount: str) -> str:
+    """A paper disbursement: payee (3), date (14) and amount (28)."""
+    return paper_record("SB", "SB29", {2: committee, 3: "US BANK", 14: "20240201", 28: amount})
+
+
+def paper_filing_file(lines: Sequence[str], *, version: str = "P3.4") -> bytes:
+    """The bytes of one paper `.fec` file: `HDR`, the format, the vendor and a number, then
+    `lines`. FEC's paper filings have no header field naming a filing they amend."""
+    header_line = FS.join(["HDR", version, "Data Capture System", "1234", "", "", ""])
+    return ("\r\n".join([header_line, *lines]) + "\r\n").encode()

@@ -131,6 +131,31 @@ def bronze_archive_zip(archive: str, name: str, download_date: date) -> str:
     return f"{bronze_archive_dir(archive, name)}{download_date.isoformat()}.zip"
 
 
+def bronze_paper_dir(file_num: int | None = None) -> str:
+    """The paper filings of bronze: `bronze/paper/`, or every download of one, `bronze/paper/<file
+    number>/` (`fec.paper`, NEU-3157). A paper filing is no cycle's and no day's: FEC numbers it
+    as it numbers an electronic one, and it is fetched by that number."""
+    return "bronze/paper/" if file_num is None else f"bronze/paper/{file_num}/"
+
+
+def bronze_paper_filing(file_num: int, download_date: date) -> str:
+    """One paper filing as downloaded on `download_date`: `bronze/paper/<number>/<date>.fec`."""
+    return f"{bronze_paper_dir(file_num)}{download_date.isoformat()}.fec"
+
+
+def parsed_paper_dir() -> str:
+    """Every parse of the paper filings of bronze: `parsed/paper/` (`fec.raw_filings`). Every
+    filing bronze holds is read together, unlike an archive's days: they are a few hundred small
+    files, and what is read changes whenever one is added."""
+    return "parsed/paper/"
+
+
+def parsed_paper(download_date: date) -> str:
+    """The Parquet read out of the paper filings of bronze, named for the download date of the
+    newest of them: `parsed/paper/<date>/`."""
+    return f"{parsed_paper_dir()}{download_date.isoformat()}/"
+
+
 def parsed_archive_dir(archive: str) -> str:
     """Every parsed day of one FEC day archive: `parsed/<archive>/`. Raw filings read out of a
     day's bronze zip (`fec.raw_filings`), kept in R2 beside silver and in no cycle's build."""

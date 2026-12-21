@@ -267,6 +267,72 @@ def test_one_file_on_its_own_writes_no_marker(fec: FakeFec, store: R2, tmp_path:
     assert not markers.exists("extracted", store, cycle=2024, build_id=BUILD)
 
 
+def test_what_the_step_also_fetches_runs_after_every_file_and_before_the_marker(
+    fec: FakeFec, store: R2, tmp_path: Path
+) -> None:
+    # The paper filings the files name (NEU-3157) are fetched once the files are in bronze, and a
+    # run that fails there has not finished the step: no marker, so a resume runs it again.
+    publish_all(fec, 2024)
+    seen: list[tuple[int, bool]] = []
+
+    def after_files() -> None:
+        seen.append(
+            (len(bronze(store)), markers.exists("extracted", store, cycle=2024, build_id=BUILD))
+        )
+
+    extract(
+        2024,
+        store,
+        build_id=BUILD,
+        data_dir=tmp_path,
+        base_url=fec.url,
+        today=TODAY,
+        sleep=lambda _seconds: None,
+        before_marker=after_files,
+    )
+
+    assert seen == [(len(FILES), False)]
+    assert markers.exists("extracted", store, cycle=2024, build_id=BUILD)
+
+    def fails() -> None:
+        raise RuntimeError("docquery is down")
+
+    other = "20261031T030000Z"
+    with pytest.raises(RuntimeError, match="docquery is down"):
+        extract(
+            2024,
+            store,
+            build_id=other,
+            data_dir=tmp_path,
+            base_url=fec.url,
+            today=TODAY,
+            sleep=lambda _seconds: None,
+            before_marker=fails,
+        )
+    assert not markers.exists("extracted", store, cycle=2024, build_id=other)
+
+
+def test_one_file_on_its_own_does_not_fetch_what_the_step_also_fetches(
+    fec: FakeFec, store: R2, tmp_path: Path
+) -> None:
+    fec.serve(2024, "cn")
+    calls: list[str] = []
+
+    extract(
+        2024,
+        store,
+        build_id=BUILD,
+        data_dir=tmp_path,
+        base_url=fec.url,
+        file="cn",
+        today=TODAY,
+        sleep=lambda _seconds: None,
+        before_marker=lambda: calls.append("called"),
+    )
+
+    assert calls == []
+
+
 def test_a_cycle_extracts_only_the_files_fec_published_for_it(
     fec: FakeFec, store: R2, tmp_path: Path
 ) -> None:

@@ -10,6 +10,11 @@ lists, so they are vendored as one CSV of (version, record type, position, name)
 8.0 to 8.4, the ones the 2023-on archive holds. FEC published no workbook for 8.5, filed in from
 2025-09-02: the reader reads it with 8.4's lists (`raw_filings.UNPUBLISHED_FORMATS`).
 
+FEC's paper filings are keyed in formats of their own, P1.0 to P3.4, and `PaperFormats.zip`
+(`bulk-downloads/paper/`) holds a workbook for each (`v3.4 paper headers.xlsx`). They are vendored
+in the same CSV, a version's name starting with `P` (`P3.4`), which is how a paper filing's header
+names it (NEU-3157).
+
 The one place fundlens opens FEC's workbooks; the pipeline and the tests read only the vendored
 CSV. Reading a workbook needs DuckDB's `excel` extension, which this tool installs on first use,
 so it is for a developer's container, never a worker.
@@ -32,25 +37,33 @@ from fundlens.settings import get_settings
 
 COLUMNS_CSV = Path(__file__).parent / "efiling_columns.csv"
 FORMATS_KEY = "bulk-downloads/electronic/eFilingFormats.zip"
+PAPER_FORMATS_KEY = "bulk-downloads/paper/PaperFormats.zip"
 TIMEOUT_SECONDS = 120
 # The workbooks this project vendors: `FEC_v8x/v8 e-filing headers .xlsx`, `v8.4 e-filing
 # headers.xlsx`. The zip's other files are PDFs, whole-format workbooks and other versions'.
 _WORKBOOK = re.compile(r"eFilingFormats/FEC_v8x/v8(?:\.\d)? e-filing headers ?\.xlsx")
-_VERSION = re.compile(r"v?(\d+(?:\.\d+)?)")
+# The paper workbooks, `Paper_v3x/v3.4 paper headers.xlsx`; the zip's others are the whole-format
+# workbooks FEC's own tools use and a workbook of every version at once.
+_PAPER_WORKBOOK = re.compile(r"Paper_v\dx?/v\d\.\d paper headers\.xlsx")
+_VERSION = re.compile(r"[vV]?(\d+(?:\.\d+)?)")
 
 
-def fetch(archive_url: str, dest: Path) -> None:
-    """Download `eFilingFormats.zip` from FEC's bucket to `dest`."""
-    url = f"{archive_url.rstrip('/')}/{FORMATS_KEY}"
+def fetch(archive_url: str, dest: Path, key: str = FORMATS_KEY) -> None:
+    """Download the format zip at `key` (`eFilingFormats.zip` by default) from FEC's bucket to
+    `dest`."""
+    url = f"{archive_url.rstrip('/')}/{key}"
     with urlopen(Request(url, headers={"User-Agent": "fundlens"}), timeout=TIMEOUT_SECONDS) as r:
         with dest.open("wb") as out:
             shutil.copyfileobj(r, out)
 
 
-def read_workbook(con: duckdb.DuckDBPyConnection, path: Path) -> list[tuple[str, str, int, str]]:
+def read_workbook(
+    con: duckdb.DuckDBPyConnection, path: Path, *, prefix: str = ""
+) -> list[tuple[str, str, int, str]]:
     """(version, record type, position, name) for every field of every record type of one
     workbook's first sheet: a row per record type, its version and type in the first two cells
-    and its field names in the rest."""
+    and its field names in the rest. `prefix` is put before each version (`P` for a paper
+    workbook's)."""
     rows = con.execute(
         "SELECT * FROM read_xlsx(?, header = false, all_varchar = true, range = 'A1:IZ300',"
         " stop_at_empty = false)",
@@ -66,28 +79,47 @@ def read_workbook(con: duckdb.DuckDBPyConnection, path: Path) -> list[tuple[str,
         match = _VERSION.fullmatch(cells[0].strip())
         if match is None:
             continue
-        version = match.group(1) if "." in match.group(1) else f"{match.group(1)}.0"
+        version = prefix + (match.group(1) if "." in match.group(1) else f"{match.group(1)}.0")
         record_type = cells[1].strip()
         for position, name in enumerate(cells[2:], start=1):
             fields.append((version, record_type, position, (name or "").strip()))
     return fields
 
 
+def _read_zip(
+    con: duckdb.DuckDBPyConnection,
+    archive_url: str,
+    key: str,
+    workbook: re.Pattern[str],
+    tmp: Path,
+    *,
+    prefix: str = "",
+) -> list[tuple[str, str, int, str]]:
+    """Every field of every record type of the workbooks of the format zip at `key` whose member
+    name `workbook` matches."""
+    zip_path = tmp / Path(key).name
+    fetch(archive_url, zip_path, key)
+    fields: list[tuple[str, str, int, str]] = []
+    with zipfile.ZipFile(zip_path) as archive:
+        for member in sorted(archive.namelist()):
+            if not workbook.fullmatch(member):
+                continue
+            path = tmp / Path(member).name
+            path.write_bytes(archive.read(member))
+            fields.extend(read_workbook(con, path, prefix=prefix))
+    return fields
+
+
 def vendored_rows(archive_url: str) -> list[tuple[str, str, int, str]]:
-    """Every field of every record type of FEC's versions 8.0 to 8.4, in a stable order."""
+    """Every field of every record type of FEC's electronic versions 8.0 to 8.4 and its paper
+    versions P1.0 to P3.4, in a stable order."""
     with tempfile.TemporaryDirectory() as tmp:
-        zip_path = Path(tmp) / "eFilingFormats.zip"
-        fetch(archive_url, zip_path)
         con = duckdb.connect()
         con.execute("INSTALL excel; LOAD excel")
-        fields: list[tuple[str, str, int, str]] = []
-        with zipfile.ZipFile(zip_path) as archive:
-            for member in sorted(archive.namelist()):
-                if not _WORKBOOK.fullmatch(member):
-                    continue
-                path = Path(tmp) / Path(member).name
-                path.write_bytes(archive.read(member))
-                fields.extend(read_workbook(con, path))
+        fields = _read_zip(con, archive_url, FORMATS_KEY, _WORKBOOK, Path(tmp))
+        fields += _read_zip(
+            con, archive_url, PAPER_FORMATS_KEY, _PAPER_WORKBOOK, Path(tmp), prefix="P"
+        )
     # A version's record type that two workbooks list is one list, the later sheet's.
     unique = {
         (version, record_type, position): name for version, record_type, position, name in fields

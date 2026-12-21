@@ -395,7 +395,8 @@ POSITIONS = {
 def test_the_positions_the_model_reads_are_those_of_every_vendored_format() -> None:
     text = package_files("fundlens.fec").joinpath("efiling_columns.csv").read_text()
     rows = list(csv.DictReader(io.StringIO(text)))
-    versions = sorted({row["version"] for row in rows})
+    # The electronic formats: a paper filing is read for its cover and census only (NEU-3157).
+    versions = sorted({row["version"] for row in rows if not row["version"].startswith("P")})
     assert versions
     for version in versions:
         for kind, expected in POSITIONS.items():
