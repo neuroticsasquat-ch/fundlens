@@ -48,6 +48,7 @@ TABLES: tuple[SilverTable, ...] = (
     "lobbyist_pac",
     "bundling_report",
     "raw_filing",
+    "loan",
 )
 # The fixture's filing for Maryland's 9th district, which the 2020 census did not draw.
 BAD = "H4MD09109"
@@ -651,6 +652,75 @@ def test_raw_filings_in_bronze_are_read_into_r2_by_day_and_one_filing_per_chain_
     assert "1 lines not UTF-8" in caplog.text
 
 
+def test_a_loan_the_raw_filings_list_on_two_reports_is_one_row_of_loan_at_the_last_balance(
+    store: R2, cli_env: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    # NEU-3154. Trone's committee lists a $10,000,000 loan from the candidate on its Q1 and Q2
+    # reports, and a bank's loan on Q2 only, with a guarantor and the bank's collateral.
+    cmte = "C00100001"
+    own = fec_filings.record(
+        "SC",
+        "SC/10",
+        {2: cmte, 3: "L1", 5: "IND", 6: "TRONE, DAVID", 19: "10000000.00", 21: "9949194.00"}
+        | {22: "20220627", 25: "N", 26: "Y"},
+    )
+    bank = fec_filings.record(
+        "SC",
+        "SC/10",
+        {2: cmte, 3: "L2", 5: "ORG", 6: "Amalgamated Bank", 19: "250000.00", 21: "250000.00"}
+        | {22: "20240301", 24: "7.25%", 25: "Y"},
+    )
+    terms = fec_filings.record(
+        "SC1", "SC1/10", {2: cmte, 3: "T1", 4: "L2", 19: "Y", 20: "Y", 21: "A BUILDING"}
+    )
+    guarantor = fec_filings.record(
+        "SC2", "SC2/10", {2: cmte, 3: "G1", 4: "L2", 5: "Doe", 6: "Jane", 17: "100000.00"}
+    )
+    put_filing_day(
+        store,
+        "20240715",
+        {
+            1001: fec_filings.filing_file(
+                "8.4",
+                [
+                    fec_filings.cover_f3x(cmte, report="Q1", start="20240101", end="20240331"),
+                    own.replace("9949194.00", "10000000.00"),
+                ],
+            ),
+            1002: fec_filings.filing_file(
+                "8.4", [fec_filings.cover_f3x(cmte), own, bank, terms, guarantor]
+            ),
+        },
+    )
+    put_bronze(store)
+    seats_report()
+    caplog.set_level(logging.INFO, logger="fundlens.transform")
+
+    result = transform()
+
+    assert result.exit_code == 0, result.output
+    loans = {row["lender_name"]: row for row in read_silver(store, "loan", tmp_path)}
+    assert set(loans) == {"TRONE, DAVID", "AMALGAMATED BANK"}
+    trone, bank_row = loans["TRONE, DAVID"], loans["AMALGAMATED BANK"]
+    assert (trone["committee_id"], trone["cycle"], trone["reports"]) == (cmte, 2024, 2)
+    assert (trone["original_amount"], trone["balance"], trone["file_num"]) == (
+        Decimal("10000000.00"),
+        Decimal("9949194.00"),
+        1002,
+    )
+    assert (trone["is_candidate_loan"], bank_row["is_candidate_loan"]) == (True, False)
+    assert (bank_row["interest_rate"], bank_row["is_secured"]) == ("7.25%", True)
+    assert (bank_row["collateral"], bank_row["others_liable"]) == ("A BUILDING", True)
+    assert (bank_row["guarantors"], bank_row["guaranteed_amount"]) == (
+        "Doe, Jane",
+        Decimal("100000.00"),
+    )
+    assert (
+        "loan 2024: 2 loans on 3 report lines, $10,250,000.00 lent,"
+        " $10,199,194.00 owed at their latest balance, 1 a candidate's own"
+    ) in caplog.text
+
+
 def test_raw_filings_give_a_bulk_row_its_cents_and_add_the_rows_and_reports_the_bulk_files_lack(
     store: R2, cli_env: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -1135,6 +1205,7 @@ def test_transform_logs_each_check_write_and_upload_after_the_last_model(
         "lobbyist_pac 2024: ",
         "bundling_report 2024: ",
         "raw_filing 2024: ",
+        "loan 2024: ",
         "write ",
         "upload ",
     )
@@ -1174,6 +1245,8 @@ def test_transform_logs_each_check_write_and_upload_after_the_last_model(
         "bundling_report 2024: 11 reports, 1 superseded; bundled total $118,500.00 at 3 recipients",
         # The fixture cycle's bronze holds no electronic-filing day (NEU-3153).
         "raw_filing 2024: 0 filings in 0 chains, 0 amendments, 0 counted",
+        "loan 2024: 0 loans on 0 report lines, $0.00 lent, $0.00 owed at their latest balance,"
+        " 0 a candidate's own",
         *(f"write {table} 2024" for table in write_order(tables)),
         *(
             f"upload {paths.silver_partition(table, 2024, BUILD)}/{paths.part(0)}"

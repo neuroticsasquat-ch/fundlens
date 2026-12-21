@@ -2,9 +2,9 @@
 
 A filing is a `.fec` file: one record a line, its fields separated by the FS byte, the first the
 record's name. A record here is given as the positions it fills (`{3: "A1", 21: "10.50"}`), the
-way FEC's column lists number them from 1, and padded with empty fields to its width in format 8.4:
-SA 45, SC 38, SD 20, F3X 123, F3 93. `day_zip` zips filings as the archive's day zips are, one
-`<file number>.fec` each.
+way FEC's column lists number them from 1, and padded with empty fields to its width in format
+8.4: SA 45, SC 38, SC1 48, SC2 17, SD 20, F3X 123, F3 93. `day_zip` zips filings as the archive's
+day zips are, one `<file number>.fec` each.
 """
 
 import io
@@ -13,7 +13,18 @@ from collections.abc import Mapping, Sequence
 
 FS = "\x1c"
 # Each record type's width in format 8.4's list, and what an 8.5 record keeps of it (NEU-2181, Q3).
-WIDTH = {"SA": 45, "SC": 38, "SD": 20, "F3X": 123, "F3": 93, "F3P": 206, "F3L": 27, "F99": 15}
+WIDTH = {
+    "SA": 45,
+    "SC": 38,
+    "SC1": 48,
+    "SC2": 17,
+    "SD": 20,
+    "F3X": 123,
+    "F3": 93,
+    "F3P": 206,
+    "F3L": 27,
+    "F99": 15,
+}
 
 
 def record(kind: str, name: str, at: Mapping[int, str] | None = None) -> str:

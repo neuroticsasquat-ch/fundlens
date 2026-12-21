@@ -11,6 +11,7 @@ import {
   COMMITTEE_OKAFOR,
   contribution,
   EXPENDITURES,
+  loan,
   OPERATING_EXPENDITURES,
   PAYEE_IDS,
   problem,
@@ -795,5 +796,61 @@ describe("CommitteePage leadership PACs, lobbyist PACs and bundling", () => {
 
     expect(screen.queryByText(/^Bundled by lobbyists/)).toBeNull();
     expect(screen.queryByText(/^Leadership PAC/)).toBeNull();
+  });
+});
+
+describe("CommitteePage loans", () => {
+  const withLoans = (loans: ReturnType<typeof loan>[]) => [
+    http.get("/v1/committees/{committee_id}", ({ response }) =>
+      response(200).json({
+        ...COMMITTEE_OKAFOR,
+        cycles: [{ ...COMMITTEE_OKAFOR.cycles[0], loans }],
+      }),
+    ),
+  ];
+
+  it("lists each loan's lender, original amount and balance owed, and says it is no receipt", async () => {
+    renderApp("/committee/C00800103", {
+      handlers: withLoans([
+        loan(),
+        loan({
+          lender_name: "OKAFOR, DIANA",
+          is_candidate_loan: true,
+          original_amount: 50000,
+          balance: 50000,
+          due_date: null,
+          interest_rate: null,
+        }),
+      ]),
+    });
+    const loans = await screen.findByRole("region", { name: "Loans" });
+
+    expect(
+      within(loans)
+        .getAllByRole("columnheader")
+        .map((header) => header.textContent),
+    ).toEqual([
+      "Lender",
+      "Original amount",
+      "Balance owed",
+      "As of",
+      "Incurred",
+      "Due",
+      "Interest rate",
+    ]);
+    expect(rows("Loans").map(cells)).toEqual([
+      ["FIRST MARINER BANK", "$100,000", "$62,500", "2024-09-30", "2023-06-01", "2026-06-01", "6.5%"],
+      ["OKAFOR, DIANA" + "Candidate's own", "$50,000", "$50,000", "2024-09-30", "2023-06-01", "—", "—"],
+    ]);
+    expect(within(loans).getByText(/A loan is never added to the receipts/)).toBeInTheDocument();
+    // Context, never a receipt: the committee's totals are what they were.
+    expect(rows("Totals by cycle").map(cells)[0].slice(0, 2)).toEqual(["2024", "$37,550"]);
+  });
+
+  it("shows no loans section for a committee with no loan", async () => {
+    renderApp("/committee/C00800103");
+    await screen.findByRole("region", { name: "Top donors" });
+
+    expect(screen.queryByRole("region", { name: "Loans" })).not.toBeInTheDocument();
   });
 });

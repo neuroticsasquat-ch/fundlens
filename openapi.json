@@ -145,6 +145,13 @@
             ],
             "title": "Itemized Total"
           },
+          "loans": {
+            "items": {
+              "$ref": "#/components/schemas/CandidateLoan"
+            },
+            "title": "Loans",
+            "type": "array"
+          },
           "outside_spending": {
             "$ref": "#/components/schemas/OutsideSpending"
           },
@@ -225,9 +232,200 @@
           "itemized_total",
           "coverage",
           "top_donors",
-          "gift_sizes"
+          "gift_sizes",
+          "loans"
         ],
         "title": "CandidateCycle",
+        "type": "object"
+      },
+      "CandidateLoan": {
+        "description": "A loan to one of the candidate's committees (`gold.committee_loan.candidate_id`): the\ncommittees their reported figures are the sum of.",
+        "properties": {
+          "balance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Balance"
+          },
+          "balance_as_of": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Balance As Of"
+          },
+          "collateral": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collateral"
+          },
+          "committee_id": {
+            "title": "Committee Id",
+            "type": "string"
+          },
+          "committee_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Committee Name"
+          },
+          "due_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Date"
+          },
+          "guarantors": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Guarantors"
+          },
+          "incurred_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Incurred Date"
+          },
+          "interest_rate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interest Rate"
+          },
+          "is_candidate_loan": {
+            "title": "Is Candidate Loan",
+            "type": "boolean"
+          },
+          "is_secured": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Secured"
+          },
+          "lender_candidate_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lender Candidate Id"
+          },
+          "lender_committee_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lender Committee Id"
+          },
+          "lender_entity_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lender Entity Type"
+          },
+          "lender_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lender Name"
+          },
+          "original_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Amount"
+          }
+        },
+        "required": [
+          "lender_name",
+          "lender_entity_type",
+          "lender_committee_id",
+          "lender_candidate_id",
+          "is_candidate_loan",
+          "original_amount",
+          "balance",
+          "balance_as_of",
+          "incurred_date",
+          "due_date",
+          "interest_rate",
+          "is_secured",
+          "collateral",
+          "guarantors",
+          "committee_id",
+          "committee_name"
+        ],
+        "title": "CandidateLoan",
         "type": "object"
       },
       "Committee": {
@@ -377,6 +575,13 @@
             "title": "Itemized Total",
             "type": "number"
           },
+          "loans": {
+            "items": {
+              "$ref": "#/components/schemas/Loan"
+            },
+            "title": "Loans",
+            "type": "array"
+          },
           "outside_spending_total": {
             "title": "Outside Spending Total",
             "type": "number"
@@ -511,7 +716,8 @@
           "top_payees",
           "top_recipients",
           "top_donors",
-          "top_organizations"
+          "top_organizations",
+          "loans"
         ],
         "title": "CommitteeCycle",
         "type": "object"
@@ -1467,6 +1673,179 @@
           "cycles"
         ],
         "title": "LeadershipPac",
+        "type": "object"
+      },
+      "Loan": {
+        "description": "`gold.committee_loan`: a loan a committee's counted filings list on Schedule C in a cycle,\nonce, at its balance on the last report of the cycle that lists it (every-FEC-dollar spec \u00a79).\nListed with the largest balance owed first, a loan paid off still on the list. Its receipt is\nalready in the committee's totals: a loan is never added to a receipt figure.",
+        "properties": {
+          "balance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Balance"
+          },
+          "balance_as_of": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Balance As Of"
+          },
+          "collateral": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collateral"
+          },
+          "due_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Date"
+          },
+          "guarantors": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Guarantors"
+          },
+          "incurred_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Incurred Date"
+          },
+          "interest_rate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interest Rate"
+          },
+          "is_candidate_loan": {
+            "title": "Is Candidate Loan",
+            "type": "boolean"
+          },
+          "is_secured": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Secured"
+          },
+          "lender_candidate_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lender Candidate Id"
+          },
+          "lender_committee_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lender Committee Id"
+          },
+          "lender_entity_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lender Entity Type"
+          },
+          "lender_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lender Name"
+          },
+          "original_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Amount"
+          }
+        },
+        "required": [
+          "lender_name",
+          "lender_entity_type",
+          "lender_committee_id",
+          "lender_candidate_id",
+          "is_candidate_loan",
+          "original_amount",
+          "balance",
+          "balance_as_of",
+          "incurred_date",
+          "due_date",
+          "interest_rate",
+          "is_secured",
+          "collateral",
+          "guarantors"
+        ],
+        "title": "Loan",
         "type": "object"
       },
       "Meta": {

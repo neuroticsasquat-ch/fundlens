@@ -1,3 +1,39 @@
+-- credited: each committee credited to a candidate in a cycle, as candidate_cycle's reported figures
+-- (below) sum them. A temporary table, since committee_loan (28_committee_loan.sql, NEU-3154) reads
+-- it too: a candidate's loans are those of the committees their figures are the sum of.
+CREATE TEMP TABLE credited AS
+(
+    SELECT
+        link.cycle,
+        link.committee_id,
+        link.candidate_id,
+        NOT coalesce(link.designation IN ('P', 'A'), false) AS is_converted
+    FROM silver.candidate_committee_link AS link
+    LEFT JOIN silver.candidate AS candidate USING (cycle, candidate_id)
+    LEFT JOIN silver.committee AS committee
+        ON committee.cycle = link.cycle AND committee.committee_id = link.committee_id
+    WHERE (
+            link.designation IN ('P', 'A')
+            OR link.committee_id = candidate.principal_committee_id
+        )
+        AND NOT EXISTS (
+            SELECT 1
+            FROM handoff
+            WHERE handoff.cycle = link.cycle AND handoff.committee_id = link.committee_id
+        )
+    QUALIFY row_number() OVER (
+        PARTITION BY link.cycle, link.committee_id
+        ORDER BY
+            (link.designation = 'P' OR link.committee_id = candidate.principal_committee_id) DESC,
+            candidate.race_id IS NOT NULL DESC,
+            coalesce(link.candidate_id = committee.candidate_id, false) DESC,
+            link.candidate_id
+    ) = 1
+)
+UNION ALL
+SELECT cycle, committee_id, to_candidate_id AS candidate_id, false AS is_converted
+FROM handoff;
+
 -- candidate_cycle (spec §7.1, NEU-2039 §3): one row per silver candidate of each cycle (NEU-2059:
 -- every figure below is the cycle's own, summed over that cycle's silver rows), with or
 -- without a race (the fixture's H4MD09109 has money but no seat), but an alias (NEU-2127): a
@@ -129,39 +165,6 @@ spent AS (
     FROM silver.operating_expenditure
     WHERE counted AND candidate_id IS NOT NULL
     GROUP BY cycle, candidate_id
-),
-credited AS (
-    (
-        SELECT
-            link.cycle,
-            link.committee_id,
-            link.candidate_id,
-            NOT coalesce(link.designation IN ('P', 'A'), false) AS is_converted
-        FROM silver.candidate_committee_link AS link
-        LEFT JOIN silver.candidate AS candidate USING (cycle, candidate_id)
-        LEFT JOIN silver.committee AS committee
-            ON committee.cycle = link.cycle AND committee.committee_id = link.committee_id
-        WHERE (
-                link.designation IN ('P', 'A')
-                OR link.committee_id = candidate.principal_committee_id
-            )
-            AND NOT EXISTS (
-                SELECT 1
-                FROM handoff
-                WHERE handoff.cycle = link.cycle AND handoff.committee_id = link.committee_id
-            )
-        QUALIFY row_number() OVER (
-            PARTITION BY link.cycle, link.committee_id
-            ORDER BY
-                (link.designation = 'P' OR link.committee_id = candidate.principal_committee_id) DESC,
-                candidate.race_id IS NOT NULL DESC,
-                coalesce(link.candidate_id = committee.candidate_id, false) DESC,
-                link.candidate_id
-        ) = 1
-    )
-    UNION ALL
-    SELECT cycle, committee_id, to_candidate_id AS candidate_id, false AS is_converted
-    FROM handoff
 ),
 credited_itemized AS (
     SELECT credited.cycle, credited.candidate_id, sum(committee_cycle.itemized_total) AS itemized_total

@@ -90,6 +90,7 @@ GoldTable = Literal[
     "payee_cycle",
     "payee_top_payer",
     "payee_lookup",
+    "committee_loan",
 ]
 
 # `meta`'s one row is inserted from Python; `donor_redirect` is copied from `app`, which only
@@ -103,6 +104,8 @@ FROM_POSTGRES: frozenset[GoldTable] = frozenset({"meta", "donor_redirect"})
 # in no receipt figure. `electioneering_communication` is outside spending (every-FEC-dollar spec
 # §6.5), as `independent_expenditure` is. `leadership_pac`, `lobbyist_pac` and `bundling_report` are
 # facts about a committee and its bundled total (every-FEC-dollar spec §7.7), in no receipt figure.
+# `loan` is a committee's loans at their latest balance (every-FEC-dollar spec §9), likewise in no
+# receipt figure.
 INPUTS: dict[SilverTable, str] = {
     "committee": "transform",
     "candidate": "transform",
@@ -120,6 +123,7 @@ INPUTS: dict[SilverTable, str] = {
     "leadership_pac": "transform",
     "lobbyist_pac": "transform",
     "bundling_report": "transform",
+    "loan": "transform",
     "race": "seats",
 }
 

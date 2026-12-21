@@ -2,6 +2,7 @@ import type {
   Candidate,
   Committee,
   CommitteeCycle,
+  Loan,
   Contribution,
   Cycle,
   Dataset,
@@ -539,6 +540,7 @@ export const CANDIDATE_OKAFOR: Candidate = {
       // FEC's unitemized lump, her reported individual_unitemized; the itemized buckets need
       // donors told apart, which this fixture does not plant for her.
       gift_sizes: [{ bucket: "unitemized", amount: 10300, donors: null }],
+      loans: [],
     },
   ],
 };
@@ -627,6 +629,25 @@ const OKAFOR_SPENDING: Pick<
   ]),
 };
 
+/** A loan with FEC's terms left out; `loan` names what a test plants. */
+export const loan = (loan: Partial<Loan> = {}): Loan => ({
+  lender_name: "FIRST MARINER BANK",
+  lender_entity_type: "ORG",
+  lender_committee_id: null,
+  lender_candidate_id: null,
+  is_candidate_loan: false,
+  original_amount: 100000,
+  balance: 62500,
+  balance_as_of: "2024-09-30",
+  incurred_date: "2023-06-01",
+  due_date: "2026-06-01",
+  interest_rate: "6.5%",
+  is_secured: false,
+  collateral: null,
+  guarantors: null,
+  ...loan,
+});
+
 const committeeCycle = (cycle: Partial<CommitteeCycle>): CommitteeCycle => ({
   cycle: 2024,
   total_individual: 0,
@@ -657,6 +678,7 @@ const committeeCycle = (cycle: Partial<CommitteeCycle>): CommitteeCycle => ({
   top_recipients: [],
   top_donors: [],
   top_organizations: [],
+  loans: [],
   ...cycle,
 });
 
@@ -914,6 +936,7 @@ export const CANDIDATE_CALDER_1998: Candidate = {
         { bucket: "under_2000", amount: 1000, donors: 1 },
         { bucket: "2000_or_more", amount: 0, donors: 0 },
       ],
+      loans: [],
     },
   ],
 };

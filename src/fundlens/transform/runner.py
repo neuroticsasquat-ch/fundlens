@@ -42,6 +42,9 @@ Plain SQL over DuckDB, no dbt. The runner gives the SQL these tables and views t
   year before the cycle, each read once and kept in R2 (`parsed/`) until its bronze zip changes,
   so the first run after a change reads the days it lacks and a weekly one the few that changed.
   An archive with no day in bronze is an empty table, and `raw_filing` has no rows;
+- `electronic_target`, the Schedule C records (`SC`, `SC1`, `SC2`) of the cycle's counted
+  filings, as their days' target Parquet holds them (`fec.raw_filings.register_target`, spec §9,
+  NEU-3154), which silver `loan` reads; an empty table when no day holds a counted filing;
 - `unmatched_filing`, the cycle's `app.unmatched_filing` rows, written by `fundlens seats
   --report`, which must therefore run first;
 - the contributor normalizers of `resolve.normalize` as SQL functions (`normalize_name`, `zip5`,
@@ -837,6 +840,48 @@ def _apply_raw_filings(
     )
 
 
+def _register_loan_records(
+    con: duckdb.DuckDBPyConnection,
+    store: R2,
+    parsed: list[raw_filings.ParsedDay],
+    *,
+    work: Path,
+) -> None:
+    """The Schedule C records of the cycle's counted filings, `electronic_target`: read from the
+    days of the archive that hold a counted filing and from no other (the days' target Parquet is
+    fetched into `work`, which the caller removes). Runs once `raw_filing` is built, before
+    `loan`."""
+    needed = {
+        day
+        for (day,) in con.execute(
+            "SELECT DISTINCT e.day FROM electronic_filing AS e"
+            " JOIN raw_filing AS f ON f.source_record_id = e.filing WHERE f.counted"
+        ).fetchall()
+    }
+    raw_filings.register_target(
+        con, store, [day for day in parsed if day.name in needed], work=work
+    )
+
+
+def _log_loans(con: duckdb.DuckDBPyConnection, cycle: int) -> None:
+    """Log the cycle's loans, what they were and what is still owed on them, and how many are a
+    candidate's own: the figures a cycle's `loan` is checked against (NEU-3154, spike Q5b)."""
+    [(loans, original, balance, own, reports)] = con.execute(
+        "SELECT count(*), coalesce(sum(original_amount), 0), coalesce(sum(balance), 0),"
+        " count(*) FILTER (WHERE is_candidate_loan), coalesce(sum(reports), 0) FROM loan"
+    ).fetchall()
+    log.info(
+        "loan %d: %s loans on %s report lines, $%s lent, $%s owed at their latest balance,"
+        " %s a candidate's own",
+        cycle,
+        f"{loans:,}",
+        f"{reports:,}",
+        f"{Decimal(original):,.2f}",
+        f"{Decimal(balance):,.2f}",
+        f"{own:,}",
+    )
+
+
 def _write(
     con: duckdb.DuckDBPyConnection, table: SilverTable, *, cycle: int, build_id: str, data_dir: Path
 ) -> tuple[str, Path, int]:
@@ -921,6 +966,7 @@ def transform(
                         con, store, parsed, work=work, sql_dir=sql_dir, params=params
                     )
                     _log_memory(f"raw receipts {cycle}", con)
+                    _register_loan_records(con, store, parsed, work=work)
             check(
                 con,
                 sql_dir,
@@ -935,6 +981,7 @@ def transform(
             _log_electioneering(con, cycle)
             _log_leadership_lobbyist(con, cycle)
             _log_raw_filings(con, cycle)
+            _log_loans(con, cycle)
             written: dict[SilverTable, tuple[str, Path, int]] = {}
             for table in write_order([table for table, _ in models]):
                 written[table] = _write(

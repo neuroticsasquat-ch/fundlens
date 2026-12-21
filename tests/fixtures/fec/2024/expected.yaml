@@ -147,6 +147,7 @@ silver:
   bundling_report: 11
   # No electronic filings in the fixture cycle's bronze (NEU-3153).
   raw_filing: 0
+  loan: 0
 
 # Operating expenditures (every-FEC-dollar spec §5, NEU-2152): silver operating_expenditure on
 # oppexp.csv, whose comments say which rule (§5.2) counts or leaves out each row. A sub-item
