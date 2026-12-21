@@ -7,8 +7,10 @@ FEC's archive of electronic filings holds `eFilingFormats.zip` beside the day zi
 format version a workbook (`v8.4 e-filing headers.xlsx`) listing, for each record type, the name
 of each of its fields in order. The reader (`fec.raw_filings`) names a record's fields from these
 lists, so they are vendored as one CSV of (version, record type, position, name) for the versions
-8.0 to 8.4, the ones the 2023-on archive holds. FEC published no workbook for 8.5, filed in from
-2025-09-02: the reader reads it with 8.4's lists (`raw_filings.UNPUBLISHED_FORMATS`).
+5.0 to 8.4: 8.x is what the 2023-on archive holds, and 5.x to 7.0 is what 2007 to 2011 holds, which
+the backfill of the 2008 cycle on reads (NEU-3158). Versions 1 to 3 are not vendored: no day since
+2007 uses them. FEC published no workbook for 8.5, filed in from 2025-09-02: the reader reads it
+with 8.4's lists (`raw_filings.UNPUBLISHED_FORMATS`).
 
 FEC's paper filings are keyed in formats of their own, P1.0 to P3.4, and `PaperFormats.zip`
 (`bulk-downloads/paper/`) holds a workbook for each (`v3.4 paper headers.xlsx`). They are vendored
@@ -39,9 +41,10 @@ COLUMNS_CSV = Path(__file__).parent / "efiling_columns.csv"
 FORMATS_KEY = "bulk-downloads/electronic/eFilingFormats.zip"
 PAPER_FORMATS_KEY = "bulk-downloads/paper/PaperFormats.zip"
 TIMEOUT_SECONDS = 120
-# The workbooks this project vendors: `FEC_v8x/v8 e-filing headers .xlsx`, `v8.4 e-filing
-# headers.xlsx`. The zip's other files are PDFs, whole-format workbooks and other versions'.
-_WORKBOOK = re.compile(r"eFilingFormats/FEC_v8x/v8(?:\.\d)? e-filing headers ?\.xlsx")
+# The workbooks this project vendors: `FEC_v5x/v5_3 e-filing headers .xlsx`, `FEC_v7x/v7 e-filing
+# headers .xlsx`, `FEC_v8x/v8.4 e-filing headers.xlsx`. The zip's other files are PDFs,
+# whole-format workbooks and versions 1 to 3's, which the archive's days since 2007 never use.
+_WORKBOOK = re.compile(r"eFilingFormats/FEC_v[5-8]x/v[5-8](?:[._]\d)? e-filing headers ?\.xlsx")
 # The paper workbooks, `Paper_v3x/v3.4 paper headers.xlsx`; the zip's others are the whole-format
 # workbooks FEC's own tools use and a workbook of every version at once.
 _PAPER_WORKBOOK = re.compile(r"Paper_v\dx?/v\d\.\d paper headers\.xlsx")
@@ -111,7 +114,7 @@ def _read_zip(
 
 
 def vendored_rows(archive_url: str) -> list[tuple[str, str, int, str]]:
-    """Every field of every record type of FEC's electronic versions 8.0 to 8.4 and its paper
+    """Every field of every record type of FEC's electronic versions 5.0 to 8.4 and its paper
     versions P1.0 to P3.4, in a stable order."""
     with tempfile.TemporaryDirectory() as tmp:
         con = duckdb.connect()

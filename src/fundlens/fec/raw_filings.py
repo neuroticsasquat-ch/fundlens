@@ -26,6 +26,14 @@ moves one still casts. Format 8.5, filed in since 2025-09-02, has no list of FEC
 8.4's (`UNPUBLISHED_FORMATS`), since its money records keep 8.4's field counts (NEU-2181, Q3), and
 a dollar that fails to cast is counted, per record type, in the census.
 
+Filings from 2007 on are read, which is formats 5.3 to 8.5. A format before 6 (2007's, `5.3`) is a
+comma-separated file with double-quoted text, and its header holds a name delimiter before the
+report id; it gives its cover and census, not Schedule A (its lists name Schedule A's fields in
+words that format 6 on does not use; `FIRST_READ_FORMAT`). Formats 6 and 7 give Schedule A too, and
+no target record: silver `loan`, `debt` and `bundler` read those by position, which 8.0 to 8.4 keep
+and 6.x and 7.0 only in part (`FIRST_TARGET_FORMAT`). NEU-3158 found that the 2008 cycle's raw
+filings begin in 2007, in 5.3.
+
 A paper filing (`fec.paper`, NEU-3157) is read the same way, from a file FEC keyed in a paper format
 (`P1.0` to `P3.4`, vendored beside the electronic ones): its header names the format in its second
 field, not its third, and its cover's fields are named for the page (`5 COVERAGE FROM DATE`).
@@ -138,14 +146,29 @@ SCHEDULE_A_FIELDS = {
     "memo_code": "^MEMO CODE",
     "memo_text": "^MEMO TEXT",
 }
-# The cover's fields, by their name (`LIKE` patterns on the name with its prefix removed).
+# The cover's fields, by their name (`LIKE` patterns on the name with its prefix removed): a
+# format before 6 names the report code `RPTCODE` and each date `DATE (COVERAGE FROM)`.
 COVER_FIELDS = {
-    "report_code": "REPORT CODE%",
-    "report_type": "REPORT TYPE%",
-    "coverage_from": "COVERAGE FROM%",
-    "coverage_through": "COVERAGE THROUGH%",
-    "date_signed": "DATE SIGNED",
+    "report_code": ("REPORT CODE%", "RPTCODE"),
+    "report_type": ("REPORT TYPE%",),
+    "coverage_from": ("COVERAGE FROM%", "DATE (COVERAGE FROM)"),
+    "coverage_through": ("COVERAGE THROUGH%", "DATE (COVERAGE TO)"),
+    "date_signed": ("DATE SIGNED", "DATE (SIGNED)"),
 }
+# The first format whose Schedule A is read. Before it, a list names a contributor in one field and
+# Schedule A's other fields by names of their own (`INDEMP`, `CONTRIB ORGANIZATION NAME`), which
+# `SCHEDULE_A_FIELDS` does not read: a filing of 5.x (2007's) gives its cover and census, as a paper
+# filing does, and the bulk files hold its transactions. Its header also differs: a name delimiter
+# before the report id.
+FIRST_READ_FORMAT = 6
+# The first format whose Schedules C and D and Form 3L's `SA3L` are read, whole, into
+# `target.parquet`. Silver `loan`, `debt` and `bundler` read them by position, and a test holds
+# those positions to every list this reads: 8.0 to 8.4 keep them. 6.x and 7.0 keep some (`SD`,
+# `SC2`, and `SC` from 6.2) and not others (`SC1`'s collateral description is named differently;
+# Form 3L's bundled lines are `SA` records of another layout, with no `SA3L`), so a format is read
+# whole or not at all. A filing of an earlier format has no target record: no loan, debt or bundler
+# is read from the raw filings that the 2008, 2010 and 2012 cycles hold of 5.x to 7.0 yet.
+FIRST_TARGET_FORMAT = 8
 
 # What `filing.parquet` holds, as DuckDB types: the table `electronic_filing` of an archive with
 # no day in bronze has these columns, empty.
@@ -220,6 +243,10 @@ _CHECKERS = 8
 _FETCHERS = 8
 # A record type's first field is 1-based and is the record's own name: `cN` is field N.
 _CELLS = ", ".join(f"c{i}" for i in range(1, FIELDS + 1))
+# The two ways a `.fec` file's fields are separated, as `read_csv`'s options: FS bytes with no
+# quoting (format 6 on), and commas with double-quoted text (before 6).
+_FS_DIALECT = "delim = chr(28), quote = '', escape = ''"
+_COMMA_DIALECT = "delim = ',', quote = '\"', escape = '\"'"
 _COLUMNS = "{" + ", ".join(f"'c{i}': 'VARCHAR'" for i in range(1, FIELDS + 1)) + "}"
 
 
@@ -254,6 +281,11 @@ class ParsedDay:
 def version_key(version: str) -> tuple[int, ...]:
     """`8.4` as (8, 4), and a paper format's `P3.4` as (3, 4), so versions order as numbers do."""
     return tuple(int(part) for part in version.removeprefix("P").split("."))
+
+
+def _before_format(version_sql: str, first: int) -> str:
+    """The SQL test that the format `version_sql` names is before the format `first`."""
+    return f"try_cast(split_part({version_sql}, '.', 1) AS INTEGER) < {first}"
 
 
 def list_version(version: str, vendored: Collection[str]) -> tuple[str, bool]:
@@ -354,11 +386,44 @@ def unzip_filings(zip_path: Path, into: Path) -> int:
     return count
 
 
+def _is_comma_delimited(path: Path) -> bool:
+    """Whether the file is in a format before 6, whose fields are separated by commas, text in
+    double quotes: its first line, the header, holds commas and no FS byte."""
+    with path.open("rb") as file:
+        head = file.read(400)
+    return b"\x1c" not in head and b"," in head
+
+
 def _read_records(con: duckdb.DuckDBPyConnection, directory: Path) -> int:
     """The table `rec` from every `.fec` file under `directory`: a row a line, its filing, its
-    record's name `t` and its 50 fields; the lines that were not UTF-8, rewritten."""
+    record's name `t` and its 50 fields; the lines that were not UTF-8, rewritten.
+
+    A file of a format before 6 (2007's, which is 5.3) is read as a comma-separated file with
+    double quotes, the others by the FS byte; a day holds one kind or both.
+    """
+    files = sorted(directory.glob("*.fec"))
+    commas = [path for path in files if _is_comma_delimited(path)]
+    if not commas:
+        return _read_files(con, f"'{directory}/*.fec'", _FS_DIALECT, create=True)
+    others = set(files) - set(commas)
+    rewritten = 0
+    if others:
+        listed = _file_list(sorted(others))
+        rewritten += _read_files(con, listed, _FS_DIALECT, create=True)
+    else:
+        _empty_records(con)
+    return rewritten + _read_files(con, _file_list(commas), _COMMA_DIALECT, create=False)
+
+
+def _file_list(paths: list[Path]) -> str:
+    return "[" + ", ".join("'" + str(path).replace("'", "''") + "'" for path in paths) + "]"
+
+
+def _read_files(con: duckdb.DuckDBPyConnection, source: str, dialect: str, *, create: bool) -> int:
+    """`rec`, made or (not `create`) added to, from the files `source` names (a glob or a list),
+    read as `dialect` says; the lines that were not UTF-8 in them, rewritten."""
     read = f"""
-        CREATE OR REPLACE TEMP TABLE rec AS
+        {"CREATE OR REPLACE TEMP TABLE rec AS" if create else "INSERT INTO rec"}
         SELECT CAST(regexp_extract(filename, '([0-9]+)\\.fec$', 1) AS BIGINT) AS filing,
             -- A line with no separator is free text: a Form 99 letter's lines. A header that
             -- names no format (a paper filing's, now and then) is a header all the same.
@@ -367,7 +432,7 @@ def _read_records(con: duckdb.DuckDBPyConnection, directory: Path) -> int:
                     THEN 'S' || upper(trim(c1, '" '))
                 ELSE upper(trim(c1, '" ')) END AS t,
             {_CELLS}
-        FROM read_csv('{directory}/*.fec', delim = chr(28), quote = '', escape = '', header = false,
+        FROM read_csv({source}, {dialect}, header = false,
             auto_detect = false, columns = {_COLUMNS}, null_padding = true, strict_mode = false,
             filename = true{{extra}})"""
     try:
@@ -416,9 +481,13 @@ def _record_types(
         if paper
         else "trim(c3, '\" ')"
     )
+    # A format before 6 puts a name delimiter before the report id: its 7th field, not its 6th.
+    before = _before_format("trim(c3, '\" ')", FIRST_READ_FORMAT)
+    report_id = "c6" if paper else f"CASE WHEN {before} THEN c7 ELSE c6 END"
     con.execute(f"""
         CREATE OR REPLACE TEMP TABLE hdr AS
-        SELECT filing, any_value({version}) AS version, any_value(trim(c6, '" ')) AS rpt_id
+        SELECT filing, any_value({version}) AS version,
+            any_value(trim({report_id}, '" ')) AS rpt_id
         FROM rec WHERE t = 'HDR' GROUP BY filing""")
     [(headerless,)] = con.execute(
         "SELECT count(DISTINCT filing) FROM rec WHERE filing NOT IN (SELECT filing FROM hdr)"
@@ -484,16 +553,17 @@ def _cover_positions(con: duckdb.DuckDBPyConnection) -> None:
     coverage and date signed."""
 
     # A paper format's cover names a field for its page: `%COVERAGE FROM DATE`.
-    def matches(field: str, like: str) -> str:
+    def matches(field: str, likes: tuple[str, ...]) -> str:
+        named = " OR ".join(f"name LIKE '{like}'" for like in likes)
         paper = PAPER_COVER_FIELDS.get(field)
         if paper is None:
-            return f"name LIKE '{like}'"
+            return named
         signed = " OR name = 'DATE SIGNED'" if field == "date_signed" else ""
-        return f"name LIKE '{like}' OR (wb LIKE 'P%' AND (name LIKE '{paper}'{signed}))"
+        return f"{named} OR (wb LIKE 'P%' AND (name LIKE '{paper}'{signed}))"
 
     selects = ", ".join(
-        f"min(pos) FILTER (WHERE {matches(field, like)}) AS p_{field}"
-        for field, like in COVER_FIELDS.items()
+        f"min(pos) FILTER (WHERE {matches(field, likes)}) AS p_{field}"
+        for field, likes in COVER_FIELDS.items()
     )
     covers = ", ".join(f"'{c}'" for c in COVERS)
     con.execute(f"""
@@ -569,12 +639,17 @@ def _schedule_a_select(cells: Mapping[str, str], source: str) -> str:
 def _write_schedule_a(con: duckdb.DuckDBPyConnection, out: Path, *, paper: bool = False) -> None:
     """`schedule_a.parquet`: every Schedule A record, its fields at the positions the vendored
     list of its own format gives them (one SELECT per list version a record is read with). A paper
-    filing's is empty (no record is read): its lines have no transaction id of the bulk files'."""
+    filing's is empty (no record is read): its lines have no transaction id of the bulk files'. So
+    is a filing's before format 6 (`FIRST_READ_FORMAT`)."""
+    before = _before_format("wb", FIRST_READ_FORMAT)
     versions = (
         []
         if paper
         else [
-            wb for (wb,) in con.execute("SELECT DISTINCT wb FROM vt WHERE sheet = 'SA'").fetchall()
+            wb
+            for (wb,) in con.execute(
+                f"SELECT DISTINCT wb FROM vt WHERE sheet = 'SA' AND NOT {before}"
+            ).fetchall()
         ]
     )
     selects: list[str] = []
@@ -601,10 +676,15 @@ def _write_schedule_a(con: duckdb.DuckDBPyConnection, out: Path, *, paper: bool 
 def _write_target(con: duckdb.DuckDBPyConnection, out: Path, *, paper: bool = False) -> None:
     """`target.parquet`: the records of Schedules C and D and Form 3L's `SA3L`, whole. A paper
     filing's is empty: its Schedules are laid out as its own format's, which silver `loan`, `debt`
-    and `bundler` do not read."""
+    and `bundler` do not read; so is a filing's before format 8 (`FIRST_TARGET_FORMAT`)."""
     targets = ", ".join(f"'{t}'" for t in TARGETS)
     fields = ", ".join(f"r.c{i}" for i in range(2, FIELDS + 1))
-    where = "false" if paper else f"vt.sheet IN ({targets}) OR r.t LIKE 'SA3L%'"
+    where = (
+        "false"
+        if paper
+        else f"(vt.sheet IN ({targets}) OR r.t LIKE 'SA3L%')"
+        f" AND NOT {_before_format('vt.version', FIRST_TARGET_FORMAT)}"
+    )
     con.execute(f"""
         COPY (
             SELECT r.filing, coalesce(vt.sheet, r.t) AS record_type, r.t AS form_type,
