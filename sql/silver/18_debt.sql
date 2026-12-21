@@ -29,9 +29,9 @@
 --
 -- source_record_id is made from the debt's key: an MD5 of it, so that it is the same on every
 -- build, where DuckDB's `hash` is not promised stable across releases. The record is found by
--- position, which every format FEC has published a list for (8.0 to 8.4) keeps: SD 3 transaction
--- id, 4 entity type, 5 to 7 creditor, 16 purpose, 20 balance at close. A test holds the positions
--- to FEC's list.
+-- position, which every format whose records are read (8.0 to 8.4: `FIRST_TARGET_FORMAT`) keeps:
+-- SD 3 transaction id, 4 entity type, 5 to 7 creditor, 16 purpose, 20 balance at close. A test
+-- holds the positions to FEC's list.
 CREATE TABLE debt AS
 WITH listed AS (
     SELECT

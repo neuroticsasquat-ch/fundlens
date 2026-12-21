@@ -32,8 +32,9 @@
 --
 -- source_record_id is made from the loan's key: an MD5 of it, so that it is the same on every
 -- build, where DuckDB's `hash` is not promised stable across releases. The record types are
--- found by position, which every format FEC has published a list for (8.0 to 8.4) keeps: SC 3
--- transaction id, 5 entity type, 6 to 8 lender, 19 original amount, 20 paid to date, 21 balance,
+-- found by position, which every format whose records are read (8.0 to 8.4:
+-- `FIRST_TARGET_FORMAT`) keeps: SC 3 transaction id, 5 entity type, 6 to 8 lender, 19 original
+-- amount, 20 paid to date, 21 balance,
 -- 22 incurred, 23 due, 24 rate, 25 secured, 26 personal funds, 27 lender committee, 28 lender
 -- candidate; SC1 4 back reference, 19 others liable, 20 collateral, 21 its description; SC2 4 back
 -- reference, 5 and 6 guarantor last and first name, 17 amount guaranteed. A test holds the

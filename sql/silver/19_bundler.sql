@@ -23,10 +23,10 @@
 -- filing, but a repeat must not drop a line or give two rows one id; the place is given in the
 -- order of the line's own fields, so a rebuild gives the same id to the same line): an MD5 of
 -- them, so that it is the same on every build, where DuckDB's `hash` is not promised stable
--- across releases. The record is found by position, which every format FEC has published a list
--- for (8.0 to 8.4) keeps for `SA`: 3 transaction id, 6 entity type, 7 organization name, 8 and 9
--- last and first name, 13 and 14 street, 15 city, 16 state, 17 zip, 21 bundled amount, 24
--- employer, 25 occupation. A test holds the positions to FEC's list.
+-- across releases. The record is found by position, which every format whose records are read
+-- (8.0 to 8.4: `FIRST_TARGET_FORMAT`) keeps for `SA`: 3 transaction id, 6 entity type, 7
+-- organization name, 8 and 9 last and first name, 13 and 14 street, 15 city, 16 state, 17 zip, 21
+-- bundled amount, 24 employer, 25 occupation. A test holds the positions to FEC's list.
 CREATE TABLE bundler AS
 WITH listed AS (
     SELECT

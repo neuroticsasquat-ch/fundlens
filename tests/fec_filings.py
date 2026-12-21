@@ -11,6 +11,7 @@ A paper filing (`fec.paper`, NEU-3157) is FEC's keying of a paper report, in a f
 the format, the vendor; F3X 125 fields, SA 24, SB 33).
 """
 
+import csv
 import io
 import zipfile
 from collections.abc import Mapping, Sequence
@@ -165,6 +166,56 @@ def day_zip(filings: Mapping[int, bytes], *, extra: Mapping[str, bytes] | None =
         for name, body in (extra or {}).items():
             archive.writestr(name, body)
     return buffer.getvalue()
+
+
+# A format before 6 (2007's filings are 5.3) separates fields by commas and quotes text that holds
+# one, and its header names a delimiter before the report id (NEU-3158).
+COMMA_WIDTH = {"F3X": 107, "SA": 44}
+
+
+def comma_line(fields: Sequence[str]) -> str:
+    """One line of a comma-separated filing: fields joined by commas, text with a comma quoted."""
+    out = io.StringIO()
+    csv.writer(out, lineterminator="").writerow(fields)
+    return out.getvalue()
+
+
+def comma_record(kind: str, name: str, at: Mapping[int, str] | None = None) -> str:
+    """One record of format 5.3, as `record` writes one of 8.4: the positions `at` gives (FEC's
+    5.3 list numbers them from 1), padded to the record's width."""
+    cells = [""] * COMMA_WIDTH[kind]
+    cells[0] = name
+    for position, value in (at or {}).items():
+        cells[position - 1] = value
+    return comma_line(cells)
+
+
+def comma_cover_f3x(
+    committee: str,
+    *,
+    form: str = "F3XN",
+    report: str = "YE",
+    start: str = "20070701",
+    end: str = "20071231",
+) -> str:
+    """A format 5.3 Form 3X cover: committee (2), report code (11) and coverage (15, 16). Its date
+    signed is the 107th field, past the 50 the reader reads."""
+    return comma_record("F3X", form, {2: committee, 11: report, 15: start, 16: end})
+
+
+def comma_schedule_a(committee: str, tran_id: str, amount: str, *, name: str = "DONOR, PAT") -> str:
+    """A format 5.3 itemized receipt: contributor's name (4), amount (16), transaction id (34)."""
+    return comma_record("SA", "SA11AI", {2: committee, 4: name, 16: amount, 34: tran_id})
+
+
+def comma_filing_file(
+    lines: Sequence[str], *, version: str = "5.3", amends: int | None = None
+) -> bytes:
+    """The bytes of one comma-separated `.fec` file: a header of format 5's shape (a name
+    delimiter, then the report id and number), then `lines`."""
+    rpt_id, rpt_number = (f"FEC-{amends}", "1") if amends else ("", "")
+    head = comma_line(["HDR", "FEC", version, "FECfile", "5.3.1.0(f16)", "", rpt_id, rpt_number])
+    return ("\r\n".join([head, *lines]) + "\r\n").encode()
 
 
 # Each record type's width in paper format P3.4's list.

@@ -16,7 +16,12 @@ from pathlib import Path
 import duckdb
 import pytest
 
-from fundlens.fec.raw_filings import FIELDS, FILING_COLUMNS, TARGET_COLUMNS
+from fundlens.fec.raw_filings import (
+    FIELDS,
+    FILING_COLUMNS,
+    FIRST_TARGET_FORMAT,
+    TARGET_COLUMNS,
+)
 from fundlens.transform.runner import render
 
 SQL = Path(__file__).resolve().parents[2] / "sql"
@@ -326,8 +331,16 @@ POSITIONS = {
 def test_the_positions_the_model_reads_are_those_of_every_vendored_format() -> None:
     text = package_files("fundlens.fec").joinpath("efiling_columns.csv").read_text()
     rows = list(csv.DictReader(io.StringIO(text)))
-    # The electronic formats: a paper filing is read for its cover and census only (NEU-3157).
-    versions = sorted({row["version"] for row in rows if not row["version"].startswith("P")})
+    # The electronic formats from 8: a paper filing and a format before 8 are read for their cover,
+    # census and (from 6) Schedule A only (NEU-3157, NEU-3158).
+    versions = sorted(
+        {
+            row["version"]
+            for row in rows
+            if not row["version"].startswith("P")
+            and int(row["version"].split(".")[0]) >= FIRST_TARGET_FORMAT
+        }
+    )
     assert versions
     for version in versions:
         for kind, expected in POSITIONS.items():
