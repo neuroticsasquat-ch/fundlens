@@ -237,9 +237,9 @@ def test_publish_prunes_silver_builds_older_than_the_previous_live_one(
     result = publish(conn, store, cli_env, Recorder(OK))
 
     assert result.pruned.builds == 1
-    # B0's one part of each of the eighteen silver tables transform writes (no `race`: no seats
+    # B0's one part of each of the nineteen silver tables transform writes (no `race`: no seats
     # run).
-    assert result.pruned.objects == 18
+    assert result.pruned.objects == 19
     assert silver_builds(store, "contribution") == {B1, B2, B3}
     assert silver_builds(store, "race") == {B1, B2}
     # The disk keeps the live build alone (NEU-3160): the previous build and the newer one, still

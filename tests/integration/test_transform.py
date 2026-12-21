@@ -49,6 +49,7 @@ TABLES: tuple[SilverTable, ...] = (
     "bundling_report",
     "raw_filing",
     "loan",
+    "debt",
 )
 # The fixture's filing for Maryland's 9th district, which the 2020 census did not draw.
 BAD = "H4MD09109"
@@ -652,12 +653,19 @@ def test_raw_filings_in_bronze_are_read_into_r2_by_day_and_one_filing_per_chain_
     assert "1 lines not UTF-8" in caplog.text
 
 
-def test_a_loan_the_raw_filings_list_on_two_reports_is_one_row_of_loan_at_the_last_balance(
+def test_a_loan_and_a_debt_on_two_reports_are_one_row_each_at_the_last_balance(
     store: R2, cli_env: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     # NEU-3154. Trone's committee lists a $10,000,000 loan from the candidate on its Q1 and Q2
     # reports, and a bank's loan on Q2 only, with a guarantor and the bank's collateral.
+    # NEU-3155: it owes a vendor $9,000 on Q1 and $7,500.50 on Q2 (one debt), and a caterer $300.
     cmte = "C00100001"
+    vendor = {2: cmte, 4: "ORG", 5: "Mass Markets", 16: "Telemarketing"}
+    owed_q1 = fec_filings.record("SD", "SD10", {3: "S1", 20: "9000.00"} | vendor)
+    owed_q2 = fec_filings.record("SD", "SD10", {3: "S9", 20: "7500.50"} | vendor)
+    caterer = fec_filings.record(
+        "SD", "SD10", {2: cmte, 3: "S2", 4: "ORG", 5: "Caterer", 16: "Food", 20: "300.00"}
+    )
     own = fec_filings.record(
         "SC",
         "SC/10",
@@ -685,10 +693,12 @@ def test_a_loan_the_raw_filings_list_on_two_reports_is_one_row_of_loan_at_the_la
                 [
                     fec_filings.cover_f3x(cmte, report="Q1", start="20240101", end="20240331"),
                     own.replace("9949194.00", "10000000.00"),
+                    owed_q1,
                 ],
             ),
             1002: fec_filings.filing_file(
-                "8.4", [fec_filings.cover_f3x(cmte), own, bank, terms, guarantor]
+                "8.4",
+                [fec_filings.cover_f3x(cmte), own, bank, terms, guarantor, owed_q2, caterer],
             ),
         },
     )
@@ -718,6 +728,24 @@ def test_a_loan_the_raw_filings_list_on_two_reports_is_one_row_of_loan_at_the_la
     assert (
         "loan 2024: 2 loans on 3 report lines, $10,250,000.00 lent,"
         " $10,199,194.00 owed at their latest balance, 1 a candidate's own"
+    ) in caplog.text
+    debts = {row["creditor_name"]: row for row in read_silver(store, "debt", tmp_path)}
+    assert set(debts) == {"MASS MARKETS", "CATERER"}
+    markets = debts["MASS MARKETS"]
+    assert (markets["committee_id"], markets["cycle"], markets["purpose"]) == (
+        cmte,
+        2024,
+        "TELEMARKETING",
+    )
+    assert (markets["balance"], markets["reports"], markets["file_num"]) == (
+        Decimal("7500.50"),
+        2,
+        1002,
+    )
+    assert debts["CATERER"]["balance"] == Decimal("300.00")
+    assert (
+        "debt 2024: 2 debts of 1 committees on 3 report lines,"
+        " $7,800.50 owed at their latest balance"
     ) in caplog.text
 
 
@@ -1206,6 +1234,7 @@ def test_transform_logs_each_check_write_and_upload_after_the_last_model(
         "bundling_report 2024: ",
         "raw_filing 2024: ",
         "loan 2024: ",
+        "debt 2024: ",
         "write ",
         "upload ",
     )
@@ -1247,6 +1276,7 @@ def test_transform_logs_each_check_write_and_upload_after_the_last_model(
         "raw_filing 2024: 0 filings in 0 chains, 0 amendments, 0 counted",
         "loan 2024: 0 loans on 0 report lines, $0.00 lent, $0.00 owed at their latest balance,"
         " 0 a candidate's own",
+        "debt 2024: 0 debts of 0 committees on 0 report lines, $0.00 owed at their latest balance",
         *(f"write {table} 2024" for table in write_order(tables)),
         *(
             f"upload {paths.silver_partition(table, 2024, BUILD)}/{paths.part(0)}"

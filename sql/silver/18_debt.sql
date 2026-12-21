@@ -1,0 +1,93 @@
+-- debt (every-FEC-dollar spec §9, ADR-0018, NEU-3155): one row per debt a committee's counted
+-- filings list on Schedule D, at its latest balance, from the Schedule D records of the raw
+-- filings (`electronic_target`, read by `fec.raw_filings`). The summary files give only one total
+-- of debts owed, with no creditor and no purpose.
+--
+-- Every report restates the debts still owed, so Schedule D's rows are not debts: 2024's 110,701
+-- rows of counted filings are 16,153 debts, $199M owed at their latest balance, and summing the
+-- rows overstates them 5.4 times ($1.07B; docs/spikes/raw-electronic-filings.md Q5e). A debt is
+-- the committee's, its creditor and the purpose, the key Q5e counted debts by: the creditor as
+-- filed (the organization's name, else 'LAST, FIRST') and the purpose, both in capitals, so a
+-- change of case or of spacing at the edge of a name is not a second debt. Q5e built a person's
+-- name as `last || ', ' || first`; here a blank part is left out (`LAST`, not `LAST,`) and a name
+-- of nothing is NULL, as silver `loan` does, which can differ from Q5e's count by a few rows.
+-- The rest of the debt is
+-- what its latest counted report lists: the one with the latest coverage end, then the higher
+-- filing number, and on that report the line with the lowest transaction id, so that the same
+-- filings always give the same row. Only a counted filing is read (`raw_filing.counted`, R1: the
+-- latest of its amendment chain), so a debt an amendment dropped from its report is no debt of
+-- that report.
+--
+-- A debt outstanding for several cycles has a row in each, at its balance on the last report of
+-- that cycle that lists it: a cycle's page shows what was owed at its close. `reports` is how many
+-- counted filings of the cycle list it.
+--
+-- A debt is shown as filed, whoever files it. It is in no total fundlens computes, and nothing
+-- here drops or corrects one: C00840389's $95M owed to its own candidate (Q5f) is a row like any
+-- other. A committee's debts are context for its page, never an amount to add to a receipt or a
+-- spending total.
+--
+-- source_record_id is made from the debt's key: an MD5 of it, so that it is the same on every
+-- build, where DuckDB's `hash` is not promised stable across releases. The record is found by
+-- position, which every format FEC has published a list for (8.0 to 8.4) keeps: SD 3 transaction
+-- id, 4 entity type, 5 to 7 creditor, 16 purpose, 20 balance at close. A test holds the positions
+-- to FEC's list.
+CREATE TABLE debt AS
+WITH listed AS (
+    SELECT
+        f.committee_id,
+        f.source_record_id AS filing,
+        f.coverage_end,
+        upper(trim(t.c3)) AS tran_id,
+        upper(trim(t.c4)) AS entity_type,
+        nullif(
+            upper(
+                trim(
+                    coalesce(
+                        nullif(trim(t.c5), ''),
+                        concat_ws(', ', nullif(trim(t.c6), ''), nullif(trim(t.c7), ''))
+                    )
+                )
+            ),
+            ''
+        ) AS creditor_name,
+        nullif(upper(trim(t.c16)), '') AS purpose,
+        try_cast(nullif(trim(t.c20), '') AS DECIMAL(16, 2)) AS balance
+    FROM electronic_target AS t
+    JOIN electronic_filing AS e ON e.filing = t.filing AND e.day = t.day
+    JOIN raw_filing AS f ON f.source_record_id = t.filing
+    WHERE f.counted AND f.committee_id IS NOT NULL AND t.record_type = 'SD'
+),
+keyed AS (
+    SELECT
+        *,
+        concat_ws('|', committee_id, coalesce(creditor_name, ''), coalesce(purpose, '')) AS item_key
+    FROM listed
+),
+latest AS (
+    SELECT *
+    FROM keyed
+    QUALIFY row_number() OVER (
+        PARTITION BY item_key ORDER BY coverage_end DESC NULLS LAST, filing DESC, tran_id
+    ) = 1
+),
+summary AS (
+    SELECT item_key, count(DISTINCT filing) AS reports
+    FROM keyed
+    GROUP BY item_key
+)
+SELECT
+    CAST({cycle} AS INTEGER) AS cycle,
+    'fec' AS source,
+    CAST(md5_number_lower(latest.item_key) % 9000000000000000000 AS BIGINT) AS source_record_id,
+    'US' AS jurisdiction,
+    latest.committee_id,
+    latest.creditor_name,
+    latest.entity_type AS creditor_entity_type,
+    latest.purpose,
+    latest.balance,
+    latest.coverage_end AS balance_as_of,
+    CAST(summary.reports AS INTEGER) AS reports,
+    latest.filing AS file_num
+FROM latest
+JOIN summary USING (item_key);

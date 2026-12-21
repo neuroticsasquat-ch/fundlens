@@ -1307,3 +1307,73 @@ def test_a_candidate_page_lists_the_loans_of_their_committees_with_the_committee
     ]
     assert cycle["loans"][0]["committee_name"] == ok(client.get("/v1/committees/C00800103"))["name"]
     assert other["loans"] == []
+
+
+@contextmanager
+def planted_debts(gold_db: str) -> Generator[None]:
+    """Three debts in `gold.committee_debt`, which the fixture cycle has none of (no raw filing is
+    in its bronze), removed again: OKAFOR's principal committee owes a telemarketer $11,045,327.17
+    and an airline $4,676,752.79, and has paid a printer off; another committee owes a vendor."""
+    columns = "committee_id, cycle, rank, creditor_name, creditor_entity_type, purpose, balance"
+    rows = [
+        ("C00800103", CYCLE, 1, "TMONE LLC DBA MASS MARKETS", "ORG", "TELEMARKETING", 11045327.17),
+        ("C00800103", CYCLE, 2, "USSS", "ORG", "REFUND: TRAVEL: AIR", 4676752.79),
+        ("C00800103", CYCLE, 3, "A PRINTER", "ORG", None, 0),
+        ("C00800201", CYCLE, 1, "PARTY VENDOR", "ORG", "RENT", 75000),
+    ]
+    with psycopg.connect(gold_db, autocommit=True) as conn:
+        for row in rows:
+            conn.execute(
+                f"INSERT INTO gold.committee_debt ({columns}, balance_as_of)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, '2024-12-31')",
+                row,
+            )
+        try:
+            yield
+        finally:
+            conn.execute("DELETE FROM gold.committee_debt")
+
+
+def test_a_committee_page_lists_its_debts_the_largest_balance_first(
+    client: TestClient, gold_db: str
+) -> None:
+    [before] = ok(client.get("/v1/committees/C00800103"))["cycles"]
+    with planted_debts(gold_db):
+        [cycle] = ok(client.get("/v1/committees/C00800103"))["cycles"]
+        [other] = ok(client.get("/v1/committees/C00800201"))["cycles"]
+
+    assert cycle["debts"][0] == {
+        "creditor_name": "TMONE LLC DBA MASS MARKETS",
+        "creditor_entity_type": "ORG",
+        "purpose": "TELEMARKETING",
+        "balance": 11045327.17,
+        "balance_as_of": "2024-12-31",
+    }
+    assert [(debt["creditor_name"], debt["purpose"], debt["balance"]) for debt in cycle["debts"]][
+        1:
+    ] == [("USSS", "REFUND: TRAVEL: AIR", 4676752.79), ("A PRINTER", None, 0.0)]
+    # A committee's debt is its own, whoever it is credited to.
+    assert [debt["creditor_name"] for debt in other["debts"]] == ["PARTY VENDOR"]
+    # A debt is no receipt or spending: the cycle is what it was, but for its debts.
+    assert cycle | {"debts": []} == before
+
+
+def test_a_committee_page_answers_with_no_debts_while_gold_has_no_debt_table(
+    client: TestClient, gold_db: str
+) -> None:
+    # The API deploys before a load and publish put `committee_debt` live: no 500 until then.
+    with psycopg.connect(gold_db, autocommit=True) as conn:
+        conn.execute("ALTER TABLE gold.committee_debt RENAME TO committee_debt_off")
+        try:
+            [committee] = ok(client.get("/v1/committees/C00800103"))["cycles"]
+        finally:
+            conn.execute("ALTER TABLE gold.committee_debt_off RENAME TO committee_debt")
+
+    assert committee["debts"] == []
+
+
+def test_a_committee_with_no_debt_has_an_empty_list(client: TestClient) -> None:
+    # The fixture's bronze holds no raw filing, so no committee has one.
+    [cycle] = ok(client.get("/v1/committees/C00800103"))["cycles"]
+
+    assert cycle["debts"] == []

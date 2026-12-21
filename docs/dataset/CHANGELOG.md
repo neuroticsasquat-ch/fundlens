@@ -4,6 +4,17 @@ Every change to the dataset's tables or columns, newest first: a table or column
 renamed or retyped, or a column whose meaning changed. Each entry is dated by the change's merge
 and reaches the bucket with the next snapshot. Each table's schema is at `schema/<table>.json`.
 
+## 2026-12-20 — `debt` added
+
+One table, an additive change: `debt`, each debt a committee's filings list on Schedule D from
+2008 on, once, at its balance on the last report of the cycle that lists it, with its creditor and
+purpose, as `schema/debt.json` describes it. A report restates every debt still owed, so never sum
+Schedule D's lines: one row here is one debt (2024: 16,153 debts, where its counted reports carry
+110,701 lines). A debt is as filed, nothing dropped or corrected. Never add `balance` to a receipt
+or spending total, nor across cycles: a debt owed over several cycles has a row in each, so sum
+one cycle's `balance`. A cycle built before the table existed has no file of it until the
+backfill rebuilds it: read a table's cycles from `manifest.json`.
+
 ## 2026-12-20 — `loan` added
 
 One table, an additive change: `loan`, each loan a committee's filings list on Schedule C from

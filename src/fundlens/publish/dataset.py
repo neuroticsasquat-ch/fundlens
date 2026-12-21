@@ -80,6 +80,7 @@ DATASET_TABLES: tuple[SilverTable, ...] = (
     "bundling_report",
     "raw_filing",
     "loan",
+    "debt",
 )
 # How many snapshots the public bucket keeps (spec §9).
 KEEP = 8

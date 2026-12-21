@@ -481,6 +481,8 @@ export interface components {
             coverage: number | null;
             /** Cycle */
             cycle: number;
+            /** Debts */
+            debts: components["schemas"]["Debt"][];
             /** Electioneering Total */
             electioneering_total: number | null;
             /** Ie Total */
@@ -687,6 +689,25 @@ export interface components {
             parts: components["schemas"]["DatasetPart"][];
             /** Rows */
             rows: number;
+        };
+        /**
+         * Debt
+         * @description `gold.committee_debt`: a debt a committee's counted filings list on Schedule D in a cycle,
+         *     once, at its balance on the last report of the cycle that lists it (every-FEC-dollar spec §9).
+         *     Listed with the largest balance owed first, a debt paid off still on the list. Shown as filed
+         *     and in no total fundlens computes.
+         */
+        Debt: {
+            /** Balance */
+            balance: number | null;
+            /** Balance As Of */
+            balance_as_of: string | null;
+            /** Creditor Entity Type */
+            creditor_entity_type: string | null;
+            /** Creditor Name */
+            creditor_name: string | null;
+            /** Purpose */
+            purpose: string | null;
         };
         /**
          * Donor
@@ -1576,6 +1597,7 @@ export type Dataset = components['schemas']['Dataset'];
 export type DatasetPart = components['schemas']['DatasetPart'];
 export type DatasetSnapshot = components['schemas']['DatasetSnapshot'];
 export type DatasetTable = components['schemas']['DatasetTable'];
+export type Debt = components['schemas']['Debt'];
 export type Donor = components['schemas']['Donor'];
 export type DonorCycle = components['schemas']['DonorCycle'];
 export type DonorTopRecipient = components['schemas']['DonorTopRecipient'];

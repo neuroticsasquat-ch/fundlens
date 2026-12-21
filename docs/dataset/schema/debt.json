@@ -1,0 +1,126 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://data.fundlens.org/v1/schema/debt.json",
+  "title": "debt",
+  "description": "One debt a committee's filings list on Schedule D (from 2008), once, at its balance on the last report of the cycle that lists it. The debt is the committee, its creditor and what it is owed for. A report restates every debt still owed, so the rows of Schedule D are not debts and are not here: the 16,153 debts of 2024 are 110,701 report lines. A debt is as filed: nothing is dropped or corrected, so a committee's implausible debts are rows like any other. Never add `balance` to a receipt or spending total, and never across cycles: a debt owed over several cycles has a row in each, at that cycle's close, so sum one cycle's `balance` and never several cycles'. Partitioned by cycle.",
+  "x-key": [
+    "cycle",
+    "source",
+    "source_record_id"
+  ],
+  "type": "object",
+  "properties": {
+    "cycle": {
+      "description": "The two-year election cycle, named by its even year: that of the reports that list the debt.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "x-duckdb-type": "INTEGER"
+    },
+    "source": {
+      "description": "Where the row comes from. `fec` for every row of v1.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-duckdb-type": "VARCHAR"
+    },
+    "source_record_id": {
+      "description": "A number made from the debt's committee, creditor and purpose (an MD5 of them), the same on every build; not an FEC id.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "x-duckdb-type": "BIGINT"
+    },
+    "jurisdiction": {
+      "description": "The regulator whose rules and ids the row follows. `US` (the FEC) for every row of v1.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-duckdb-type": "VARCHAR"
+    },
+    "committee_id": {
+      "description": "The FEC id of the committee that owes the debt.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-duckdb-type": "VARCHAR"
+    },
+    "creditor_name": {
+      "description": "The creditor as the filing names it, in capitals: the organization's name, else `LAST, FIRST`. Null when the filing names none.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-duckdb-type": "VARCHAR"
+    },
+    "creditor_entity_type": {
+      "description": "The creditor's entity type as filed (`ORG`, `IND`, `CAN`, `COM`, `PAC`, `PTY` …), on the latest report that lists the debt.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-duckdb-type": "VARCHAR"
+    },
+    "purpose": {
+      "description": "What the debt is for, as filed, in capitals; null when the filing gives none.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-duckdb-type": "VARCHAR"
+    },
+    "balance": {
+      "description": "The amount still owed, in dollars, on the latest report that lists the debt.",
+      "type": [
+        "number",
+        "null"
+      ],
+      "x-duckdb-type": "DECIMAL(16,2)"
+    },
+    "balance_as_of": {
+      "description": "The coverage end of that report, the date the balance is of.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date",
+      "x-duckdb-type": "DATE"
+    },
+    "reports": {
+      "description": "How many of the cycle's counted filings list the debt.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "x-duckdb-type": "INTEGER"
+    },
+    "file_num": {
+      "description": "The FEC filing number of the report whose balance the row carries.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "x-duckdb-type": "BIGINT"
+    }
+  },
+  "required": [
+    "cycle",
+    "source",
+    "source_record_id",
+    "jurisdiction",
+    "committee_id",
+    "creditor_name",
+    "creditor_entity_type",
+    "purpose",
+    "balance",
+    "balance_as_of",
+    "reports",
+    "file_num"
+  ],
+  "additionalProperties": false
+}

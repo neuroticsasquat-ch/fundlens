@@ -6,6 +6,7 @@ import type { Committee, CommitteeCycle, TopOrganization } from "../api/client";
 import { CONTRIBUTION_PAGES, INDEPENDENT_EXPENDITURE_PAGES } from "../api/contributions";
 import ContributionsTable from "../components/ContributionsTable";
 import DataTable from "../components/DataTable";
+import DebtsTable from "../components/DebtsTable";
 import IndependentExpendituresTable from "../components/IndependentExpendituresTable";
 import LoansTable from "../components/LoansTable";
 import type { Column } from "../components/DataTable";
@@ -422,6 +423,18 @@ function CommitteeDetail({ committee }: { committee: Committee }) {
                   receipts above.
                 </Text>
                 <LoansTable key={shown.cycle} loans={shown.loans} />
+              </section>
+            )}
+            {shown.debts.length > 0 && (
+              <section aria-labelledby="debts">
+                <Title order={3} id="debts">
+                  Debts
+                </Title>
+                <Text c="dimmed" size="sm" mb="sm">
+                  What the committee owes and to whom, each at the balance its latest report lists,
+                  as filed. A debt is in no total on this page.
+                </Text>
+                <DebtsTable key={shown.cycle} debts={shown.debts} />
               </section>
             )}
             {/* The tab is shown by the cycle's net ie_total, which the page already has: a cycle
