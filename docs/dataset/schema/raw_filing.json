@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://data.fundlens.org/v1/schema/raw_filing.json",
   "title": "raw_filing",
-  "description": "One electronic filing from the FEC's electronic-filing archive (from 2008), one row per filing number: its committee, form, coverage and the amendment chain it belongs to. `counted` marks the filing that counts for its chain: the latest, since an amendment replaces the filing it amends whole. Filter `counted` to read each committee's filings once; never sum a measure across a chain's filings. Where two chains of one committee's F3, F3X or F3P end on the same coverage end, only the later chain counts. Partitioned by cycle.",
+  "description": "One filing from the FEC's electronic-filing archive (from 2008), or a paper filing the FEC's bulk files name (since 2019), one row per filing number: its committee, form, coverage and the amendment chain it belongs to. `counted` marks the filing that counts for its chain: the latest, since an amendment replaces the filing it amends whole. A paper filing's header names no filing it amends, so a paper Form 3, 3X or 3P is in the chain of its committee's electronic report with the same coverage end. Filter `counted` to read each committee's filings once; never sum a measure across a chain's filings. Where two chains of one committee's F3, F3X or F3P end on the same coverage end, only the later chain counts. Partitioned by cycle.",
   "x-key": [
     "cycle",
     "source",
@@ -94,7 +94,7 @@
       "x-duckdb-type": "DATE"
     },
     "format_version": {
-      "description": "The version of the FEC's electronic-filing format the file is written in.",
+      "description": "The version of the FEC's format the file is written in: an electronic filing's (`8.4`), or a paper filing's, which starts with `P` (`P3.4`).",
       "type": [
         "string",
         "null"
@@ -102,7 +102,7 @@
       "x-duckdb-type": "VARCHAR"
     },
     "amends_file_num": {
-      "description": "The filing number this filing amends, as its header names it; null for an original.",
+      "description": "The filing number this filing amends, as its header names it; null for an original and for a paper filing, whose header names none.",
       "type": [
         "integer",
         "null"

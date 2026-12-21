@@ -244,11 +244,14 @@ def extract(
     file: FecFile | None = None,
     today: date | None = None,
     sleep: Sleep = time.sleep,
+    before_marker: Callable[[], None] | None = None,
 ) -> list[Extracted]:
     """Extract every file FEC publishes for `cycle` (or only `file`) into bronze.
 
     Writes the `extracted` marker for `build_id` only when every file was extracted: one file
-    on its own is not the step finished.
+    on its own is not the step finished. `before_marker` runs once they all are and before the
+    marker, for what the step also fetches and reads the files for (the paper filings the bulk
+    files name, `fec.paper`): a run that fails there leaves no marker, so the step runs again.
     """
     started_at = datetime.now(UTC)
     today = today or started_at.date()
@@ -266,6 +269,8 @@ def extract(
         for bulk in wanted
     ]
     if file is None:
+        if before_marker is not None:
+            before_marker()
         markers.write(
             "extracted",
             store,

@@ -4,6 +4,17 @@ Every change to the dataset's tables or columns, newest first: a table or column
 renamed or retyped, or a column whose meaning changed. Each entry is dated by the change's merge
 and reaches the bucket with the next snapshot. Each table's schema is at `schema/<table>.json`.
 
+## 2026-12-21 — `raw_filing` holds paper filings
+
+No column added or dropped. `raw_filing` now holds the paper filings since 2019 that the FEC's
+bulk files name and its electronic-filing archive lacks, beside the electronic ones: a row for
+each, its `format_version` starting with `P` (`P3.4`) and its `amends_file_num` null, since a paper
+filing's header names no filing it amends. A paper Form 3, 3X or 3P is in the chain of its
+committee's electronic report with the same coverage end (`chain_root_file_num`), and `counted`
+marks it when it is the latest, so a report amended on paper no longer counts the electronic
+original (2024: 144 committees, $4.0M). Filter `counted` as before. A cycle built before this
+change has no paper row until the backfill rebuilds it.
+
 ## 2026-12-20 — `bundler` added
 
 One table, an additive change: `bundler`, each lobbyist or registrant a committee's Form 3L report

@@ -33,7 +33,7 @@ it.
 | `leadership_pac` | leadership PAC in a cycle, with its sponsor (from 2010) | `leadership_pac/cycle=<c>/*.parquet` |
 | `lobbyist_pac` | committee run by a lobbyist or registrant in a cycle (from 2010) | `lobbyist_pac/cycle=<c>/*.parquet` |
 | `bundling_report` | lobbyist bundling report (Form 3L) a committee filed, amendments included (from 2010) | `bundling_report/cycle=<c>/*.parquet` |
-| `raw_filing` | electronic filing in the FEC's archive, with the filing that counts per amendment chain marked (from 2008) | `raw_filing/cycle=<c>/*.parquet` |
+| `raw_filing` | filing in the FEC's electronic archive (from 2008) or on paper (since 2019), with the filing that counts per amendment chain marked | `raw_filing/cycle=<c>/*.parquet` |
 | `loan` | loan a committee's filings list on Schedule C, once, at its latest balance of the cycle (from 2008) | `loan/cycle=<c>/*.parquet` |
 | `debt` | debt a committee's filings list on Schedule D, once, at its latest balance of the cycle (from 2008) | `debt/cycle=<c>/*.parquet` |
 | `bundler` | lobbyist or registrant a committee's Form 3L report names as having bundled contributions, a row for each report (from 2008) | `bundler/cycle=<c>/*.parquet` |

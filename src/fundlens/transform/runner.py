@@ -40,8 +40,9 @@ Plain SQL over DuckDB, no dbt. The runner gives the SQL these tables and views t
 - `electronic_filing`, one row per raw electronic filing in FEC's daily archive, as its day's
   Parquet holds it (`fec.raw_filings`, spec §9, NEU-3153): the days of bronze from January 1 of the
   year before the cycle, each read once and kept in R2 (`parsed/`) until its bronze zip changes,
-  so the first run after a change reads the days it lacks and a weekly one the few that changed.
-  An archive with no day in bronze is an empty table, and `raw_filing` has no rows;
+  so the first run after a change reads the days it lacks and a weekly one the few that changed;
+  and the paper filings bronze holds (`fec.paper`, NEU-3157), one more "day" named `paper`, read
+  together. An archive with no day in bronze is an empty table, and `raw_filing` has no rows;
 - `electronic_target`, the Schedule C and D records (`SC`, `SC1`, `SC2`, `SD`) and Form 3L's
   `SA3L` lines of the cycle's counted filings, as their days' target Parquet holds them
   (`fec.raw_filings.register_target`, spec §9, NEU-3154, NEU-3155, NEU-3156), which silver
@@ -755,6 +756,10 @@ def _parse_raw_filings(
         days = raw_filings.ensure_parsed(
             reading, store, since=date(cycle - 1, 1, 1), work=work, on_day=_log_day_read
         )
+        # The paper filings bronze holds (`fec.paper`, NEU-3157) are one more day of the archive.
+        paper = raw_filings.ensure_paper_parsed(reading, store, work=work, on_day=_log_day_read)
+        if paper is not None:
+            days.append(paper)
         _log_memory(f"raw filings {cycle}", reading)
     fresh = sum(day.parsed_now for day in days)
     log.info("raw filings %d: %d days in bronze, %d read now", cycle, len(days), fresh)

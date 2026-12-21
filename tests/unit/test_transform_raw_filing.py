@@ -39,12 +39,26 @@ def filed(
     amends: int | None = None,
     signed: date | None = date(2024, 7, 15),
     day: str = "20240715",
+    version: str = "8.4",
 ) -> None:
     con.execute(
-        "INSERT INTO electronic_filing VALUES (?, strptime(left(?, 8), '%Y%m%d')::DATE, ?, '8.4',"
+        "INSERT INTO electronic_filing VALUES (?, try_strptime(left(?, 8), '%Y%m%d')::DATE, ?, ?,"
         " NULL, ?, ?, ?, 'Q2', NULL, ?, ?)",
-        [day, day, filing, amends, form, committee, end, signed],
+        [day, day, filing, version, amends, form, committee, end, signed],
     )
+
+
+def paper(
+    con: duckdb.DuckDBPyConnection,
+    filing: int,
+    *,
+    committee: str | None = CMTE,
+    form: str = "F3XA",
+    end: date | None = END,
+) -> None:
+    """A paper filing, as docquery's files are read: the day `paper`, no header naming the filing
+    it amends and no archive day (NEU-3157)."""
+    filed(con, filing, committee=committee, form=form, end=end, day="paper", version="P3.4")
 
 
 def build(con: duckdb.DuckDBPyConnection, cycle: int = 2024) -> dict[int, bool]:
@@ -187,6 +201,108 @@ def test_an_amendment_in_a_later_cycle_replaces_the_original_of_the_earlier(
     assert build(con, 2024) == {800: False}
     con.execute("DROP TABLE raw_filing")
     assert build(con, 2026) == {801: True}
+
+
+def test_a_paper_amendment_of_an_electronic_report_is_the_filing_that_counts(
+    con: duckdb.DuckDBPyConnection,
+) -> None:
+    # NEU-3157: FEC's paper archive holds almost no paper filing since 2019, so R1 counted the
+    # electronic original of a report amended on paper. A paper filing names no filing it amends:
+    # it joins the chain of the electronic report of its committee and coverage end.
+    filed(con, 1000)
+    paper(con, 1005)
+
+    assert build(con) == {1000: False, 1005: True}
+    assert con.execute(
+        "SELECT source_record_id, chain_root_file_num, amends_file_num, format_version"
+        " FROM raw_filing ORDER BY 1"
+    ).fetchall() == [(1000, 1000, None, "8.4"), (1005, 1000, None, "P3.4")]
+    for check in CHECKS:
+        assert failing(con, check) == []
+
+
+def test_a_paper_filing_joins_only_the_chain_of_its_committee_and_coverage_end(
+    con: duckdb.DuckDBPyConnection,
+) -> None:
+    filed(con, 1100)
+    # Another committee's, another coverage end's, and a notice's paper filing are chains of their
+    # own, each counted beside the electronic report.
+    paper(con, 1101, committee=OTHER)
+    paper(con, 1102, end=date(2024, 3, 31))
+    paper(con, 1103, form="F5N", end=END)
+
+    assert build(con) == {1100: True, 1101: True, 1102: True, 1103: True}
+    assert con.execute(
+        "SELECT source_record_id, chain_root_file_num FROM raw_filing ORDER BY 1"
+    ).fetchall() == [(1100, 1100), (1101, 1101), (1102, 1102), (1103, 1103)]
+
+
+def test_a_paper_filing_numbered_before_the_electronic_amendments_leaves_the_latest_counting(
+    con: duckdb.DuckDBPyConnection,
+) -> None:
+    # R1 is the latest of the chain by number, paper or not: a paper amendment filed between an
+    # electronic original and its electronic amendment is replaced by the amendment.
+    filed(con, 1200)
+    paper(con, 1205)
+    filed(con, 1210, form="F3XA", amends=1200)
+
+    assert build(con) == {1200: False, 1205: False, 1210: True}
+    assert {
+        root for (root,) in con.execute("SELECT chain_root_file_num FROM raw_filing").fetchall()
+    } == {1200}
+
+
+def test_an_electronic_amendment_that_names_a_paper_filing_is_in_its_chain(
+    con: duckdb.DuckDBPyConnection,
+) -> None:
+    # A paper original, then an electronic amendment that names it by `FEC-<number>`: the walk
+    # follows the header to the paper filing, which is held, and the two are one chain.
+    paper(con, 1300, form="F3XN")
+    filed(con, 1310, form="F3XA", amends=1300)
+
+    assert build(con) == {1300: False, 1310: True}
+    assert {
+        root for (root,) in con.execute("SELECT chain_root_file_num FROM raw_filing").fetchall()
+    } == {1300}
+
+
+def test_a_paper_filing_does_not_join_the_electronic_filing_that_amends_it(
+    con: duckdb.DuckDBPyConnection,
+) -> None:
+    # The paper filing is the root here: joining it to the electronic filing that names it would
+    # make each the other's amendment and lose the chain's root.
+    filed(con, 1400, form="F3XA", amends=1395)
+    paper(con, 1395, form="F3XN")
+
+    build(con)
+
+    assert con.execute(
+        "SELECT source_record_id, chain_root_file_num FROM raw_filing ORDER BY 1"
+    ).fetchall() == [(1395, 1395), (1400, 1395)]
+
+
+def test_a_paper_original_with_two_electronic_amendments_in_a_row_keeps_its_root(
+    con: duckdb.DuckDBPyConnection,
+) -> None:
+    # Paper original, an electronic amendment of it, and an amendment of that: linking the paper
+    # filing up to the last would close a three-filing loop with no root.
+    paper(con, 1500, form="F3XN")
+    filed(con, 1510, form="F3XA", amends=1500)
+    filed(con, 1520, form="F3XA", amends=1510)
+
+    assert build(con) == {1500: False, 1510: False, 1520: True}
+    assert {
+        root for (root,) in con.execute("SELECT chain_root_file_num FROM raw_filing").fetchall()
+    } == {1500}
+
+
+def test_a_paper_filing_with_no_coverage_end_is_a_chain_of_its_own_in_the_cycle_of_its_date(
+    con: duckdb.DuckDBPyConnection,
+) -> None:
+    filed(con, 1500)
+    paper(con, 1501, end=None)
+
+    assert build(con) == {1500: True, 1501: True}
 
 
 def test_a_cycle_with_no_filing_has_an_empty_table_of_the_same_columns(
