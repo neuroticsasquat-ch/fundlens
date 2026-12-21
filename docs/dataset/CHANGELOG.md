@@ -4,6 +4,16 @@ Every change to the dataset's tables or columns, newest first: a table or column
 renamed or retyped, or a column whose meaning changed. Each entry is dated by the change's merge
 and reaches the bucket with the next snapshot. Each table's schema is at `schema/<table>.json`.
 
+## 2026-12-20 — `bundler` added
+
+One table, an additive change: `bundler`, each lobbyist or registrant a committee's Form 3L report
+names as having bundled contributions to it, from 2008 on, a row for each line of each counted
+report, as `schema/bundler.json` describes it (2024: 502 rows, $53.2M). A report lists what was
+bundled in its own period and restates none, so a bundler named on two reports is two rows. Never
+add `amount` to a receipt total or to a `contribution` amount: every bundled gift is already a
+contribution. A cycle built before the table existed has no file of it until the backfill rebuilds
+it: read a table's cycles from `manifest.json`.
+
 ## 2026-12-20 — `debt` added
 
 One table, an additive change: `debt`, each debt a committee's filings list on Schedule D from

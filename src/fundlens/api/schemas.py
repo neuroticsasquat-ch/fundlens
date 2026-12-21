@@ -432,6 +432,36 @@ class Debt(BaseModel):
     balance_as_of: date | None
 
 
+class Bundler(BaseModel):
+    """`gold.committee_bundler`: a lobbyist or registrant a committee's counted Form 3L report
+    names as having bundled contributions to it, with the amount, one row per report that names
+    them (every-FEC-dollar spec §9). Listed with the largest amount first. The bundled gifts are
+    already counted as the individuals' contributions: an amount here is never added to a receipt
+    figure."""
+
+    # As filed, in capitals; None when the filing names none.
+    bundler_name: str | None
+    # `ORG`, `IND`, `COM` … as filed.
+    bundler_entity_type: str | None
+    city: str | None
+    state: str | None
+    # Filled on about half the rows.
+    employer: str | None
+    occupation: str | None
+    amount: float | None
+    # The covered period of the report that names them.
+    coverage_start: date | None
+    coverage_end: date | None
+
+
+class CandidateBundler(Bundler):
+    """A bundler named by one of the candidate's committees (`gold.committee_bundler.candidate_id`):
+    the committees their reported figures are the sum of."""
+
+    committee_id: str
+    committee_name: str | None
+
+
 class CandidateCycle(BaseModel):
     """`gold.candidate_cycle`: a candidate's money in one cycle."""
 
@@ -472,6 +502,10 @@ class CandidateCycle(BaseModel):
     # `reported` and in the committees' figures. Empty before 2008, or on a build that lacks the
     # loans (every-FEC-dollar spec §2, older builds).
     loans: list[CandidateLoan]
+    # The lobbyists and registrants named on Form 3L by the committees credited to them, the
+    # largest amount first. Already counted as the individuals' gifts, so never added to a total.
+    # Empty before 2008, or on a build that lacks them (every-FEC-dollar spec §2, older builds).
+    bundlers: list[CandidateBundler]
 
 
 class LeadershipPac(BaseModel):

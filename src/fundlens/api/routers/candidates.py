@@ -14,6 +14,7 @@ from fastapi.responses import RedirectResponse
 from psycopg import Connection
 from psycopg.rows import TupleRow, dict_row
 
+from fundlens.api.bundlers import BUNDLER_COLUMNS, read_bundlers
 from fundlens.api.contributions import CursorParam, CycleParam, contributions_page
 from fundlens.api.deps import Conn, Itemized, PageSize
 from fundlens.api.loans import LOAN_COLUMNS, read_loans
@@ -21,6 +22,7 @@ from fundlens.api.outside_spending import outside_spending_columns, pop_outside_
 from fundlens.api.reported import pop_reported, reported_columns
 from fundlens.api.schemas import (
     Candidate,
+    CandidateBundler,
     CandidateCycle,
     CandidateLoan,
     ContributionPage,
@@ -106,6 +108,18 @@ def get_candidate(conn: Conn, request: Request, candidate_id: str) -> Candidate 
     loans: defaultdict[int, list[CandidateLoan]] = defaultdict(list)
     for row in loan_rows:
         loans[row.pop("cycle")].append(CandidateLoan(**row))
+    # The lobbyists the committees credited to them name on Form 3L, each cycle's by amount.
+    bundler_rows = read_bundlers(
+        conn,
+        f"SELECT cycle, committee_id, committee.name AS committee_name, {BUNDLER_COLUMNS}"
+        " FROM gold.committee_bundler LEFT JOIN gold.committee USING (committee_id)"
+        " WHERE candidate_id = %s"
+        " ORDER BY cycle, amount DESC NULLS LAST, bundler_name, committee_id, rank",
+        (candidate_id,),
+    )
+    bundlers: defaultdict[int, list[CandidateBundler]] = defaultdict(list)
+    for row in bundler_rows:
+        bundlers[row.pop("cycle")].append(CandidateBundler(**row))
     cycles = (
         conn.cursor(row_factory=dict_row)
         .execute(
@@ -149,6 +163,7 @@ def get_candidate(conn: Conn, request: Request, candidate_id: str) -> Candidate 
                 top_donors=top_donors[row["cycle"]],
                 gift_sizes=gift_sizes[row["cycle"]],
                 loans=loans[row["cycle"]],
+                bundlers=bundlers[row["cycle"]],
             )
             for row in cycles
             # Popped first, so `row` holds neither's columns when it is spread.

@@ -90,9 +90,152 @@
         "title": "Candidate",
         "type": "object"
       },
+      "CandidateBundler": {
+        "description": "A bundler named by one of the candidate's committees (`gold.committee_bundler.candidate_id`):\nthe committees their reported figures are the sum of.",
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "bundler_entity_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bundler Entity Type"
+          },
+          "bundler_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bundler Name"
+          },
+          "city": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "City"
+          },
+          "committee_id": {
+            "title": "Committee Id",
+            "type": "string"
+          },
+          "committee_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Committee Name"
+          },
+          "coverage_end": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coverage End"
+          },
+          "coverage_start": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coverage Start"
+          },
+          "employer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Employer"
+          },
+          "occupation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occupation"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State"
+          }
+        },
+        "required": [
+          "bundler_name",
+          "bundler_entity_type",
+          "city",
+          "state",
+          "employer",
+          "occupation",
+          "amount",
+          "coverage_start",
+          "coverage_end",
+          "committee_id",
+          "committee_name"
+        ],
+        "title": "CandidateBundler",
+        "type": "object"
+      },
       "CandidateCycle": {
         "description": "`gold.candidate_cycle`: a candidate's money in one cycle.",
         "properties": {
+          "bundlers": {
+            "items": {
+              "$ref": "#/components/schemas/CandidateBundler"
+            },
+            "title": "Bundlers",
+            "type": "array"
+          },
           "contributor_count": {
             "anyOf": [
               {
@@ -233,7 +376,8 @@
           "coverage",
           "top_donors",
           "gift_sizes",
-          "loans"
+          "loans",
+          "bundlers"
         ],
         "title": "CandidateCycle",
         "type": "object"

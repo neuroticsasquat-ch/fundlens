@@ -74,6 +74,19 @@ def cover_f3(
     return record("F3", form, {2: committee, 12: report, 16: start, 17: end, 23: signed})
 
 
+def cover_f3l(
+    committee: str,
+    *,
+    form: str = "F3LN",
+    report: str = "MY",
+    start: str = "20240101",
+    end: str = "20240630",
+    signed: str = "20240715",
+) -> str:
+    """A Form 3L cover: report code (12), coverage (16, 17) and date signed (27)."""
+    return record("F3L", form, {2: committee, 12: report, 16: start, 17: end, 27: signed})
+
+
 def schedule_a(
     committee: str,
     tran_id: str,
@@ -124,9 +137,10 @@ def debt(committee: str, tran_id: str, balance: str) -> str:
     return record("SD", "SD10", {2: committee, 3: tran_id, 5: "A VENDOR", 20: balance})
 
 
-def bundled(committee: str, tran_id: str, amount: str) -> str:
-    """A Form 3L bundled contribution: a Schedule A line named `SA3L`."""
-    return record("SA", "SA3L", {2: committee, 3: tran_id, 7: "A LOBBYIST LLC", 21: amount})
+def bundled(committee: str, tran_id: str, amount: str, *, name: str = "A LOBBYIST LLC") -> str:
+    """A Form 3L bundled contribution: a Schedule A line named `SA3L`, its organization name (7)
+    and bundled amount (21)."""
+    return record("SA", "SA3L", {2: committee, 3: tran_id, 6: "ORG", 7: name, 21: amount})
 
 
 def filing_file(version: str, lines: Sequence[str | bytes], *, amends: int | None = None) -> bytes:

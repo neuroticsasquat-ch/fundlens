@@ -50,6 +50,7 @@ TABLES: tuple[SilverTable, ...] = (
     "raw_filing",
     "loan",
     "debt",
+    "bundler",
 )
 # The fixture's filing for Maryland's 9th district, which the 2020 census did not draw.
 BAD = "H4MD09109"
@@ -653,12 +654,14 @@ def test_raw_filings_in_bronze_are_read_into_r2_by_day_and_one_filing_per_chain_
     assert "1 lines not UTF-8" in caplog.text
 
 
-def test_a_loan_and_a_debt_on_two_reports_are_one_row_each_at_the_last_balance(
+def test_a_loan_and_a_debt_are_one_row_each_at_the_last_balance_and_a_bundler_a_row_a_report(
     store: R2, cli_env: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     # NEU-3154. Trone's committee lists a $10,000,000 loan from the candidate on its Q1 and Q2
     # reports, and a bank's loan on Q2 only, with a guarantor and the bank's collateral.
     # NEU-3155: it owes a vendor $9,000 on Q1 and $7,500.50 on Q2 (one debt), and a caterer $300.
+    # NEU-3156: its Form 3L names two lobbyists, one of them on a second report, and each line is
+    # a row of `bundler` and no row of `contribution`.
     cmte = "C00100001"
     vendor = {2: cmte, 4: "ORG", 5: "Mass Markets", 16: "Telemarketing"}
     owed_q1 = fec_filings.record("SD", "SD10", {3: "S1", 20: "9000.00"} | vendor)
@@ -699,6 +702,21 @@ def test_a_loan_and_a_debt_on_two_reports_are_one_row_each_at_the_last_balance(
             1002: fec_filings.filing_file(
                 "8.4",
                 [fec_filings.cover_f3x(cmte), own, bank, terms, guarantor, owed_q2, caterer],
+            ),
+            1003: fec_filings.filing_file(
+                "8.4",
+                [
+                    fec_filings.cover_f3l(cmte, start="20240101", end="20240331", report="Q1"),
+                    fec_filings.bundled(cmte, "BL1", "5000.00", name="Capitol Strategies"),
+                    fec_filings.bundled(cmte, "BL2", "1250.50", name="Hill Advisors"),
+                ],
+            ),
+            1004: fec_filings.filing_file(
+                "8.4",
+                [
+                    fec_filings.cover_f3l(cmte, start="20240401", end="20240630", report="Q2"),
+                    fec_filings.bundled(cmte, "BL1", "2000.00", name="Capitol Strategies"),
+                ],
             ),
         },
     )
@@ -747,6 +765,23 @@ def test_a_loan_and_a_debt_on_two_reports_are_one_row_each_at_the_last_balance(
         "debt 2024: 2 debts of 1 committees on 3 report lines,"
         " $7,800.50 owed at their latest balance"
     ) in caplog.text
+    bundlers = sorted(
+        read_silver(store, "bundler", tmp_path),
+        key=lambda row: (row["bundler_name"], row["amount"]),
+    )
+    assert [(r["bundler_name"], r["amount"], r["file_num"]) for r in bundlers] == [
+        ("CAPITOL STRATEGIES", Decimal("2000.00"), 1004),
+        ("CAPITOL STRATEGIES", Decimal("5000.00"), 1003),
+        ("HILL ADVISORS", Decimal("1250.50"), 1003),
+    ]
+    assert {(r["committee_id"], r["cycle"]) for r in bundlers} == {(cmte, 2024)}
+    # A bundled amount is already the individuals' gift: no Form 3L line is a contribution.
+    assert [
+        row
+        for row in read_silver(store, "contribution", tmp_path)
+        if row["recipient_committee_id"] == cmte
+    ] == []
+    assert "bundler 2024: 3 bundlers named at 1 committees, $8,250.50 bundled" in caplog.text
 
 
 def test_raw_filings_give_a_bulk_row_its_cents_and_add_the_rows_and_reports_the_bulk_files_lack(
@@ -1235,6 +1270,7 @@ def test_transform_logs_each_check_write_and_upload_after_the_last_model(
         "raw_filing 2024: ",
         "loan 2024: ",
         "debt 2024: ",
+        "bundler 2024: ",
         "write ",
         "upload ",
     )
@@ -1277,6 +1313,7 @@ def test_transform_logs_each_check_write_and_upload_after_the_last_model(
         "loan 2024: 0 loans on 0 report lines, $0.00 lent, $0.00 owed at their latest balance,"
         " 0 a candidate's own",
         "debt 2024: 0 debts of 0 committees on 0 report lines, $0.00 owed at their latest balance",
+        "bundler 2024: 0 bundlers named at 0 committees, $0.00 bundled",
         *(f"write {table} 2024" for table in write_order(tables)),
         *(
             f"upload {paths.silver_partition(table, 2024, BUILD)}/{paths.part(0)}"

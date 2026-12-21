@@ -266,6 +266,10 @@ def test_of_a_key_twice_in_bulk_only_the_first_row_by_sub_id_is_corrected(
         ("SA11C", "IND", None),
         ("SA17", "IND", None),
         ("SA15", "IND", None),
+        # Form 3L's bundled line (NEU-3156): the gifts it sums are the individuals' already, and
+        # the line names the lobbyist who bundled them, who is silver `bundler`'s.
+        ("SA3L", "IND", None),
+        ("SA3L", "ORG", None),
         # A committee's gift is committee_transfer's, which the bulk files' `oth` holds.
         ("SA11AI", "PAC", None),
         ("SA11AI", "", None),
