@@ -422,6 +422,45 @@ rows are written once a weekly run has published, from the same command, and say
 | 2026-12-17 | `resolution` | 15.4 | Not touched by NEU-3160: the next resolve reads `resolve.duckdb`. |
 | 2026-12-17 | `fundlens-db` | 38.7 | Not touched by NEU-3160. |
 
+## Raw-filing backfill, 2008–2022
+
+The check before NEU-3158's hand run, dated 2026-12-21: the day archive's zips (FEC's electronic filings) from
+2007-01-01 to 2022-12-31 (57 GB zipped, spike Q1b) into bronze, then each cycle's transform reading them
+(every-FEC-dollar spec §9). The figures are those on record, not a fresh `df`: the disk's from 2026-12-17
+(`docs/spikes/raw-electronic-filings.md` Q11), the sizes from Q1b and Q11. The run's first step reads `df` again.
+Q11's `df -h` prints GiB, so the disk's figures are converted to decimal GB here (436 GiB = 468 GB, 244 GiB = 262 GB,
+171 GiB = 184 GB).
+
+**What the box holds.** The spike expected about 19 GB of parsed Parquet to stay in scratch between runs. The reader
+keeps none: `raw_filings.ensure_parsed` puts each day's four Parquet files in R2 beside silver (ADR-0002) and removes the
+day's work directory, and transform fetches the days' `filing.parquet`, and the Schedule A and `target.parquet` files of
+the days a cycle's counted filings need, into its own `work` (`scratch/transform-<cycle>-<build>`), which it removes at
+the end. So the steady-state disk does not grow, and the 12 GB the spike counted for the 2023-on window does not
+either. What the box holds, for one day at a time: the day's zip (3 GB at most), the zip unzipped (about 19 GB for the
+largest day, 2.98 GB zipped at Q11's ratio of 6.3) and its Parquet before it is put (about a third of the zip, 1 GB).
+The transform's fetched files are a cycle's share of the 19 GB of Parquet, a few GB at most, and are fetched after
+the parse, not with it. DuckDB's spill during a parse is not measured for the largest day (Q11 measured a week: its
+work directory reached 2.0 GB for 8.9 GB unzipped); the guard below covers it.
+
+| Figure | Value | Against | Fires |
+| --- | --- | --- | --- |
+| Steady-state disk, measured | 262 GB used of 468 on 2026-12-17 (`df`, the whole box), and nothing added: the Parquet is in R2 | ~300 GB | No |
+| Peak during a day's parse, estimated | 262 + 3 + 19 + 1 = about 285 GB used, 184 GB free less 23 = about 161 GB free | ~300 GB | No, 15 GB under |
+| R2, estimated | +57 GB of zips and about +19 GB of parsed Parquet, about 76 GB, on about 111 GB after NEU-2180's run and about 51 GB for the 2023-on window (39 GB of zips, 12 GB of Parquet) | — | — |
+| Time, estimated | About 1 h to download (`extract-archive`) and about 2 h to parse, in the first of the eight transforms: a cycle's transform reads every bronze day from January 1 of the year before it, so the 2008 cycle's reads all of 2007 on and the later seven find them current | 6–8 h weekly run | No: by hand, outside the weekly run |
+
+The trigger is steady-state disk, and the table holds the peak to it too, the stricter reading. Its measure is the
+whole box's `df` (262 GB), not the Triggers section's data plus database (65.8 GB on 2026-11-29): the larger is used
+here because the day's unzipped files compete with everything else on the disk.
+
+`resolve --full`, whose spill took free disk to 1 GB on 2026-11-16 (NEU-2325), is not part of the backfill: the run
+stops at load and publish, and the weekly run resolves incrementally. It must not overlap a weekly run, nor any run of
+`resolve`: the 23 GB peak is on top of the disk that a resolve's spill takes.
+
+**Verdict: the disk does not need more room, and no trigger fires, so none is needed.** The margin at the peak is thin
+(15 GB under ~300 GB). Guards set here, not by the handover: stop the run if `df` at its start shows under 60 GB free,
+or if a finished transform leaves a `transform-*` directory under `scratch/`.
+
 ## Triggers
 
 The handover's triggers for moving the pipeline to an ephemeral runner (spec §10.6, §13): a weekly run over 6–8 h,
