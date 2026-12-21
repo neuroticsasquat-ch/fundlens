@@ -1263,6 +1263,22 @@ def test_a_committee_page_lists_its_loans_the_largest_balance_first(
     assert [loan["lender_name"] for loan in other["loans"]] == ["PARTY BANK"]
 
 
+def test_a_committee_and_a_candidate_page_answer_with_no_loans_while_gold_has_no_loan_table(
+    client: TestClient, gold_db: str
+) -> None:
+    # The API deploys before a load and publish put `committee_loan` live: no 500 until then.
+    with psycopg.connect(gold_db, autocommit=True) as conn:
+        conn.execute("ALTER TABLE gold.committee_loan RENAME TO committee_loan_off")
+        try:
+            [committee] = ok(client.get("/v1/committees/C00800103"))["cycles"]
+            [candidate] = ok(client.get("/v1/candidates/S4MD00103"))["cycles"]
+        finally:
+            conn.execute("ALTER TABLE gold.committee_loan_off RENAME TO committee_loan")
+
+    assert committee["loans"] == []
+    assert candidate["loans"] == []
+
+
 def test_a_committee_with_no_loan_has_an_empty_list(client: TestClient) -> None:
     # The fixture's bronze holds no raw filing, so no committee has one.
     [cycle] = ok(client.get("/v1/committees/C00800103"))["cycles"]

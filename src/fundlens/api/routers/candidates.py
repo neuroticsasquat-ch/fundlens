@@ -16,7 +16,7 @@ from psycopg.rows import TupleRow, dict_row
 
 from fundlens.api.contributions import CursorParam, CycleParam, contributions_page
 from fundlens.api.deps import Conn, Itemized, PageSize
-from fundlens.api.loans import LOAN_COLUMNS
+from fundlens.api.loans import LOAN_COLUMNS, read_loans
 from fundlens.api.outside_spending import outside_spending_columns, pop_outside_spending
 from fundlens.api.reported import pop_reported, reported_columns
 from fundlens.api.schemas import (
@@ -94,7 +94,8 @@ def get_candidate(conn: Conn, request: Request, candidate_id: str) -> Candidate 
     for row in buckets:
         gift_sizes[row.pop("cycle")].append(GiftSize(**row))
     # The loans to the committees credited to them, each cycle's by balance owed, across committees.
-    loan_rows = conn.cursor(row_factory=dict_row).execute(
+    loan_rows = read_loans(
+        conn,
         f"SELECT cycle, committee_id, committee.name AS committee_name, {LOAN_COLUMNS}"
         " FROM gold.committee_loan LEFT JOIN gold.committee USING (committee_id)"
         " WHERE candidate_id = %s"

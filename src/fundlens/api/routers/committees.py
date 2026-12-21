@@ -11,7 +11,7 @@ from psycopg.rows import dict_row
 from fundlens.api.contributions import CursorParam, CycleParam, contributions_page, read_page
 from fundlens.api.deps import Conn, Itemized, PageSize
 from fundlens.api.itemized import Sort
-from fundlens.api.loans import LOAN_COLUMNS
+from fundlens.api.loans import LOAN_COLUMNS, read_loans
 from fundlens.api.reported import pop_reported, reported_columns
 from fundlens.api.schemas import (
     Committee,
@@ -88,7 +88,8 @@ def get_committee(conn: Conn, committee_id: str) -> Committee:
     top_payees: defaultdict[int, list[TopPayee]] = defaultdict(list)
     for row in payees:
         top_payees[row.pop("cycle")].append(TopPayee(**row))
-    loan_rows = conn.cursor(row_factory=dict_row).execute(
+    loan_rows = read_loans(
+        conn,
         f"SELECT cycle, {LOAN_COLUMNS} FROM gold.committee_loan"
         " WHERE committee_id = %s ORDER BY cycle, rank",
         (committee_id,),
