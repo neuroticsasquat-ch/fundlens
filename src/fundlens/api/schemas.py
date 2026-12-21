@@ -379,6 +379,42 @@ class TopDonor(BaseModel):
     amount: float
 
 
+class Loan(BaseModel):
+    """`gold.committee_loan`: a loan a committee's counted filings list on Schedule C in a cycle,
+    once, at its balance on the last report of the cycle that lists it (every-FEC-dollar spec §9).
+    Listed with the largest balance owed first, a loan paid off still on the list. Its receipt is
+    already in the committee's totals: a loan is never added to a receipt figure."""
+
+    # The lender as filed, in capitals; None when the filing names none.
+    lender_name: str | None
+    # `ORG`, `IND`, `CAN`, `COM` … as filed.
+    lender_entity_type: str | None
+    lender_committee_id: str | None
+    lender_candidate_id: str | None
+    # The candidate's own money, by the filing's entity type or its personal-funds box.
+    is_candidate_loan: bool
+    original_amount: float | None
+    # What is still owed, and the coverage end of the report it is of.
+    balance: float | None
+    balance_as_of: date | None
+    incurred_date: date | None
+    due_date: date | None
+    # As filed, text: `6.5%`, `PRIME + 1`.
+    interest_rate: str | None
+    is_secured: bool | None
+    # The lending institution's collateral (Schedule C-1) and the guarantors' names (C-2).
+    collateral: str | None
+    guarantors: str | None
+
+
+class CandidateLoan(Loan):
+    """A loan to one of the candidate's committees (`gold.committee_loan.candidate_id`): the
+    committees their reported figures are the sum of."""
+
+    committee_id: str
+    committee_name: str | None
+
+
 class CandidateCycle(BaseModel):
     """`gold.candidate_cycle`: a candidate's money in one cycle."""
 
@@ -414,6 +450,11 @@ class CandidateCycle(BaseModel):
     # In bucket order (`GiftSizeBucket`): the five itemized buckets add up to `total_individual`;
     # `unitemized` only from 2008, and alone on a build loaded before donors were resolved.
     gift_sizes: list[GiftSize]
+    # The loans to the committees credited to them, the largest balance owed first, a candidate's
+    # own among them (`is_candidate_loan`). Never added to a total: their receipts are in
+    # `reported` and in the committees' figures. Empty before 2008, or on a build that lacks the
+    # loans (every-FEC-dollar spec §2, older builds).
+    loans: list[CandidateLoan]
 
 
 class LeadershipPac(BaseModel):
@@ -566,6 +607,9 @@ class CommitteeCycle(BaseModel):
     # Empty on a build loaded before donors were resolved.
     top_donors: list[TopDonor]
     top_organizations: list[TopOrganization]
+    # Its loans (every-FEC-dollar spec §9), the largest balance owed first. Empty with none, before
+    # 2008, or on a build that lacks them.
+    loans: list[Loan]
 
 
 class Committee(BaseModel):

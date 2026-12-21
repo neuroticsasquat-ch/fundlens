@@ -5,7 +5,7 @@ import type { ChartOption } from "../components/charts/echarts";
 import { http } from "../test/api";
 import { renderApp } from "../test/app";
 import { allOptions } from "../test/echarts";
-import { CANDIDATE_CALDER_1998, CANDIDATE_OKAFOR } from "../test/fixtures";
+import { CANDIDATE_CALDER_1998, CANDIDATE_OKAFOR, loan } from "../test/fixtures";
 import { figures } from "../test/reported";
 
 const section = (name: string) => screen.getByRole("region", { name });
@@ -490,6 +490,50 @@ describe("CandidatePage", () => {
 
     expect(screen.queryByRole("region", { name: /^Outside spending/ })).not.toBeInTheDocument();
     expect(screen.queryByText(/^Electioneering communications:/)).not.toBeInTheDocument();
+  });
+});
+
+describe("CandidatePage loans", () => {
+  it("lists the loans to the candidate's committees, each naming its committee, and says they add to nothing", async () => {
+    renderApp("/candidate/S4MD00103", {
+      handlers: okafor({
+        loans: [
+          {
+            ...loan({
+              lender_name: "OKAFOR, DIANA",
+              is_candidate_loan: true,
+              original_amount: 9950000,
+              balance: 9950000,
+            }),
+            committee_id: "C00800103",
+            committee_name: "OKAFOR FOR MARYLAND",
+          },
+        ],
+      }),
+    });
+    const loans = await screen.findByRole("region", { name: "Loans" });
+
+    expect(
+      within(loans)
+        .getAllByRole("columnheader")
+        .map((header) => header.textContent)
+        .slice(0, 4),
+    ).toEqual(["Lender", "Committee", "Original amount", "Balance owed"]);
+    expect(rows("Loans").map(cells).map((row) => row.slice(0, 4))).toEqual([
+      ["OKAFOR, DIANACandidate's own", "OKAFOR FOR MARYLAND", "$9,950,000", "$9,950,000"],
+    ]);
+    expect(within(loans).getByRole("link", { name: "OKAFOR FOR MARYLAND" })).toHaveAttribute(
+      "href",
+      "/committee/C00800103",
+    );
+    expect(within(loans).getByText(/A loan is never added to the totals/)).toBeInTheDocument();
+  });
+
+  it("shows no loans section for a candidate whose committees borrowed nothing", async () => {
+    renderApp("/candidate/S4MD00103");
+    await screen.findByRole("region", { name: "Reported to the FEC" });
+
+    expect(screen.queryByRole("region", { name: "Loans" })).not.toBeInTheDocument();
   });
 });
 

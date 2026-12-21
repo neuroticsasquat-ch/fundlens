@@ -1,0 +1,236 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://data.fundlens.org/v1/schema/loan.json",
+  "title": "loan",
+  "description": "One loan a committee's filings list on Schedule C (from 2008), once, at its balance on the last report of the cycle that lists it. The loan is the committee, its lender, the date it was incurred and the amount lent. A report restates every loan still owed, so the rows of Schedule C are not loans and are not here: the 10,313 loans of 2024 are 59,829 report lines. Never add `original_amount` or `balance` to a receipt total: a loan's receipt is already in `oth` (transaction types 16C to 16R) and in the committee's reported totals. A loan owed over several cycles has a row in each, at that cycle's close, so sum one cycle's `balance` and never several cycles'. Partitioned by cycle.",
+  "x-key": [
+    "cycle",
+    "source",
+    "source_record_id"
+  ],
+  "type": "object",
+  "properties": {
+    "cycle": {
+      "description": "The two-year election cycle, named by its even year: that of the reports that list the loan.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "x-duckdb-type": "INTEGER"
+    },
+    "source": {
+      "description": "Where the row comes from. `fec` for every row of v1.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-duckdb-type": "VARCHAR"
+    },
+    "source_record_id": {
+      "description": "A number made from the loan's committee, lender, date incurred and original amount (an MD5 of them), the same on every build; not an FEC id.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "x-duckdb-type": "BIGINT"
+    },
+    "jurisdiction": {
+      "description": "The regulator whose rules and ids the row follows. `US` (the FEC) for every row of v1.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-duckdb-type": "VARCHAR"
+    },
+    "committee_id": {
+      "description": "The FEC id of the committee that borrowed.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-duckdb-type": "VARCHAR"
+    },
+    "lender_name": {
+      "description": "The lender as the filing names it, in capitals: the organization's name, else `LAST, FIRST`. Null when the filing names none.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-duckdb-type": "VARCHAR"
+    },
+    "lender_entity_type": {
+      "description": "The lender's entity type as filed (`ORG`, `IND`, `CAN`, `COM`, `PAC`, `PTY` …), on the latest report that lists the loan.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-duckdb-type": "VARCHAR"
+    },
+    "lender_committee_id": {
+      "description": "The FEC id of the lender, when it is a committee and the filing gives it.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-duckdb-type": "VARCHAR"
+    },
+    "lender_candidate_id": {
+      "description": "The FEC id of the lender, when it is a candidate and the filing gives it.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-duckdb-type": "VARCHAR"
+    },
+    "is_candidate_loan": {
+      "description": "True when the loan is a candidate's own money: the filing gives the lender's entity type as a candidate, or ticks the personal-funds box, on any report that lists it.",
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "x-duckdb-type": "BOOLEAN"
+    },
+    "original_amount": {
+      "description": "The amount lent, in dollars, as the filing gives it.",
+      "type": [
+        "number",
+        "null"
+      ],
+      "x-duckdb-type": "DECIMAL(16,2)"
+    },
+    "payments_to_date": {
+      "description": "The amount repaid so far, on the latest report that lists the loan.",
+      "type": [
+        "number",
+        "null"
+      ],
+      "x-duckdb-type": "DECIMAL(16,2)"
+    },
+    "balance": {
+      "description": "The amount still owed, on the latest report that lists the loan.",
+      "type": [
+        "number",
+        "null"
+      ],
+      "x-duckdb-type": "DECIMAL(16,2)"
+    },
+    "balance_as_of": {
+      "description": "The coverage end of that report, the date the balance is of.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date",
+      "x-duckdb-type": "DATE"
+    },
+    "incurred_date": {
+      "description": "The date the loan was incurred; null when the filing gives none.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date",
+      "x-duckdb-type": "DATE"
+    },
+    "due_date": {
+      "description": "The date the loan falls due, as its terms say; null when it has none.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date",
+      "x-duckdb-type": "DATE"
+    },
+    "interest_rate": {
+      "description": "The interest rate as filed, text (`6.5%`, `PRIME + 1`); null when none is given.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-duckdb-type": "VARCHAR"
+    },
+    "is_secured": {
+      "description": "True when the filing says the loan is secured, false when it says it is not; null when it does not say.",
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "x-duckdb-type": "BOOLEAN"
+    },
+    "collateral": {
+      "description": "What secures the loan, from the lending institution's Schedule C-1; null when the loan has none.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-duckdb-type": "VARCHAR"
+    },
+    "others_liable": {
+      "description": "True when others are liable on the loan, from Schedule C-1; null when the loan has none.",
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "x-duckdb-type": "BOOLEAN"
+    },
+    "guarantors": {
+      "description": "The loan's guarantors from Schedule C-2, as `LAST, FIRST`, in alphabetical order, separated by `; `; null when it has none.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-duckdb-type": "VARCHAR"
+    },
+    "guaranteed_amount": {
+      "description": "The amount the guarantors guaranteed, summed; null when the loan has no guarantor.",
+      "type": [
+        "number",
+        "null"
+      ],
+      "x-duckdb-type": "DECIMAL(38,2)"
+    },
+    "reports": {
+      "description": "How many of the cycle's counted filings list the loan.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "x-duckdb-type": "INTEGER"
+    },
+    "file_num": {
+      "description": "The FEC filing number of the report whose terms and balance the row carries.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "x-duckdb-type": "BIGINT"
+    }
+  },
+  "required": [
+    "cycle",
+    "source",
+    "source_record_id",
+    "jurisdiction",
+    "committee_id",
+    "lender_name",
+    "lender_entity_type",
+    "lender_committee_id",
+    "lender_candidate_id",
+    "is_candidate_loan",
+    "original_amount",
+    "payments_to_date",
+    "balance",
+    "balance_as_of",
+    "incurred_date",
+    "due_date",
+    "interest_rate",
+    "is_secured",
+    "collateral",
+    "others_liable",
+    "guarantors",
+    "guaranteed_amount",
+    "reports",
+    "file_num"
+  ],
+  "additionalProperties": false
+}

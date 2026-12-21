@@ -11,6 +11,7 @@ from psycopg.rows import dict_row
 from fundlens.api.contributions import CursorParam, CycleParam, contributions_page, read_page
 from fundlens.api.deps import Conn, Itemized, PageSize
 from fundlens.api.itemized import Sort
+from fundlens.api.loans import LOAN_COLUMNS
 from fundlens.api.reported import pop_reported, reported_columns
 from fundlens.api.schemas import (
     Committee,
@@ -19,6 +20,7 @@ from fundlens.api.schemas import (
     ContributionPage,
     IndependentExpenditure,
     IndependentExpenditurePage,
+    Loan,
     OperatingExpenditure,
     OperatingExpenditurePage,
     SpendingByCategory,
@@ -86,6 +88,14 @@ def get_committee(conn: Conn, committee_id: str) -> Committee:
     top_payees: defaultdict[int, list[TopPayee]] = defaultdict(list)
     for row in payees:
         top_payees[row.pop("cycle")].append(TopPayee(**row))
+    loan_rows = conn.cursor(row_factory=dict_row).execute(
+        f"SELECT cycle, {LOAN_COLUMNS} FROM gold.committee_loan"
+        " WHERE committee_id = %s ORDER BY cycle, rank",
+        (committee_id,),
+    )
+    loans: defaultdict[int, list[Loan]] = defaultdict(list)
+    for row in loan_rows:
+        loans[row.pop("cycle")].append(Loan(**row))
     cycles = (
         conn.cursor(row_factory=dict_row)
         .execute(
@@ -120,6 +130,7 @@ def get_committee(conn: Conn, committee_id: str) -> Committee:
                 top_recipients=top_recipients[row["cycle"]],
                 top_donors=top_donors[row["cycle"]],
                 top_organizations=top_organizations[row["cycle"]],
+                loans=loans[row["cycle"]],
             )
             for row in cycles
             # Popped first, so `row` holds no `reported_*` column when it is spread.

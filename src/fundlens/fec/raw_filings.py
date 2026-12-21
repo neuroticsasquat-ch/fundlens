@@ -14,7 +14,8 @@ This module turns a day's zip into four Parquet files and keeps them in R2 besid
 - `schedule_a.parquet`, every Schedule A record (`SA11AI`, `SA17`, Form 3L's `SA3L`) with the
   fields a join needs;
 - `target.parquet`, the records of Schedules C and D (`SC`, `SC1`, `SC2`, `SD`) and Form 3L's
-  `SA3L`, every field, by position (the vendored lists name them).
+  `SA3L`, every field, by position (the vendored lists name them). Silver `loan` reads `SC`,
+  `SC1` and `SC2` through the view `electronic_target` (`register_target`, NEU-3154).
 
 DuckDB reads each file as 50 text columns split on FS, and a record's type picks its column list:
 FEC's own, for the file's format version (`efiling_columns.csv`, vendored by
@@ -175,6 +176,17 @@ SCHEDULE_A_COLUMNS = {
     "conduit": "VARCHAR",
     "memo_code": "VARCHAR",
     "memo_text": "VARCHAR",
+}
+# What `target.parquet` holds, as DuckDB types, beside the `day` it was read from: a record of
+# Schedules C and D, or Form 3L's `SA3L`, by the record's name in FEC's list for the filing's
+# version, and its fields `c2` to `c50` by their position in that list (the first is the name).
+TARGET_COLUMNS = {
+    "day": "VARCHAR",
+    "filing": "BIGINT",
+    "record_type": "VARCHAR",
+    "form_type": "VARCHAR",
+    "version": "VARCHAR",
+    **{f"c{i}": "VARCHAR" for i in range(2, FIELDS + 1)},
 }
 # The files a parsed day holds, then `done.json`, which is written last.
 PARSED_FILES = ("filing", "census", "schedule_a", "target")
@@ -756,6 +768,45 @@ def register_schedule_a(
     files = ", ".join("'" + path.replace("'", "''") + "'" for path in fetched)
     con.execute(
         "CREATE OR REPLACE VIEW electronic_schedule_a AS"
+        " SELECT regexp_extract(filename, '([^/]+)[.]parquet$', 1) AS day, "
+        + casts
+        + f" FROM read_parquet([{files}], union_by_name = true, filename = true)"
+    )
+    return len(fetched)
+
+
+def register_target(
+    con: duckdb.DuckDBPyConnection, store: R2, days: Iterable[ParsedDay], *, work: Path
+) -> int:
+    """The view `electronic_target` (`TARGET_COLUMNS`) over the days' `target.parquet`, fetched
+    into `work`; the days it holds. As `register_schedule_a` does: the files stay under `work`
+    for the view to read, a filing in two day zips has its records in both days' files (a query
+    keeps those of the day `electronic_filing` names for it), and an archive with no day to read
+    is an empty table.
+    """
+    listed = list(days)
+    directory = work / "parsed-target"
+    directory.mkdir(parents=True, exist_ok=True)
+
+    def fetch(day: ParsedDay) -> str:
+        local = directory / f"{day.name}.parquet"
+        store.download_to(f"{day.prefix}target.parquet", local)
+        return str(local)
+
+    with ThreadPoolExecutor(_FETCHERS) as pool:
+        fetched = list(pool.map(fetch, listed))
+    if not fetched:
+        columns = ", ".join(f"{name} {kind}" for name, kind in TARGET_COLUMNS.items())
+        con.execute(f"CREATE OR REPLACE TABLE electronic_target ({columns})")
+        return 0
+    casts = ", ".join(
+        f"CAST({name} AS {kind}) AS {name}"
+        for name, kind in TARGET_COLUMNS.items()
+        if name != "day"
+    )
+    files = ", ".join("'" + path.replace("'", "''") + "'" for path in fetched)
+    con.execute(
+        "CREATE OR REPLACE VIEW electronic_target AS"
         " SELECT regexp_extract(filename, '([^/]+)[.]parquet$', 1) AS day, "
         + casts
         + f" FROM read_parquet([{files}], union_by_name = true, filename = true)"

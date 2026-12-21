@@ -2178,6 +2178,7 @@ def test_the_expected_counts_match_the_fixture() -> None:
         "lobbyist_pac": len(lobbyist_pacs()),
         "bundling_report": len(bundling_reports()),
         "raw_filing": 0,
+        "loan": 0,
     }
     conduits = sum_by((c, 1) for r in contributions if (c := conduit(r)) is not None)
     committees = {row["CMTE_ID"] for row in rows("cm")}

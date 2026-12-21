@@ -1198,3 +1198,96 @@ def test_a_table_missing_from_a_live_gold_is_a_500_not_a_503(
 
     assert response.status_code == 500
     assert response.headers["cache-control"] == "no-store"
+
+
+@contextmanager
+def planted_loans(gold_db: str) -> Generator[None]:
+    """Three loans in `gold.committee_loan`, which the fixture cycle has none of (no raw filing is
+    in its bronze), removed again: OKAFOR's principal committee owes her own $250,000 and a
+    bank's $1,000,000; her authorized committee owes another bank $400,000 and nothing on one it
+    paid off; a committee credited to nobody owes a bank $75,000."""
+    columns = (
+        "committee_id, cycle, rank, candidate_id, lender_name, lender_entity_type,"
+        " is_candidate_loan, original_amount, balance, balance_as_of, incurred_date, due_date,"
+        " interest_rate, is_secured, collateral, guarantors"
+    )
+    rows = [
+        ("C00800103", CYCLE, 1, "S4MD00103", "AMALGAMATED BANK", "ORG", False, 1000000, 1000000),
+        ("C00800103", CYCLE, 2, "S4MD00103", "OKAFOR, DIANA", "IND", True, 300000, 250000),
+        ("C00800113", CYCLE, 1, "S4MD00103", "FIRST BANK", "ORG", False, 500000, 400000),
+        ("C00800113", CYCLE, 2, "S4MD00103", "OLD BANK", "ORG", False, 100000, 0),
+        ("C00800201", CYCLE, 1, None, "PARTY BANK", "ORG", False, 75000, 75000),
+    ]
+    with psycopg.connect(gold_db, autocommit=True) as conn:
+        for committee, cycle, rank, candidate, lender, entity, own, original, balance in rows:
+            conn.execute(
+                f"INSERT INTO gold.committee_loan ({columns}) VALUES"
+                " (%s, %s, %s, %s, %s, %s, %s, %s, %s, '2024-12-31', '2024-03-01', '2026-03-01',"
+                " '7.25%%', true, 'A BUILDING', 'DOE, JANE')",
+                (committee, cycle, rank, candidate, lender, entity, own, original, balance),
+            )
+        try:
+            yield
+        finally:
+            conn.execute("DELETE FROM gold.committee_loan")
+
+
+def test_a_committee_page_lists_its_loans_the_largest_balance_first(
+    client: TestClient, gold_db: str
+) -> None:
+    with planted_loans(gold_db):
+        [cycle] = ok(client.get("/v1/committees/C00800103"))["cycles"]
+        [other] = ok(client.get("/v1/committees/C00800201"))["cycles"]
+
+    assert [(loan["lender_name"], loan["balance"]) for loan in cycle["loans"]] == [
+        ("AMALGAMATED BANK", 1000000.0),
+        ("OKAFOR, DIANA", 250000.0),
+    ]
+    assert cycle["loans"][1] == {
+        "lender_name": "OKAFOR, DIANA",
+        "lender_entity_type": "IND",
+        "lender_committee_id": None,
+        "lender_candidate_id": None,
+        "is_candidate_loan": True,
+        "original_amount": 300000.0,
+        "balance": 250000.0,
+        "balance_as_of": "2024-12-31",
+        "incurred_date": "2024-03-01",
+        "due_date": "2026-03-01",
+        "interest_rate": "7.25%",
+        "is_secured": True,
+        "collateral": "A BUILDING",
+        "guarantors": "DOE, JANE",
+    }
+    # A committee's loan is its own, whoever it is credited to.
+    assert [loan["lender_name"] for loan in other["loans"]] == ["PARTY BANK"]
+
+
+def test_a_committee_with_no_loan_has_an_empty_list(client: TestClient) -> None:
+    # The fixture's bronze holds no raw filing, so no committee has one.
+    [cycle] = ok(client.get("/v1/committees/C00800103"))["cycles"]
+
+    assert cycle["loans"] == []
+
+
+def test_a_candidate_page_lists_the_loans_of_their_committees_with_the_committee_named(
+    client: TestClient, gold_db: str
+) -> None:
+    with planted_loans(gold_db):
+        candidate = ok(client.get("/v1/candidates/S4MD00103"))
+        [other] = ok(client.get("/v1/candidates/H4MD05106"))["cycles"]
+
+    [cycle] = candidate["cycles"]
+    # Across the principal and the authorized committee, the largest balance first, a loan paid off
+    # last, the candidate's own among them; the party committee's loan is nobody's.
+    assert [
+        (loan["committee_id"], loan["lender_name"], loan["balance"], loan["is_candidate_loan"])
+        for loan in cycle["loans"]
+    ] == [
+        ("C00800103", "AMALGAMATED BANK", 1000000.0, False),
+        ("C00800113", "FIRST BANK", 400000.0, False),
+        ("C00800103", "OKAFOR, DIANA", 250000.0, True),
+        ("C00800113", "OLD BANK", 0.0, False),
+    ]
+    assert cycle["loans"][0]["committee_name"] == ok(client.get("/v1/committees/C00800103"))["name"]
+    assert other["loans"] == []

@@ -11,7 +11,7 @@ import pytest
 
 from fundlens import paths
 from fundlens.fec import raw_filings
-from fundlens.fec.raw_filings import ensure_parsed, register_electronic_filings
+from fundlens.fec.raw_filings import ensure_parsed, register_electronic_filings, register_target
 from fundlens.r2 import R2
 from tests import fec_filings as fec
 
@@ -168,4 +168,53 @@ def test_an_archive_with_no_day_in_bronze_is_an_empty_filing_table(
     assert register_electronic_filings(con, store, days, work=tmp_path) == 0
     assert [c[0] for c in con.execute("SELECT * FROM electronic_filing").description] == list(
         raw_filings.FILING_COLUMNS
+    )
+
+
+def test_the_target_records_are_a_view_over_the_days_files_and_a_filing_in_two_days_is_in_both(
+    store: R2, con: duckdb.DuckDBPyConnection, tmp_path: Path
+) -> None:
+    # NEU-3154: silver `loan` reads Schedule C's records through `electronic_target`.
+    body = fec.filing_file(
+        "8.4",
+        [
+            fec.cover_f3x(COMMITTEE),
+            fec.loan(COMMITTEE, "L1", "5000.00", "4000.00"),
+            fec.record("SC2", "SC2/10", {2: COMMITTEE, 3: "G1", 4: "L1", 5: "DOE", 17: "250.00"}),
+            fec.debt(COMMITTEE, "D1", "75.50"),
+        ],
+    )
+    put_day(store, "20240715", fec.day_zip({1001: body}))
+    put_day(store, "20240716", fec.day_zip({1001: body}))
+    put_day(store, "20240717", one_filing(1002))
+    days = ensure_parsed(con, store, since=SINCE, work=tmp_path)
+
+    assert register_target(con, store, days, work=tmp_path) == 3
+
+    columns = [c[0] for c in con.execute("SELECT * FROM electronic_target").description or []]
+    assert columns == list(raw_filings.TARGET_COLUMNS)
+    assert con.execute(
+        "SELECT day, filing, record_type, c3, c4, c19, c21, c17 FROM electronic_target"
+        " WHERE record_type IN ('SC', 'SC2') ORDER BY day, record_type"
+    ).fetchall() == [
+        ("20240715", 1001, "SC", "L1", None, "5000.00", "4000.00", None),
+        ("20240715", 1001, "SC2", "G1", "L1", None, None, "250.00"),
+        ("20240716", 1001, "SC", "L1", None, "5000.00", "4000.00", None),
+        ("20240716", 1001, "SC2", "G1", "L1", None, None, "250.00"),
+    ]
+    # Joined to the day the filing table names for it, as the model does, a record is read once.
+    register_electronic_filings(con, store, days, work=tmp_path)
+    assert con.execute(
+        "SELECT count(*) FROM electronic_target AS t JOIN electronic_filing AS e"
+        " ON e.filing = t.filing AND e.day = t.day WHERE t.record_type = 'SC'"
+    ).fetchall() == [(1,)]
+
+
+def test_an_archive_with_no_day_to_read_is_an_empty_target_table(
+    store: R2, con: duckdb.DuckDBPyConnection, tmp_path: Path
+) -> None:
+    assert register_target(con, store, [], work=tmp_path) == 0
+    assert con.execute("SELECT count(*) FROM electronic_target").fetchall() == [(0,)]
+    assert [c[0] for c in con.execute("SELECT * FROM electronic_target").description or []] == list(
+        raw_filings.TARGET_COLUMNS
     )

@@ -1,0 +1,21 @@
+CREATE TABLE gold_build.committee_loan (
+    committee_id text NOT NULL,
+    cycle integer NOT NULL,
+    rank integer NOT NULL,
+    candidate_id text,
+    lender_name text,
+    lender_entity_type text,
+    lender_committee_id text,
+    lender_candidate_id text,
+    is_candidate_loan boolean NOT NULL,
+    original_amount numeric(16, 2),
+    balance numeric(16, 2),
+    balance_as_of date,
+    incurred_date date,
+    due_date date,
+    interest_rate text,
+    is_secured boolean,
+    collateral text,
+    guarantors text,
+    PRIMARY KEY (committee_id, cycle, rank)
+);

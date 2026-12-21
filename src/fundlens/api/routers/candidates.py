@@ -16,11 +16,13 @@ from psycopg.rows import TupleRow, dict_row
 
 from fundlens.api.contributions import CursorParam, CycleParam, contributions_page
 from fundlens.api.deps import Conn, Itemized, PageSize
+from fundlens.api.loans import LOAN_COLUMNS
 from fundlens.api.outside_spending import outside_spending_columns, pop_outside_spending
 from fundlens.api.reported import pop_reported, reported_columns
 from fundlens.api.schemas import (
     Candidate,
     CandidateCycle,
+    CandidateLoan,
     ContributionPage,
     GiftSize,
     GiftSizeBucket,
@@ -91,6 +93,18 @@ def get_candidate(conn: Conn, request: Request, candidate_id: str) -> Candidate 
     gift_sizes: defaultdict[int, list[GiftSize]] = defaultdict(list)
     for row in buckets:
         gift_sizes[row.pop("cycle")].append(GiftSize(**row))
+    # The loans to the committees credited to them, each cycle's by balance owed, across committees.
+    loan_rows = conn.cursor(row_factory=dict_row).execute(
+        f"SELECT cycle, committee_id, committee.name AS committee_name, {LOAN_COLUMNS}"
+        " FROM gold.committee_loan LEFT JOIN gold.committee USING (committee_id)"
+        " WHERE candidate_id = %s"
+        " ORDER BY cycle, balance DESC NULLS LAST, original_amount DESC NULLS LAST,"
+        " committee_id, rank",
+        (candidate_id,),
+    )
+    loans: defaultdict[int, list[CandidateLoan]] = defaultdict(list)
+    for row in loan_rows:
+        loans[row.pop("cycle")].append(CandidateLoan(**row))
     cycles = (
         conn.cursor(row_factory=dict_row)
         .execute(
@@ -133,6 +147,7 @@ def get_candidate(conn: Conn, request: Request, candidate_id: str) -> Candidate 
                 **row,
                 top_donors=top_donors[row["cycle"]],
                 gift_sizes=gift_sizes[row["cycle"]],
+                loans=loans[row["cycle"]],
             )
             for row in cycles
             # Popped first, so `row` holds neither's columns when it is spread.

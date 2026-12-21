@@ -6,6 +6,7 @@ import { CONTRIBUTION_PAGES } from "../api/contributions";
 import ContributionsTable from "../components/ContributionsTable";
 import DataTable from "../components/DataTable";
 import type { Column } from "../components/DataTable";
+import LoansTable from "../components/LoansTable";
 import QueryStatus from "../components/QueryStatus";
 import TopDonorsTable from "../components/TopDonorsTable";
 import { DASH, money } from "../components/format";
@@ -296,6 +297,18 @@ function CandidateDetail({ candidate }: { candidate: Candidate }) {
                 emptyMessage={`No resolved individual donors in ${shown.cycle}.`}
               />
             </section>
+            {shown.loans.length > 0 && (
+              <section aria-labelledby="loans">
+                <Title order={3} id="loans">
+                  Loans
+                </Title>
+                <Text c="dimmed" size="sm" mb="sm">
+                  Loans to the candidate&apos;s committees, each at the balance its latest report
+                  lists. A loan is never added to the totals above.
+                </Text>
+                <LoansTable key={shown.cycle} loans={shown.loans} withCommittee />
+              </section>
+            )}
             {/* Others' money, never the candidate's: after what they received, before the long
                 list of it. */}
             <CandidateOutsideSpending spending={shown.outside_spending} cycle={shown.cycle} />

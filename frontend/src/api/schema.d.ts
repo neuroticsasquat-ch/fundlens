@@ -385,6 +385,8 @@ export interface components {
             ie_support: number;
             /** Itemized Total */
             itemized_total: number | null;
+            /** Loans */
+            loans: components["schemas"]["CandidateLoan"][];
             outside_spending: components["schemas"]["OutsideSpending"];
             /** Race Id */
             race_id: string | null;
@@ -403,6 +405,45 @@ export interface components {
             total_individual: number;
             /** Total Jfc Transfers */
             total_jfc_transfers: number;
+        };
+        /**
+         * CandidateLoan
+         * @description A loan to one of the candidate's committees (`gold.committee_loan.candidate_id`): the
+         *     committees their reported figures are the sum of.
+         */
+        CandidateLoan: {
+            /** Balance */
+            balance: number | null;
+            /** Balance As Of */
+            balance_as_of: string | null;
+            /** Collateral */
+            collateral: string | null;
+            /** Committee Id */
+            committee_id: string;
+            /** Committee Name */
+            committee_name: string | null;
+            /** Due Date */
+            due_date: string | null;
+            /** Guarantors */
+            guarantors: string | null;
+            /** Incurred Date */
+            incurred_date: string | null;
+            /** Interest Rate */
+            interest_rate: string | null;
+            /** Is Candidate Loan */
+            is_candidate_loan: boolean;
+            /** Is Secured */
+            is_secured: boolean | null;
+            /** Lender Candidate Id */
+            lender_candidate_id: string | null;
+            /** Lender Committee Id */
+            lender_committee_id: string | null;
+            /** Lender Entity Type */
+            lender_entity_type: string | null;
+            /** Lender Name */
+            lender_name: string | null;
+            /** Original Amount */
+            original_amount: number | null;
         };
         /**
          * Committee
@@ -450,6 +491,8 @@ export interface components {
             is_lobbyist_pac: boolean;
             /** Itemized Total */
             itemized_total: number;
+            /** Loans */
+            loans: components["schemas"]["Loan"][];
             /** Outside Spending Total */
             outside_spending_total: number;
             /** Party Coordinated Total */
@@ -790,6 +833,43 @@ export interface components {
             cycles: number[];
             /** Name */
             name: string | null;
+        };
+        /**
+         * Loan
+         * @description `gold.committee_loan`: a loan a committee's counted filings list on Schedule C in a cycle,
+         *     once, at its balance on the last report of the cycle that lists it (every-FEC-dollar spec §9).
+         *     Listed with the largest balance owed first, a loan paid off still on the list. Its receipt is
+         *     already in the committee's totals: a loan is never added to a receipt figure.
+         */
+        Loan: {
+            /** Balance */
+            balance: number | null;
+            /** Balance As Of */
+            balance_as_of: string | null;
+            /** Collateral */
+            collateral: string | null;
+            /** Due Date */
+            due_date: string | null;
+            /** Guarantors */
+            guarantors: string | null;
+            /** Incurred Date */
+            incurred_date: string | null;
+            /** Interest Rate */
+            interest_rate: string | null;
+            /** Is Candidate Loan */
+            is_candidate_loan: boolean;
+            /** Is Secured */
+            is_secured: boolean | null;
+            /** Lender Candidate Id */
+            lender_candidate_id: string | null;
+            /** Lender Committee Id */
+            lender_committee_id: string | null;
+            /** Lender Entity Type */
+            lender_entity_type: string | null;
+            /** Lender Name */
+            lender_name: string | null;
+            /** Original Amount */
+            original_amount: number | null;
         };
         /**
          * Meta
@@ -1485,6 +1565,7 @@ export interface components {
 }
 export type Candidate = components['schemas']['Candidate'];
 export type CandidateCycle = components['schemas']['CandidateCycle'];
+export type CandidateLoan = components['schemas']['CandidateLoan'];
 export type Committee = components['schemas']['Committee'];
 export type CommitteeCycle = components['schemas']['CommitteeCycle'];
 export type CommitteeTopRecipient = components['schemas']['CommitteeTopRecipient'];
@@ -1504,6 +1585,7 @@ export type Health = components['schemas']['Health'];
 export type IndependentExpenditure = components['schemas']['IndependentExpenditure'];
 export type IndependentExpenditurePage = components['schemas']['IndependentExpenditurePage'];
 export type LeadershipPac = components['schemas']['LeadershipPac'];
+export type Loan = components['schemas']['Loan'];
 export type Meta = components['schemas']['Meta'];
 export type MetaCycle = components['schemas']['MetaCycle'];
 export type Office = components['schemas']['Office'];

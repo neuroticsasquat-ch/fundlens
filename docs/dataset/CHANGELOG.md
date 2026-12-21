@@ -4,6 +4,18 @@ Every change to the dataset's tables or columns, newest first: a table or column
 renamed or retyped, or a column whose meaning changed. Each entry is dated by the change's merge
 and reaches the bucket with the next snapshot. Each table's schema is at `schema/<table>.json`.
 
+## 2026-12-20 — `loan` added
+
+One table, an additive change: `loan`, each loan a committee's filings list on Schedule C from
+2008 on, once, at its balance on the last report of the cycle that lists it, with its lender,
+terms and guarantors, as `schema/loan.json` describes it. A report restates every loan still owed,
+so never sum Schedule C's lines: one row here is one loan (2024: 10,313 loans, where its counted
+reports carry 59,829 lines). Never add `original_amount` or `balance` to a receipt total either:
+the loan's receipt is already in `organization_receipt` and `contribution` (transaction types 16C
+to 16R) and in the committee's reported totals. A loan owed over several cycles has a row in each,
+so sum one cycle's `balance`. A cycle built before the table existed has no file of it until the
+backfill rebuilds it: read a table's cycles from `manifest.json`.
+
 ## 2026-12-19 — `fec_line` is the line the committee filed, where its filing is read
 
 No column added; **a changed meaning** on `contribution.fec_line` and `organization_receipt.fec_line`

@@ -7,6 +7,7 @@ import { CONTRIBUTION_PAGES, INDEPENDENT_EXPENDITURE_PAGES } from "../api/contri
 import ContributionsTable from "../components/ContributionsTable";
 import DataTable from "../components/DataTable";
 import IndependentExpendituresTable from "../components/IndependentExpendituresTable";
+import LoansTable from "../components/LoansTable";
 import type { Column } from "../components/DataTable";
 import QueryStatus from "../components/QueryStatus";
 import TopDonorsTable from "../components/TopDonorsTable";
@@ -409,6 +410,18 @@ function CommitteeDetail({ committee }: { committee: Committee }) {
                   rows={shown.top_organizations}
                   rowKey={(organization) => organization.organization_key}
                 />
+              </section>
+            )}
+            {shown.loans.length > 0 && (
+              <section aria-labelledby="loans">
+                <Title order={3} id="loans">
+                  Loans
+                </Title>
+                <Text c="dimmed" size="sm" mb="sm">
+                  Each loan at the balance its latest report lists. A loan is never added to the
+                  receipts above.
+                </Text>
+                <LoansTable key={shown.cycle} loans={shown.loans} />
               </section>
             )}
             {/* The tab is shown by the cycle's net ie_total, which the page already has: a cycle
