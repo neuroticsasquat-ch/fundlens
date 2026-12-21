@@ -35,6 +35,7 @@ it.
 | `bundling_report` | lobbyist bundling report (Form 3L) a committee filed, amendments included (from 2010) | `bundling_report/cycle=<c>/*.parquet` |
 | `raw_filing` | electronic filing in the FEC's archive, with the filing that counts per amendment chain marked (from 2008) | `raw_filing/cycle=<c>/*.parquet` |
 | `loan` | loan a committee's filings list on Schedule C, once, at its latest balance of the cycle (from 2008) | `loan/cycle=<c>/*.parquet` |
+| `debt` | debt a committee's filings list on Schedule D, once, at its latest balance of the cycle (from 2008) | `debt/cycle=<c>/*.parquet` |
 
 Every column of every table is described in its JSON Schema, `schema/<table>.json` (for
 example [`schema/contribution.json`](schema/contribution.json)), and every change to them is in
@@ -81,6 +82,12 @@ A few things to know before you add anything up:
   cycle's `balance`, never several cycles'. A loan is never to be added to `contribution` or
   `organization_receipt` amounts, nor to any receipt: its receipt is already in them and in the
   reported totals. `is_candidate_loan` marks a candidate's own money lent to the campaign.
+- **One `debt` row is one debt, never one report line.** Every report restates the debts still
+  owed, so Schedule D's lines overstate them 5.4 times; the row is at its balance on the last
+  report of the cycle that lists it. A debt owed over several cycles has a row in each, so sum one
+  cycle's `balance`, never several cycles'. A debt is as filed: one filer's debts to its own
+  candidate are in the table, and no figure here corrects them. Never add a debt to a receipt or
+  spending total.
 - **A leadership PAC's money is its own.** `leadership_pac.sponsor_candidate_id` links a PAC to
   its sponsor; never add the PAC's money to the sponsor's.
 - **Organizations are not resolved.** Their gifts are grouped by `organization_key`, the

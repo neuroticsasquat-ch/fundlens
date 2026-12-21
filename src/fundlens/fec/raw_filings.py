@@ -15,7 +15,8 @@ This module turns a day's zip into four Parquet files and keeps them in R2 besid
   fields a join needs;
 - `target.parquet`, the records of Schedules C and D (`SC`, `SC1`, `SC2`, `SD`) and Form 3L's
   `SA3L`, every field, by position (the vendored lists name them). Silver `loan` reads `SC`,
-  `SC1` and `SC2` through the view `electronic_target` (`register_target`, NEU-3154).
+  `SC1` and `SC2`, and silver `debt` `SD`, through the view `electronic_target`
+  (`register_target`, NEU-3154, NEU-3155).
 
 DuckDB reads each file as 50 text columns split on FS, and a record's type picks its column list:
 FEC's own, for the file's format version (`efiling_columns.csv`, vendored by

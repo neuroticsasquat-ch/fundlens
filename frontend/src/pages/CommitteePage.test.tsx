@@ -10,6 +10,7 @@ import {
   COMMITTEE_CALLOWAY_LEADERSHIP,
   COMMITTEE_OKAFOR,
   contribution,
+  debt,
   EXPENDITURES,
   loan,
   OPERATING_EXPENDITURES,
@@ -852,5 +853,46 @@ describe("CommitteePage loans", () => {
     await screen.findByRole("region", { name: "Top donors" });
 
     expect(screen.queryByRole("region", { name: "Loans" })).not.toBeInTheDocument();
+  });
+});
+
+describe("CommitteePage debts", () => {
+  const withDebts = (debts: ReturnType<typeof debt>[]) => [
+    http.get("/v1/committees/{committee_id}", ({ response }) =>
+      response(200).json({
+        ...COMMITTEE_OKAFOR,
+        cycles: [{ ...COMMITTEE_OKAFOR.cycles[0], debts }],
+      }),
+    ),
+  ];
+
+  it("lists what the committee owes, to whom and for what, and says it is in no total", async () => {
+    renderApp("/committee/C00800103", {
+      handlers: withDebts([
+        debt(),
+        debt({ creditor_name: "USSS", purpose: null, balance: 0, balance_as_of: "2024-06-30" }),
+      ]),
+    });
+    const debts = await screen.findByRole("region", { name: "Debts" });
+
+    expect(
+      within(debts)
+        .getAllByRole("columnheader")
+        .map((header) => header.textContent),
+    ).toEqual(["Creditor", "Purpose", "Balance owed", "As of"]);
+    expect(rows("Debts").map(cells)).toEqual([
+      ["A TELEMARKETER LLC", "TELEMARKETING SERVICES", "$11,000,000", "2024-09-30"],
+      ["USSS", "—", "$0", "2024-06-30"],
+    ]);
+    expect(within(debts).getByText(/A debt is in no total on this page/)).toBeInTheDocument();
+    // Context, never a receipt: the committee's totals are what they were.
+    expect(rows("Totals by cycle").map(cells)[0].slice(0, 2)).toEqual(["2024", "$37,550"]);
+  });
+
+  it("shows no debts section for a committee with no debt", async () => {
+    renderApp("/committee/C00800103");
+    await screen.findByRole("region", { name: "Top donors" });
+
+    expect(screen.queryByRole("region", { name: "Debts" })).not.toBeInTheDocument();
   });
 });

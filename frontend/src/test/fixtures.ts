@@ -5,6 +5,7 @@ import type {
   Loan,
   Contribution,
   Cycle,
+  Debt,
   Dataset,
   DatasetSnapshot,
   Donor,
@@ -648,6 +649,16 @@ export const loan = (loan: Partial<Loan> = {}): Loan => ({
   ...loan,
 });
 
+/** A debt with FEC's other fields left out; `debt` names what a test plants. */
+export const debt = (debt: Partial<Debt> = {}): Debt => ({
+  creditor_name: "A TELEMARKETER LLC",
+  creditor_entity_type: "ORG",
+  purpose: "TELEMARKETING SERVICES",
+  balance: 11000000,
+  balance_as_of: "2024-09-30",
+  ...debt,
+});
+
 const committeeCycle = (cycle: Partial<CommitteeCycle>): CommitteeCycle => ({
   cycle: 2024,
   total_individual: 0,
@@ -679,6 +690,7 @@ const committeeCycle = (cycle: Partial<CommitteeCycle>): CommitteeCycle => ({
   top_donors: [],
   top_organizations: [],
   loans: [],
+  debts: [],
   ...cycle,
 });
 

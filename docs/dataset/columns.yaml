@@ -730,3 +730,35 @@ loan:
     guaranteed_amount: The amount the guarantors guaranteed, summed; null when the loan has no guarantor.
     reports: How many of the cycle's counted filings list the loan.
     file_num: The FEC filing number of the report whose terms and balance the row carries.
+
+debt:
+  description: >-
+    One debt a committee's filings list on Schedule D (from 2008), once, at its balance on the last
+    report of the cycle that lists it. The debt is the committee, its creditor and what it is owed
+    for. A report restates every debt still owed, so the rows of Schedule D are not debts and are
+    not here: the 16,153 debts of 2024 are 110,701 report lines. A debt is as filed: nothing is
+    dropped or corrected, so a committee's implausible debts are rows like any other. Never add
+    `balance` to a receipt or spending total, and never across cycles: a debt owed over several
+    cycles has a row in each, at that cycle's close, so sum one cycle's `balance` and never
+    several cycles'. Partitioned by cycle.
+  key: [cycle, source, source_record_id]
+  columns:
+    cycle: >-
+      The two-year election cycle, named by its even year: that of the reports that list the debt.
+    source: Where the row comes from. `fec` for every row of v1.
+    source_record_id: >-
+      A number made from the debt's committee, creditor and purpose (an MD5 of them), the same on
+      every build; not an FEC id.
+    jurisdiction: The regulator whose rules and ids the row follows. `US` (the FEC) for every row of v1.
+    committee_id: The FEC id of the committee that owes the debt.
+    creditor_name: >-
+      The creditor as the filing names it, in capitals: the organization's name, else `LAST, FIRST`.
+      Null when the filing names none.
+    creditor_entity_type: >-
+      The creditor's entity type as filed (`ORG`, `IND`, `CAN`, `COM`, `PAC`, `PTY` …), on the
+      latest report that lists the debt.
+    purpose: What the debt is for, as filed, in capitals; null when the filing gives none.
+    balance: The amount still owed, in dollars, on the latest report that lists the debt.
+    balance_as_of: The coverage end of that report, the date the balance is of.
+    reports: How many of the cycle's counted filings list the debt.
+    file_num: The FEC filing number of the report whose balance the row carries.

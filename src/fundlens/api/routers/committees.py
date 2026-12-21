@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException, Query
 from psycopg.rows import dict_row
 
 from fundlens.api.contributions import CursorParam, CycleParam, contributions_page, read_page
+from fundlens.api.debts import DEBT_COLUMNS, read_debts
 from fundlens.api.deps import Conn, Itemized, PageSize
 from fundlens.api.itemized import Sort
 from fundlens.api.loans import LOAN_COLUMNS, read_loans
@@ -18,6 +19,7 @@ from fundlens.api.schemas import (
     CommitteeCycle,
     CommitteeTopRecipient,
     ContributionPage,
+    Debt,
     IndependentExpenditure,
     IndependentExpenditurePage,
     Loan,
@@ -97,6 +99,15 @@ def get_committee(conn: Conn, committee_id: str) -> Committee:
     loans: defaultdict[int, list[Loan]] = defaultdict(list)
     for row in loan_rows:
         loans[row.pop("cycle")].append(Loan(**row))
+    debt_rows = read_debts(
+        conn,
+        f"SELECT cycle, {DEBT_COLUMNS} FROM gold.committee_debt"
+        " WHERE committee_id = %s ORDER BY cycle, rank",
+        (committee_id,),
+    )
+    debts: defaultdict[int, list[Debt]] = defaultdict(list)
+    for row in debt_rows:
+        debts[row.pop("cycle")].append(Debt(**row))
     cycles = (
         conn.cursor(row_factory=dict_row)
         .execute(
@@ -132,6 +143,7 @@ def get_committee(conn: Conn, committee_id: str) -> Committee:
                 top_donors=top_donors[row["cycle"]],
                 top_organizations=top_organizations[row["cycle"]],
                 loans=loans[row["cycle"]],
+                debts=debts[row["cycle"]],
             )
             for row in cycles
             # Popped first, so `row` holds no `reported_*` column when it is spread.

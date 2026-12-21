@@ -548,6 +548,13 @@
             "title": "Cycle",
             "type": "integer"
           },
+          "debts": {
+            "items": {
+              "$ref": "#/components/schemas/Debt"
+            },
+            "title": "Debts",
+            "type": "array"
+          },
           "electioneering_total": {
             "anyOf": [
               {
@@ -717,7 +724,8 @@
           "top_recipients",
           "top_donors",
           "top_organizations",
-          "loans"
+          "loans",
+          "debts"
         ],
         "title": "CommitteeCycle",
         "type": "object"
@@ -1221,6 +1229,76 @@
           "parts"
         ],
         "title": "DatasetTable",
+        "type": "object"
+      },
+      "Debt": {
+        "description": "`gold.committee_debt`: a debt a committee's counted filings list on Schedule D in a cycle,\nonce, at its balance on the last report of the cycle that lists it (every-FEC-dollar spec \u00a79).\nListed with the largest balance owed first, a debt paid off still on the list. Shown as filed\nand in no total fundlens computes.",
+        "properties": {
+          "balance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Balance"
+          },
+          "balance_as_of": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Balance As Of"
+          },
+          "creditor_entity_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Creditor Entity Type"
+          },
+          "creditor_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Creditor Name"
+          },
+          "purpose": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purpose"
+          }
+        },
+        "required": [
+          "creditor_name",
+          "creditor_entity_type",
+          "purpose",
+          "balance",
+          "balance_as_of"
+        ],
+        "title": "Debt",
         "type": "object"
       },
       "Donor": {

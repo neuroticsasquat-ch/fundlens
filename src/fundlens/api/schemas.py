@@ -415,6 +415,23 @@ class CandidateLoan(Loan):
     committee_name: str | None
 
 
+class Debt(BaseModel):
+    """`gold.committee_debt`: a debt a committee's counted filings list on Schedule D in a cycle,
+    once, at its balance on the last report of the cycle that lists it (every-FEC-dollar spec §9).
+    Listed with the largest balance owed first, a debt paid off still on the list. Shown as filed
+    and in no total fundlens computes."""
+
+    # The creditor as filed, in capitals; None when the filing names none.
+    creditor_name: str | None
+    # `ORG`, `IND`, `COM` … as filed.
+    creditor_entity_type: str | None
+    # What the debt is for, as filed, in capitals.
+    purpose: str | None
+    # What is still owed, and the coverage end of the report it is of.
+    balance: float | None
+    balance_as_of: date | None
+
+
 class CandidateCycle(BaseModel):
     """`gold.candidate_cycle`: a candidate's money in one cycle."""
 
@@ -610,6 +627,9 @@ class CommitteeCycle(BaseModel):
     # Its loans (every-FEC-dollar spec §9), the largest balance owed first. Empty with none, before
     # 2008, or on a build that lacks them.
     loans: list[Loan]
+    # What it owes (every-FEC-dollar spec §9), the largest balance owed first, as filed and in no
+    # total. Empty with none, before 2008, or on a build that lacks them.
+    debts: list[Debt]
 
 
 class Committee(BaseModel):

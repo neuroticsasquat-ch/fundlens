@@ -31,6 +31,7 @@ SilverTable = Literal[
     "bundling_report",
     "raw_filing",
     "loan",
+    "debt",
 ]
 
 # The backfill-pending tables (CONTEXT.md): the silver tables a live build may lack, because it
@@ -39,7 +40,7 @@ SilverTable = Literal[
 # its table here in the PR that creates it; a backfill that rebuilds every cycle empties it again
 # (NEU-2180 emptied it, 2026-11-29). Each must be a dataset table and not a resolved one. Read it
 # as `paths.BACKFILL_PENDING`, never imported by name, so a test can replace it.
-BACKFILL_PENDING: frozenset[SilverTable] = frozenset({"raw_filing", "loan"})
+BACKFILL_PENDING: frozenset[SilverTable] = frozenset({"raw_filing", "loan", "debt"})
 
 # One completion marker per pipeline step (spec §5.1), named for the state it records.
 Step = Literal["extracted", "transformed", "resolved", "loaded", "published"]
