@@ -27,6 +27,9 @@
 --    Q9k). A match on any other line keeps the bulk sign: 415,742 rows of 2024's matches have the
 --    opposite one (Q4e), and the bulk files file some receipts' offsets and refunds the other way
 --    round on purpose. The match is the first, by SUB_ID, of the bulk rows sharing the key.
+--    A bulk row whose TRAN_ID is a filed row's followed by S000, S001 and so on is a piece FEC
+--    split that row into (NEU-3158): it takes the row's line and keeps its own amount, and the
+--    row counts as one the bulk files hold.
 -- 2. Missing rows and whole missing reports. A raw row of an itemized line (11(a)(i), written
 --    SA11AI or SA11A1 by Form 3 and 3X, and 17(a), SA17A, by Form 3P), not a memo line, from an
 --    individual or an organization, that no bulk row has, becomes a bulk-shaped `indiv` row of
@@ -39,6 +42,8 @@
 --    A counted filing that the bulk files hold no row of, whose chain has an earlier filing that
 --    they do, is not recovered: FEC kept that earlier version's rows for the report, and adding
 --    the amendment's would count it twice. `raw_receipt_skipped` lists those filings.
+--    Nor is a row the bulk files hold under a file number the raw filings do not (NEU-3158,
+--    `raw_elsewhere` below).
 --
 -- 3. The filed line (NEU-2404). Every bulk row with a raw match carries the code of the line its raw row is
 --    on (`SA11AI`, `SA17`) as `filed_code`, NULL where it has none: `fec.lines.placed_line` puts
@@ -63,9 +68,11 @@
 CREATE TEMP TABLE raw_schedule_a AS
 SELECT
     s.filing,
+    f.committee_id,
     upper(s.tran_id) AS tran_id,
     s.line,
     s.amount,
+    CAST(try_strptime(s.date, '%Y%m%d') AS DATE) AS date,
     upper(nullif(trim(s.back_ref), '')) AS back_ref,
     upper(coalesce(s.memo_code, '')) = 'X' AS is_memo
 FROM electronic_schedule_a AS s
@@ -78,24 +85,72 @@ WHERE f.counted
 
 -- Each bulk row with a raw match: indiv's and oth's rows, the first of each key by SUB_ID. A key is
 -- in capitals on both sides (NEU-3265).
+--
+-- FEC's bulk files split some filed rows into pieces, each the row's TRAN_ID followed by S000,
+-- S001 and so on: a joint gift between its two givers, and a $10,000,000 one into two $5,000,000
+-- rows (NEU-3158). A piece matches the filed row too (`exact` false), so the row is not added
+-- beside its pieces. A bulk row that a filed row has under its own TRAN_ID is that row, and no
+-- piece of another.
+CREATE TEMP VIEW raw_bulk AS
+SELECT
+    *,
+    unnest(
+        CASE
+            WHEN regexp_matches(TRAN_ID, '.S[0-9][0-9][0-9]$') THEN [TRAN_ID, left(TRAN_ID, -4)]
+            ELSE [TRAN_ID]
+        END
+    ) AS match_key
+FROM (
+    SELECT
+        'indiv' AS source, SUB_ID, FILE_NUM, CMTE_ID, upper(TRAN_ID) AS TRAN_ID,
+        TRANSACTION_AMT, TRANSACTION_DT
+    FROM indiv
+    UNION ALL
+    SELECT
+        'oth', SUB_ID, FILE_NUM, CMTE_ID, upper(TRAN_ID), TRANSACTION_AMT, TRANSACTION_DT
+    FROM oth
+);
+
 CREATE TEMP TABLE raw_match AS
 SELECT
     bulk.source,
     bulk.SUB_ID,
     bulk.FILE_NUM AS filing,
     bulk.TRAN_ID AS tran_id,
+    raw_schedule_a.tran_id AS filed_tran_id,
+    raw_schedule_a.tran_id = bulk.TRAN_ID AS exact,
     bulk.TRANSACTION_AMT AS bulk_amount,
     raw_schedule_a.amount AS filed_amount,
     raw_schedule_a.line
-FROM (
-    SELECT 'indiv' AS source, SUB_ID, FILE_NUM, upper(TRAN_ID) AS TRAN_ID, TRANSACTION_AMT FROM indiv
-    UNION ALL
-    SELECT 'oth', SUB_ID, FILE_NUM, upper(TRAN_ID), TRANSACTION_AMT FROM oth
-) AS bulk
-JOIN raw_schedule_a ON raw_schedule_a.filing = bulk.FILE_NUM AND raw_schedule_a.tran_id = bulk.TRAN_ID
+FROM raw_bulk AS bulk
+JOIN raw_schedule_a
+    ON raw_schedule_a.filing = bulk.FILE_NUM AND raw_schedule_a.tran_id = bulk.match_key
+WHERE bulk.FILE_NUM IN (SELECT filing FROM raw_schedule_a)
 QUALIFY row_number() OVER (
-    PARTITION BY bulk.FILE_NUM, bulk.TRAN_ID ORDER BY bulk.SUB_ID, bulk.source
+    PARTITION BY bulk.FILE_NUM, bulk.TRAN_ID ORDER BY exact DESC, bulk.SUB_ID, bulk.source
 ) = 1;
+
+-- The raw rows the bulk files hold under a file number the raw filings do not. FEC's daily archive
+-- lacks some amendments (Sierra Club's 842062), so the filing they replaced still counts here while
+-- the bulk files hold the amendment's rows (NEU-3158, $38.7M of 2008 doubled). Row by row, not
+-- filing by filing: before 2015 FEC's individuals file holds only gifts of $200 or more, so the
+-- amendment's smaller ones are in no bulk row. The committee, TRAN_ID and date are the same, and
+-- the amount within a dollar (the bulk files round), or no larger for a piece of a split row.
+CREATE TEMP TABLE raw_elsewhere AS
+SELECT DISTINCT raw_schedule_a.filing, raw_schedule_a.tran_id
+FROM raw_bulk AS bulk
+JOIN raw_schedule_a
+    ON raw_schedule_a.committee_id = bulk.CMTE_ID
+    AND raw_schedule_a.tran_id = bulk.match_key
+    AND raw_schedule_a.date = CAST(try_strptime(bulk.TRANSACTION_DT, '%m%d%Y') AS DATE)
+WHERE bulk.FILE_NUM NOT IN (SELECT filing FROM electronic_filing)
+    AND CASE
+        WHEN bulk.match_key = bulk.TRAN_ID
+            THEN abs(bulk.TRANSACTION_AMT - raw_schedule_a.amount) < 1
+        ELSE abs(bulk.TRANSACTION_AMT) <= abs(raw_schedule_a.amount) + 1
+    END;
+
+DROP VIEW raw_bulk;
 
 -- The line each matched bulk row was filed on (NEU-2404).
 CREATE TEMP TABLE raw_filed_code AS
@@ -104,7 +159,8 @@ SELECT source, SUB_ID, line AS filed_code FROM raw_match;
 CREATE TEMP TABLE raw_correction AS
 SELECT source, SUB_ID, CAST(filed_amount AS DECIMAL(14, 2)) AS filed_amount
 FROM raw_match
-WHERE filed_amount <> bulk_amount
+WHERE exact
+    AND filed_amount <> bulk_amount
     AND (
         abs(filed_amount - bulk_amount) < 1
         OR line IN ('SA11AI', 'SA11A1', 'SA17A')
@@ -124,7 +180,13 @@ CREATE TEMP TABLE raw_bulk_key AS
 SELECT FILE_NUM, upper(TRAN_ID) AS TRAN_ID FROM indiv
 WHERE FILE_NUM IN (SELECT filing FROM raw_memo_filing)
 UNION
-SELECT FILE_NUM, upper(TRAN_ID) FROM oth WHERE FILE_NUM IN (SELECT filing FROM raw_memo_filing);
+SELECT FILE_NUM, upper(TRAN_ID) FROM oth WHERE FILE_NUM IN (SELECT filing FROM raw_memo_filing)
+UNION
+-- A row FEC split is held too, under the TRAN_ID it was filed with, and so is one held under
+-- another file number.
+SELECT filing, filed_tran_id FROM raw_match WHERE NOT exact
+UNION
+SELECT filing, tran_id FROM raw_elsewhere;
 
 DROP TABLE raw_memo_filing;
 
@@ -148,10 +210,18 @@ WHERE raw_schedule_a.line IN ('SA11AI', 'SA11A1', 'SA17A')
     AND NOT EXISTS (
         SELECT 1
         FROM raw_match
-        WHERE raw_match.filing = raw_schedule_a.filing AND raw_match.tran_id = raw_schedule_a.tran_id
+        WHERE raw_match.filing = raw_schedule_a.filing
+            AND raw_match.filed_tran_id = raw_schedule_a.tran_id
+    )
+    AND NOT EXISTS (
+        SELECT 1
+        FROM raw_elsewhere
+        WHERE raw_elsewhere.filing = raw_schedule_a.filing
+            AND raw_elsewhere.tran_id = raw_schedule_a.tran_id
     );
 
 DROP TABLE raw_match;
+DROP TABLE raw_elsewhere;
 
 -- One `indiv` row for each, in the catalogue's columns, its TRAN_ID in capitals like a bulk row's
 -- (NEU-3265). A row whose filing carries a key twice has its first (Q4a says none does): a made
