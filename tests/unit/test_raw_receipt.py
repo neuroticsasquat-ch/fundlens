@@ -92,13 +92,14 @@ def bulk(
     file: str = "indiv",
     committee: str = CMTE,
     type: str = "15",
+    dated: str = "05122024",
 ) -> None:
     """A bulk row (`indiv`, or `oth`), its amount in whole dollars."""
     con.execute(
         f"INSERT INTO {file}_rows (CMTE_ID, TRANSACTION_TP, ENTITY_TP, NAME, TRANSACTION_DT,"
         " TRANSACTION_AMT, TRAN_ID, FILE_NUM, SUB_ID)"
-        " VALUES (?, ?, 'IND', 'DONOR, PAT', '05122024', ?, ?, ?, ?)",
-        [committee, type, Decimal(amount), tran_id, filing, sub_id],
+        " VALUES (?, ?, 'IND', 'DONOR, PAT', ?, ?, ?, ?, ?)",
+        [committee, type, dated, Decimal(amount), tran_id, filing, sub_id],
     )
 
 
@@ -582,3 +583,115 @@ def test_a_parent_is_read_on_the_memo_lines_own_filing_and_a_filing_that_is_not_
     build(con)
 
     assert memo_parents(con) == []
+
+
+def test_the_pieces_fec_splits_a_filed_row_into_are_that_row_and_it_is_not_added_again(
+    con: duckdb.DuckDBPyConnection,
+) -> None:
+    # NEU-3158. American Crossroads's 30G (840858): one $10,000,000 line for Miriam Adelson, two
+    # $5,000,000 rows in `indiv`, their TRAN_IDs the line's with S000 and S001. A joint gift is
+    # split the same way, between the two givers.
+    filed(con, 100)
+    receipt(con, 100, "SA11.11382", "10000000")
+    bulk(con, 100, "SA11.11382S000", "5000000", 4_000_000_000_000_000_001)
+    bulk(con, 100, "SA11.11382S001", "5000000", 4_000_000_000_000_000_002, file="oth")
+
+    build(con)
+
+    assert recovered(con) == []
+    # Each piece keeps its own amount and takes the line the row was filed on.
+    for view in ("indiv", "oth"):
+        assert con.execute(f"SELECT TRANSACTION_AMT, filed_code FROM {view}").fetchall() == [
+            (Decimal("5000000.00"), "SA11AI")
+        ]
+
+
+def test_a_bulk_row_that_is_a_filed_row_of_its_own_is_no_piece_of_another(
+    con: duckdb.DuckDBPyConnection,
+) -> None:
+    # A filer's own TRAN_ID may end as FEC's pieces do: it is the row filed under it.
+    filed(con, 100)
+    receipt(con, 100, "A1", "7.00")
+    receipt(con, 100, "A1S001", "5.00")
+    bulk(con, 100, "A1S001", "5", 4_000_000_000_000_000_001)
+
+    build(con)
+
+    assert recovered(con) == [(100, "A1", Decimal("7.00"))]
+
+
+def test_a_memo_line_is_no_gift_of_its_own_when_fec_split_its_parent_into_pieces(
+    con: duckdb.DuckDBPyConnection,
+) -> None:
+    filed(con, 100)
+    receipt(con, 100, "P1", "10000")
+    receipt(con, 100, "M1", "500", memo_code="X", back_ref="P1")
+    bulk(con, 100, "P1S000", "5000", 4_000_000_000_000_000_001)
+    bulk(con, 100, "P1S001", "5000", 4_000_000_000_000_000_002)
+
+    build(con)
+
+    assert memo_parents(con) == [(100, "M1", False)]
+
+
+def test_a_row_the_bulk_files_hold_under_a_filing_the_raw_filings_lack_is_not_added_again(
+    con: duckdb.DuckDBPyConnection,
+) -> None:
+    # NEU-3158. FEC's daily archive lacks some amendments, so the original still counts while
+    # `indiv` holds the amendment's rows: those of $200 or more before 2015, so the original's
+    # smaller gifts are still the raw filing's to give.
+    filed(con, 100)
+    receipt(con, 100, "SA11AI.1", "2300.40")
+    receipt(con, 100, "SA11AI.2", "50.00")
+    receipt(con, 100, "M1", "500", memo_code="X", back_ref="SA11AI.1")
+    bulk(con, 150, "sa11ai.1", "2300", 4_000_000_000_000_000_001)
+
+    build(con)
+
+    assert recovered(con) == [(100, "SA11AI.2", Decimal("50.00"))]
+    # The bulk row is the other filing's, so it is left as it is.
+    assert con.execute(
+        "SELECT TRANSACTION_AMT, filed_code FROM indiv WHERE FILE_NUM = 150"
+    ).fetchall() == [(Decimal("2300.00"), None)]
+    assert memo_parents(con) == [(100, "M1", False)]
+
+
+def test_the_pieces_of_a_row_under_a_filing_the_raw_filings_lack_are_that_row(
+    con: duckdb.DuckDBPyConnection,
+) -> None:
+    filed(con, 100)
+    receipt(con, 100, "SA11AI.1", "10000")
+    bulk(con, 150, "SA11AI.1S000", "5000", 4_000_000_000_000_000_001)
+    bulk(con, 150, "SA11AI.1S001", "5000", 4_000_000_000_000_000_002)
+
+    build(con)
+
+    assert recovered(con) == []
+
+
+@pytest.mark.parametrize(
+    ("number", "committee", "tran_id", "amount", "dated"),
+    [
+        (150, OTHER, "SA11AI.1", "90", "05122024"),  # another committee's
+        (150, CMTE, "SA11AI.9", "90", "05122024"),  # another transaction
+        (150, CMTE, "SA11AI.1", "91", "05122024"),  # the TRAN_ID used again, on another amount
+        (150, CMTE, "SA11AI.1", "90", "04122024"),  # or on another day
+        (200, CMTE, "SA11AI.1", "90", "05122024"),  # a filing the raw filings hold: its chain's
+    ],
+)
+def test_a_bulk_row_that_is_another_transaction_leaves_the_raw_row_to_be_added(
+    con: duckdb.DuckDBPyConnection,
+    number: int,
+    committee: str,
+    tran_id: str,
+    amount: str,
+    dated: str,
+) -> None:
+    filed(con, 100)
+    filed(con, 200, end=date(2024, 3, 31))
+    receipt(con, 100, "SA11AI.1", "90.00")
+    bulk(con, number, tran_id, amount, 4_000_000_000_000_000_001, committee=committee, dated=dated)
+
+    build(con)
+
+    assert recovered(con) == [(100, "SA11AI.1", Decimal("90.00"))]
