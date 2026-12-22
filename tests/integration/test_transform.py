@@ -850,14 +850,19 @@ def test_raw_filings_give_a_bulk_row_its_cents_and_add_the_rows_and_reports_the_
         store,
         "20240715",
         {
+            # Every field of this one is wrapped in quotes, as some filers' software writes it
+            # (NEU-3311): its rows still meet the bulk files' and are added once.
             9000001: fec_filings.filing_file(
                 "8.4",
                 [
-                    cover,
-                    fec_filings.schedule_a(cmte, "SA11AI.9001", "100.40", last="FIELDS"),
-                    fec_filings.schedule_a(cmte, "SA11AI.9002", "250.25", last="MISSING"),
-                    fec_filings.schedule_a(cmte, "SA11AI.9003", "30.00", memo="X"),
-                    fec_filings.schedule_a(cmte, "SA11C.9004", "60.00", line="SA11C"),
+                    fec_filings.quoted(line)
+                    for line in (
+                        cover,
+                        fec_filings.schedule_a(cmte, "SA11AI.9001", "100.40", last="FIELDS"),
+                        fec_filings.schedule_a(cmte, "SA11AI.9002", "250.25", last="MISSING"),
+                        fec_filings.schedule_a(cmte, "SA11AI.9003", "30.00", memo="X"),
+                        fec_filings.schedule_a(cmte, "SA11C.9004", "60.00", line="SA11C"),
+                    )
                 ],
             ),
             9000002: fec_filings.filing_file(

@@ -5,7 +5,8 @@ separated by the FS byte (`\\x1c`) from format 6 on; its first field names the r
 `F3XN`, `SA11AI`, `SC/10`).
 FEC's day zips (`fec.archive`) hold one file per filing, and bronze keeps each zip as downloaded.
 This module turns a day's zip into four Parquet files and keeps them in R2 beside silver
-(`paths.parsed_day`, ADR-0002), parsing a day again only when its bronze zip has changed:
+(`paths.parsed_day`, ADR-0002), parsing a day again only when its bronze zip or this reader has
+changed (`READER_VERSION`):
 
 - `filing.parquet`, one row per filing: the header (format version, the filing it amends), the
   cover (form, committee, report code, coverage, date signed);
@@ -238,11 +239,25 @@ PAPER_DAY = "paper"
 # The files a parsed day holds, then `done.json`, which is written last.
 PARSED_FILES = ("filing", "census", "schedule_a", "target")
 DONE = "done.json"
+# Which reader made a parse, in its marker: raised when what is read of a day changes, so that
+# every day parsed by an older one is parsed again. 2: fields wrapped in quotes (NEU-3311).
+READER_VERSION = "2"
 # Parsed days' markers are read this many at a time.
 _CHECKERS = 8
 _FETCHERS = 8
-# A record type's first field is 1-based and is the record's own name: `cN` is field N.
-_CELLS = ", ".join(f"c{i}" for i in range(1, FIELDS + 1))
+# A record type's first field is 1-based and is the record's own name: `cN` is field N. Some
+# filers' software wraps fields in double quotes, an empty one too (`""`), and an FS file is read
+# with no quoting, so one wrapping pair is taken off as a field is read; a quote inside a value
+# stays (NEU-3311). `_TWO_QUOTED` is a value that starts and ends with quotes of two different
+# quoted words (`"A" via "B"`): its first inner quote follows a letter and more follows, so the
+# ends are no pair.
+_TWO_QUOTED = '^"[^"]*[^" (]".'
+_CELLS = ", ".join(
+    f"CASE WHEN length(c{i}) > 1 AND starts_with(c{i}, '\"') AND ends_with(c{i}, '\"')"
+    f" AND NOT regexp_matches(c{i}, '{_TWO_QUOTED}')"
+    f" THEN nullif(substring(c{i}, 2, length(c{i}) - 2), '') ELSE c{i} END AS c{i}"
+    for i in range(1, FIELDS + 1)
+)
 # The two ways a `.fec` file's fields are separated, as `read_csv`'s options: FS bytes with no
 # quoting (format 6 on), and commas with double-quoted text (before 6).
 _FS_DIALECT = "delim = chr(28), quote = '', escape = ''"
@@ -794,6 +809,7 @@ def _is_current(store: R2, prefix: str | None, zip_object: Listed) -> bool:
     record = _done_record(store, prefix)
     return (
         record is not None
+        and record.get("reader") == READER_VERSION
         and record.get("bronze_key") == zip_object.key
         and record.get("bronze_etag") == zip_object.etag
     )
@@ -807,8 +823,9 @@ def ensure_parsed(
     work: Path,
     on_day: Callable[[DayParse], None] | None = None,
 ) -> list[ParsedDay]:
-    """Parse every bronze day dated `since` or later whose parsed Parquet is missing or was made
-    from another zip than bronze's newest for it; every day of bronze from `since`, in name order.
+    """Parse every bronze day dated `since` or later whose parsed Parquet is missing, was made by
+    an older reader or from another zip than bronze's newest for it; every day of bronze from
+    `since`, in name order.
 
     A day is parsed from its zip, fetched into `work`, and its Parquet put in R2 (`done.json`
     last, so a parse that dies leaves a day to parse again); a day's older parses are deleted
@@ -856,6 +873,7 @@ def _parse_into_r2(
         for kind in PARSED_FILES:
             store.put(f"{prefix}{kind}.parquet", out / f"{kind}.parquet")
         record = {
+            "reader": READER_VERSION,
             "bronze_key": zip_object.key,
             "bronze_etag": zip_object.etag,
             "filings": str(result.filings),
@@ -908,7 +926,7 @@ def ensure_paper_parsed(
     on_day: Callable[[DayParse], None] | None = None,
 ) -> ParsedDay | None:
     """Read the paper filings bronze holds (`fec.paper`) into R2 as one "day" named `paper`, unless
-    the Parquet there was read from just these; None when bronze holds none.
+    the Parquet there was read from just these by this reader; None when bronze holds none.
 
     Every filing is read again when one is added: they are a few hundred small files, and a day's
     marker records a digest of them all (`done.json`, written last as a day's is). The filings are
@@ -921,7 +939,11 @@ def ensure_paper_parsed(
     prefix = paths.parsed_paper(latest)
     digest = _paper_digest(newest)
     record = _done_record(store, prefix)
-    if record is not None and record.get("bronze_digest") == digest:
+    if (
+        record is not None
+        and record.get("reader") == READER_VERSION
+        and record.get("bronze_digest") == digest
+    ):
         return ParsedDay(PAPER_DAY, prefix, parsed_now=False)
     day_work = work / f"day-{PAPER_DAY}"
     files_dir = day_work / "fec"
@@ -943,6 +965,7 @@ def ensure_paper_parsed(
         for kind in PARSED_FILES:
             store.put(f"{prefix}{kind}.parquet", out / f"{kind}.parquet")
         marker = {
+            "reader": READER_VERSION,
             "bronze_digest": digest,
             "filings": str(result.filings),
             "records": str(result.records),

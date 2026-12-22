@@ -608,6 +608,60 @@ def test_a_format_6_or_7_filing_keeps_schedule_a_but_not_the_schedules_silver_re
     assert {r["form_type"] for r in rows(con, out / "census.parquet", "form_type")} >= {"SC/10"}
 
 
+def test_a_field_wrapped_in_quotes_is_read_without_them_and_an_empty_one_as_empty(
+    con: duckdb.DuckDBPyConnection, tmp_path: Path
+) -> None:
+    body = fec.filing_file(
+        "8.4",
+        [
+            fec.quoted(line)
+            for line in (
+                fec.cover_f3x(COMMITTEE),
+                fec.schedule_a(COMMITTEE, "A1", "1000.25", memo="X"),
+                fec.debt(COMMITTEE, "D1", "0"),
+            )
+        ],
+    )
+
+    result, out = read(con, tmp_path, {1: body})
+
+    assert result.bad_amounts == 0
+    [cover] = rows(con, out / "filing.parquet", "filing")
+    assert (cover["committee_id"], cover["report_code"]) == (COMMITTEE, "Q2")
+    [receipt] = rows(con, out / "schedule_a.parquet", "tran_id")
+    # The organization name is `""`, which is no name: the person's is read.
+    assert (receipt["name"], receipt["tran_id"], receipt["entity"]) == ("DONOR, PAT", "A1", "IND")
+    assert (receipt["date"], receipt["amount"], receipt["amount_raw"], receipt["memo_code"]) == (
+        "20240512",
+        Decimal("1000.25"),
+        "1000.25",
+        "X",
+    )
+    assert (receipt["back_ref"], receipt["donor_committee_id"]) == (None, None)
+    [debt] = rows(con, out / "target.parquet", "1")
+    assert (debt["c3"], debt["c5"], debt["c20"]) == ("D1", "A VENDOR", "0")
+
+
+@pytest.mark.parametrize("wrap", [False, True])
+def test_a_quote_inside_a_value_is_kept(
+    con: duckdb.DuckDBPyConnection, tmp_path: Path, wrap: bool
+) -> None:
+    lines = [
+        fec.schedule_a(COMMITTEE, "A1", "10.00", first='JOHN "JACK"', employer='THE "BEST" CO'),
+        fec.schedule_a(COMMITTEE, "A2", "10.00", employer='"BIG" AND "TALL"'),
+    ]
+    body = fec.filing_file(
+        "8.4",
+        [fec.cover_f3x(COMMITTEE), *(fec.quoted(line) if wrap else line for line in lines)],
+    )
+
+    _, out = read(con, tmp_path, {1: body})
+
+    nickname, two = rows(con, out / "schedule_a.parquet", "tran_id")
+    assert (nickname["name"], nickname["employer"]) == ('DONOR, JOHN "JACK"', 'THE "BEST" CO')
+    assert two["employer"] == '"BIG" AND "TALL"'
+
+
 def test_a_file_with_no_header_or_in_a_format_no_list_reads_is_refused(
     con: duckdb.DuckDBPyConnection, tmp_path: Path
 ) -> None:

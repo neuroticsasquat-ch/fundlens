@@ -42,6 +42,12 @@ def record(kind: str, name: str, at: Mapping[int, str] | None = None) -> str:
     return FS.join(cells)
 
 
+def quoted(line: str) -> str:
+    """`line` as some filers' software writes it: every field wrapped in double quotes, an empty
+    one too (NEU-3311)."""
+    return FS.join(f'"{cell}"' for cell in line.split(FS))
+
+
 def header(version: str = "8.4", amends: int | None = None) -> str:
     """The `HDR` line: format version, and for an amendment `FEC-<file number>` of the filing it
     amends and its amendment number."""
