@@ -128,6 +128,23 @@ def test_a_parse_that_died_before_its_marker_is_read_again(
     assert f"{day.prefix}done.json" in parsed_keys(store)
 
 
+def test_a_day_read_by_an_older_reader_is_read_again(
+    store: R2, con: duckdb.DuckDBPyConnection, tmp_path: Path
+) -> None:
+    put_day(store, "20240715", one_filing(1001))
+    [day] = ensure_parsed(con, store, since=SINCE, work=tmp_path)
+    marker = f"{day.prefix}done.json"
+    record = json.loads(store.get(marker))
+    # A marker written before the reader had a version names none (NEU-3311).
+    del record["reader"]
+    store.put(marker, json.dumps(record).encode(), content_type="application/json")
+
+    [again] = ensure_parsed(con, store, since=SINCE, work=tmp_path)
+
+    assert again.parsed_now
+    assert json.loads(store.get(marker))["reader"] == raw_filings.READER_VERSION
+
+
 def test_days_before_the_first_wanted_are_not_read(
     store: R2, con: duckdb.DuckDBPyConnection, tmp_path: Path
 ) -> None:

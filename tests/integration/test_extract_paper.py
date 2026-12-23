@@ -166,6 +166,13 @@ def test_the_paper_filings_of_bronze_are_read_into_r2_once_and_again_when_one_is
     assert again is not None and not again.parsed_now
     assert {o.key: o.etag for o in store.list_objects("parsed/")} == held
 
+    # A marker written by an older reader, which names no version (NEU-3311): read again.
+    marker = json.loads(store.get(f"{prefix}done.json"))
+    del marker["reader"]
+    store.put(f"{prefix}done.json", json.dumps(marker).encode(), content_type="application/json")
+    reread = ensure_paper_parsed(con, store, work=tmp_path)
+    assert reread is not None and reread.parsed_now
+
     # A filing fetched later is read with the rest, in a directory of its own date; the older goes.
     store.put(paths.bronze_paper_filing(32, date(2026, 12, 8)), paper_body(end="20240930"))
     third = ensure_paper_parsed(con, store, work=tmp_path)
