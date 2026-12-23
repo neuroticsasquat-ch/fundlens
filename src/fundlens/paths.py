@@ -41,6 +41,8 @@ SilverTable = Literal[
 # its table here in the PR that creates it; a backfill that rebuilds every cycle empties it again
 # (NEU-2180 emptied it, 2026-11-29). Each must be a dataset table and not a resolved one. Read it
 # as `paths.BACKFILL_PENDING`, never imported by name, so a test can replace it.
+# The four raw-filing tables stay: NEU-3158 and NEU-3312 rebuilt 2008-2026 only, and the live
+# builds of 1980-2006 lack all four (checked 2026-12-23). They go once those cycles are rebuilt.
 BACKFILL_PENDING: frozenset[SilverTable] = frozenset({"raw_filing", "loan", "debt", "bundler"})
 
 # One completion marker per pipeline step (spec §5.1), named for the state it records.
