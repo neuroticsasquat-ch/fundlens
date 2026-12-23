@@ -1253,6 +1253,91 @@ def test_a_raw_row_and_its_bulk_row_are_one_transaction_whatever_the_case_of_the
     )
 
 
+def test_a_filers_lump_sum_line_is_no_gift_whatever_its_entity_or_spelling(
+    store: R2, cli_env: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    # NEU-3313. Some filers put one itemized line on Schedule A for all their small gifts (Obama
+    # for America's "Unitemized total" organization). FEC's bulk files itemize none of them, so
+    # the recovery must add none; a lump the bulk files do hold is FEC's to count. A surname that
+    # only looks alike is a donor's.
+    cmte = "C00800103"
+    lumps = [
+        ("Donors", "Unitemized"),
+        ("Un-Itemized", "Receipts"),
+        ("unitimized", "total"),
+        ("Contributions", "Non-Itemized"),
+        ("Lump", "Sum"),
+        ("LumpSum Contributions", ""),
+    ]
+    donors = [("Sump", "Lawrence"), ("Small", "Doreen"), ("Klump", "Sum")]
+    held = (
+        f"{cmte}|N|Q2|P2024|202406300000000041|15|IND|UNITEMIZED, CONTRIBUTIONS|TOWSON|MD|21204|"
+        "ACME|CLERK|05122024|500||SA11AI.HELD|9000031|||4249999999999999951\n"
+    )
+
+    def organization(tran_id: str, name: str, amount: str) -> str:
+        return fec_filings.record(
+            "SA",
+            "SA11AI",
+            {2: cmte, 3: tran_id, 6: "ORG", 7: name, 20: "20240512", 21: amount},
+        )
+
+    put_filing_day(
+        store,
+        "20240715",
+        {
+            9000031: fec_filings.filing_file(
+                "8.4",
+                [
+                    fec_filings.cover_f3(cmte),
+                    fec_filings.schedule_a(
+                        cmte, "SA11AI.HELD", "500.00", last="UNITEMIZED", first="CONTRIBUTIONS"
+                    ),
+                    *(
+                        fec_filings.schedule_a(
+                            cmte, f"SA11AI.L{n}", "900.00", last=last, first=first
+                        )
+                        for n, (last, first) in enumerate(lumps)
+                    ),
+                    *(
+                        fec_filings.schedule_a(
+                            cmte, f"SA11AI.D{n}", "25.00", last=last, first=first
+                        )
+                        for n, (last, first) in enumerate(donors)
+                    ),
+                    organization("SA11AI.O1", "Unitemized total", "33070358.62"),
+                    organization("SA11AI.O2", "SUNSHINE FARMS LLC", "250.00"),
+                ],
+            )
+        },
+    )
+    put_bronze(store, texts={"indiv": fec_fixture.bulk_text("indiv") + held})
+    seats_report()
+    caplog.set_level(logging.INFO, logger="fundlens")
+
+    result = transform()
+
+    assert result.exit_code == 0, result.output
+    contributions = [
+        row for row in read_silver(store, "contribution", tmp_path) if row["file_num"] == 9000031
+    ]
+    assert sorted(
+        (cast(str, row["contributor_name"]), cast(bool, row["from_raw_filing"]))
+        for row in contributions
+    ) == [
+        ("Klump, Sum", True),
+        ("Small, Doreen", True),
+        ("Sump, Lawrence", True),
+        ("UNITEMIZED, CONTRIBUTIONS", False),
+    ]
+    assert [
+        row["organization_name"]
+        for row in read_silver(store, "organization_receipt", tmp_path)
+        if row["from_raw_filing"]
+    ] == ["SUNSHINE FARMS LLC"]
+    assert "raw receipts 2024: 1 days read; 4 rows ($325.00) recovered" in caplog.text
+
+
 def test_an_attribution_whose_parent_the_bulk_files_hold_is_no_gift_whatever_the_case_of_the_keys(
     store: R2, cli_env: Path, tmp_path: Path
 ) -> None:

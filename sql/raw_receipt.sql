@@ -44,6 +44,13 @@
 --    the amendment's would count it twice. `raw_receipt_skipped` lists those filings.
 --    Nor is a row the bulk files hold under a file number the raw filings do not (NEU-3158,
 --    `raw_elsewhere` below).
+--    Nor is a lump-sum line (NEU-3313): some filers put one itemized line on Schedule A for all
+--    their small gifts, named "Donors, Unitemized" or "Unitemized total" (Obama for America,
+--    $245.8M in 2008 and $233.6M in 2012). That is individuals' unitemized money, whatever entity
+--    type the filer gave the line, which FEC reports as its own figure and its bulk files do
+--    not itemize. It is known by its name alone: unitemized or non-itemized, with the spellings
+--    filers use, or lump sum. A lump-sum row the bulk files hold is left as they have it, and
+--    FEC counts it.
 --
 -- 3. The filed line (NEU-2404). Every bulk row with a raw match carries the code of the line its raw row is
 --    on (`SA11AI`, `SA17`) as `filed_code`, NULL where it has none: `fec.lines.placed_line` puts
@@ -74,7 +81,13 @@ SELECT
     s.amount,
     CAST(try_strptime(s.date, '%Y%m%d') AS DATE) AS date,
     upper(nullif(trim(s.back_ref), '')) AS back_ref,
-    upper(coalesce(s.memo_code, '')) = 'X' AS is_memo
+    upper(coalesce(s.memo_code, '')) = 'X' AS is_memo,
+    -- A lump-sum line, by its name (2. above, NEU-3313).
+    regexp_matches(
+        coalesce(s.name, ''),
+        'UN[- ]?I+T[EI]M[IU]Z|NON[- ]?ITEMIZ|(^|[^A-Z])LUMP[ ,-]*SUMS?([^A-Z]|$)',
+        'i'
+    ) AS is_lump
 FROM electronic_schedule_a AS s
 JOIN electronic_filing AS e ON e.filing = s.filing AND e.day = s.day
 JOIN raw_filing AS f ON f.source_record_id = s.filing
@@ -206,6 +219,7 @@ SELECT raw_schedule_a.filing, raw_schedule_a.tran_id
 FROM raw_schedule_a
 WHERE raw_schedule_a.line IN ('SA11AI', 'SA11A1', 'SA17A')
     AND NOT raw_schedule_a.is_memo
+    AND NOT raw_schedule_a.is_lump
     AND raw_schedule_a.filing NOT IN (SELECT filing FROM raw_receipt_skipped)
     AND NOT EXISTS (
         SELECT 1
@@ -265,7 +279,7 @@ QUALIFY row_number() OVER (PARTITION BY s.filing, upper(s.tran_id) ORDER BY s.li
 -- is a row of `indiv` as one the bulk files hold is, so its lines are its attribution and no gift
 -- of their own (NEU-3285; Fairshake's $14,000,000 gift and its two $7,000,000 lines, counted
 -- twice). A parent the recovery does not add (an entity that is neither IND nor ORG, a filing
--- left to the bulk files) is no row of `indiv`, and its lines stay a gift.
+-- left to the bulk files, a lump-sum line) is no row of `indiv`, and its lines stay a gift.
 CREATE TEMP TABLE raw_memo_parent AS
 SELECT
     child.filing,
