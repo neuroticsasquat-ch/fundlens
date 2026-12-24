@@ -461,6 +461,14 @@ stops at load and publish, and the weekly run resolves incrementally. It must no
 (15 GB under ~300 GB). Guards set here, not by the handover: stop the run if `df` at its start shows under 60 GB free,
 or if a finished transform leaves a `transform-*` directory under `scratch/`.
 
+## Gold comparison
+
+`fundlens compare-gold` against production's gold, timed with `time` (NEU-3120).
+
+| Date | SHA | `--schema` | `--against` | Time | Tables differing | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-24 | `0847543` | `gold_prev` (`20261224T130946Z`) | `gold` (`20261224T145314Z`) | 7m51s | 20 of 31 | Two builds of the same day with different data, so differences are expected. |
+
 ## Triggers
 
 The handover's triggers for moving the pipeline to an ephemeral runner (spec §10.6, §13): a weekly run over 6–8 h,
