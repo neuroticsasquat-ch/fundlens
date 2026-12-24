@@ -1,3 +1,4 @@
+-- check: federal
 -- A receipt the name-match rule found (NEU-2131: an `indiv` row typed PAC, COM, CCM or PTY, or
 -- an `oth` row with a blank OTHER_ID, naming one `cm` committee) has no twin: `oth` holds no
 -- receipt of the same gift under the giver's id (same recipient, giver, amount and date). Were

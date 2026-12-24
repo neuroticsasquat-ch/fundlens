@@ -138,6 +138,8 @@ def test_the_candidate_check_fails_on_a_misattached_row() -> None:
             f" ('bad:6', '{BIDEN}', '2024-P-US-00', NULL)"
         )
 
-        failed = failing(con, "silver_electioneering_communication_candidate.sql")
+        attached = failing(con, "silver_electioneering_communication_candidate.sql")
+        handed_off = failing(con, "silver_electioneering_communication_handoff.sql")
 
-        assert sorted(str(row[0]) for row in failed) == [f"bad:{n}" for n in range(1, 7)]
+        assert sorted(str(row[0]) for row in attached) == [f"bad:{n}" for n in range(1, 5)]
+        assert sorted(str(row[0]) for row in handed_off) == ["bad:5", "bad:6"]

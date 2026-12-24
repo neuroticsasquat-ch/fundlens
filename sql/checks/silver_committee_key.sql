@@ -1,3 +1,4 @@
+-- check: schema
 -- committee's key (cycle, committee_id) is never null and never repeated.
 SELECT cycle, committee_id, count(*) AS copies
 FROM committee

@@ -33,6 +33,7 @@ from fundlens.transform.runner import (
     write_order,
 )
 from fundlens.transform.seats import Race
+from fundlens.transform.state import UNPUBLISHED
 from tests import fec_filings, fec_fixture
 from tests.fake_fec import FakeFec, zipped
 from tests.fec_fixture import SAMPLE
@@ -1543,6 +1544,21 @@ def sum_by(rows: list[dict[str, object]], key: str) -> dict[object, int]:
     return totals
 
 
+def test_the_columns_a_state_is_checked_against_for_an_unpublished_table_are_the_models(
+    fixture_silver: Path,
+) -> None:
+    # The other silver tables' come from the committed dataset schemas, which test_dataset holds
+    # to the models.
+    [(table, columns)] = UNPUBLISHED.items()
+    key = f"{paths.silver_partition(table, 2024, BUILD)}/{paths.part(0)}"
+    with duckdb.connect() as con:
+        written = con.execute(
+            "DESCRIBE SELECT * FROM read_parquet(?, hive_partitioning = false)",
+            [str(paths.local_path(fixture_silver, key))],
+        ).fetchall()
+    assert [(row[0], row[1]) for row in written] == columns
+
+
 def test_contributions_count_each_earmark_once_and_add_up_to_the_expected_totals(
     fixture_silver: Path,
 ) -> None:
@@ -2838,12 +2854,30 @@ def test_the_expenditure_checks_fail_on_a_misattached_row_or_one_counted_as_mone
         con.execute("CREATE TABLE committee_transfer AS SELECT 2 AS source_record_id")
         con.execute("CREATE TABLE organization_receipt AS SELECT 9 AS source_record_id")
 
-        failed = failing_rows(con, "silver_independent_expenditure_candidate.sql")
-        assert sorted(str(row[0]) for row in failed) == ["12:A", "13:A", "3", "4", "5", "6", "7"]
-        assert sorted(failing_rows(con, "silver_independent_expenditure_not_money.sql")) == [
+        attached = failing_rows(con, "silver_independent_expenditure_candidate.sql")
+        assert sorted(str(row[0]) for row in attached) == ["3", "4", "5"]
+        kinds = failing_rows(con, "silver_independent_expenditure_kind.sql")
+        assert sorted(str(row[0]) for row in kinds) == ["12:A", "13:A", "6", "7"]
+        assert sorted(failing_rows(con, "silver_independent_expenditure_disjoint.sql")) == [
             (1, "contribution"),
             (2, "committee_transfer"),
-            (8, "contribution typed 24E"),
+        ]
+        assert failing_rows(con, "silver_independent_expenditure_not_money.sql") == [
+            (8, "contribution typed 24E")
+        ]
+
+
+def test_the_side_value_check_fails_on_a_transfer_with_no_side_or_another() -> None:
+    with duckdb.connect() as con:
+        con.execute(
+            "CREATE TABLE committee_transfer AS SELECT * FROM (VALUES"
+            " (1, 'receipt'), (2, 'disbursement'), (3, NULL), (4, 'recipt')"
+            ") AS t(source_record_id, side)"
+        )
+
+        assert sorted(failing_rows(con, "silver_committee_transfer_side_value.sql")) == [
+            (3, None),
+            (4, "recipt"),
         ]
 
 

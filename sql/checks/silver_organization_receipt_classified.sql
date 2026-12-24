@@ -1,3 +1,4 @@
+-- check: federal
 -- An organization receipt is `classified` exactly when it was filed with no entity type: the
 -- classifier is the only way a blank-type row gets here, and it never reads a filled type
 -- (NEU-2132).

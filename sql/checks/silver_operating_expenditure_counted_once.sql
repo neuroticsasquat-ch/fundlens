@@ -1,3 +1,4 @@
+-- check: schema
 -- No sub-item is counted (every-FEC-dollar spec §5.2, NEU-2152): a sub-itemized payment counts
 -- once, at its parent, so a counted row with parent_source_record_id set counts a card bill's
 -- charges beside the bill. Nor does a row name a parent that is not a row of the table, or itself.

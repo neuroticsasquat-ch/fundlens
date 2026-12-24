@@ -1,3 +1,4 @@
+-- check: schema
 -- candidate's key (cycle, candidate_id) is never null and never repeated.
 SELECT cycle, candidate_id, count(*) AS copies
 FROM candidate

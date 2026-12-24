@@ -1,3 +1,4 @@
+-- check: schema
 -- Every candidate alias (NEU-2127) names a candidate of the cycle that is no alias itself: one hop
 -- from an alias reaches the id that holds the person's money.
 SELECT alias.candidate_id, alias.alias_of

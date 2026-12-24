@@ -1,3 +1,4 @@
+-- check: schema
 -- debt's key (cycle, source, source_record_id) is never null and never repeated (NEU-3155): the id
 -- is made from the debt's committee, creditor and purpose, so two rows with one id are one debt
 -- counted twice.

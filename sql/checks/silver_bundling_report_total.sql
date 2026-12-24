@@ -1,3 +1,4 @@
+-- check: federal
 -- Per committee and half-year, bundling_report's amount sums to the bundled total
 -- (every-FEC-dollar spec §7.6, NEU-2175): the greater of the half-year figure and the innermost
 -- kept reports' period amounts, worked out here again from the FEC's file, so a report placed

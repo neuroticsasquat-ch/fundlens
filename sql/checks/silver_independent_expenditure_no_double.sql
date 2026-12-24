@@ -1,3 +1,4 @@
+-- check: federal
 -- No 24/48-hour row counts what `pas2` or another filing already holds (every-FEC-dollar spec §6.2,
 -- §6.3; NEU-2165). The 24/48-hour file restates spending a periodic report later puts in `pas2`,
 -- and holds hoax filings, so a row of it in independent_expenditure must be one of the two rules':

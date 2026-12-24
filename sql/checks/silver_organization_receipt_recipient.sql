@@ -1,3 +1,4 @@
+-- check: schema
 -- Every organization receipt's recipient is a committee of the cycle: organization money is the
 -- receiving committee's only (ADR-0011, NEU-2131), so a receipt no committee can hold belongs
 -- nowhere.

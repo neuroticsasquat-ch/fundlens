@@ -1,3 +1,4 @@
+-- check: schema
 -- Every contribution carries a contributor key (spec §6.1): resolution reaches a contribution only
 -- through one. Every counted contribution is an individual's or a candidate's (IND, CAN or blank).
 -- 04_contribution.sql builds the key so that it is never null, an unreported value contributing an

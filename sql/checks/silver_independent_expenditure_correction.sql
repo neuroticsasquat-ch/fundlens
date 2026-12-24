@@ -1,3 +1,4 @@
+-- check: federal
 -- Every correction that applies this cycle (fec/ie_candidate_corrections.csv, NEU-2279: its row is
 -- in `pas2`, still coded as the list says) names a candidate of the cycle. One that names an id
 -- `cn` lacks would leave its row attached to no candidate, its money in no candidate's figure,

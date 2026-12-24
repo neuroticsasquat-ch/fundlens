@@ -1,3 +1,4 @@
+-- check: schema
 -- contributor's key is never null and never repeated, and every contribution's contributor key has
 -- its contributor row.
 SELECT contributor_key, count(*) AS copies

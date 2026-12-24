@@ -1,3 +1,4 @@
+-- check: federal
 -- A loan is one row (every-FEC-dollar spec §9, NEU-3154): no committee has two rows with one lender,
 -- date incurred and original amount, which is what a report restating the loan would give if its
 -- rows were summed instead of the loan taken once at its latest balance. A loan with no

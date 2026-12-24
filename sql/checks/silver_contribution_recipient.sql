@@ -1,3 +1,4 @@
+-- check: schema
 -- Every contribution's recipient is a committee of the cycle, and never the conduit its earmark
 -- went through: an earmark is counted on the recipient side (ADR-0004).
 SELECT source_record_id, recipient_committee_id, conduit_committee_id
