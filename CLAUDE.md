@@ -37,6 +37,38 @@ Backend: Python 3.13, uv, ruff, pyright strict, pytest, typer, FastAPI, psycopg 
 
 Everything runs in the container: never run `pytest`, `ruff`, `pyright`, `alembic`, `python` or `pnpm` on the host — use `task` targets, which `docker compose exec` into the service. Pre-commit hooks run inside containers too. `task format` before committing; stage files by name.
 
+## Cloud sessions
+
+A fresh cloud VM has Docker, compose and `task` installed, but the daemon is stopped (`service docker start` fails there on `ulimit`) and outbound TLS is re-signed by the session's proxy, so the image build fails at `pip install uv` until its base image trusts that CA. Once per VM, from the repo root:
+
+```sh
+(dockerd >/tmp/dockerd.log 2>&1 &)
+timeout 30 sh -c 'until docker info >/dev/null 2>&1; do sleep 1; done'
+
+# Shadow the base image locally with one that trusts the proxy's CA; the Dockerfile stays as it is.
+docker build -q -t python:3.13-slim -f - /root/.ccr <<'EOF'
+FROM python:3.13-slim
+COPY ca-bundle.crt /usr/local/share/ca-certificates/agent-proxy.crt
+RUN cat /usr/local/share/ca-certificates/agent-proxy.crt >> /etc/ssl/certs/ca-certificates.crt
+ENV SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt \
+    PIP_CERT=/etc/ssl/certs/ca-certificates.crt \
+    REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt \
+    NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt
+EOF
+
+task up
+```
+
+`task up` also creates the MinIO buckets; `task buckets` is internal and cannot be called by itself. Then the checks:
+
+```sh
+task lint
+task typecheck
+task test
+```
+
+The environment's network policy must allow `cgr.dev` (MinIO), `deb.debian.org` (apt) and `extensions.duckdb.org` (DuckDB's httpfs) on top of the default package hosts.
+
 ## Branch flow
 
 Greenfield: every ticket branches from and PRs into `main`. Conventional Commits with the Linear ID parenthetical; no `Co-Authored-By` trailer.
