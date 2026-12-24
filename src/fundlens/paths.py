@@ -3,6 +3,10 @@
 R2 keys are relative to the bucket. The local cache mirrors them under `DATA_DIR`
 (`local_path`), so a step that downloads an object finds it where the key says it lives, and the
 disk can be dropped at any time without losing anything R2 does not hold (ADR-0002).
+
+A build belongs to one jurisdiction and one cycle (CONTEXT.md). A state's bronze, silver and
+marker keys have `jurisdiction=<ST>/` before `cycle=`; a key without it is federal, so federal
+keys are what they were before states (ADR-0015). This is the one module that knows it.
 """
 
 import re
@@ -51,10 +55,15 @@ Step = Literal["extracted", "transformed", "resolved", "loaded", "published"]
 # The resolution tables snapshotted to R2 at publish (spec §5.5).
 ResolutionTable = Literal["crosswalk", "adjudication"]
 
+# The jurisdiction a key, a marker and a live build belong to unless one is named.
+FEDERAL = "US"
+
 BUILD_ID_FORMAT = "%Y%m%dT%H%M%SZ"
 _BUILD_ID = re.compile(r"\d{8}T\d{6}Z")
 _BUILD_IN_KEY = re.compile(r"/build=(\d{8}T\d{6}Z)(?:/|$)")
 _CYCLE_IN_KEY = re.compile(r"/cycle=(\d+)/")
+_JURISDICTION = re.compile(r"[A-Z]{2}")
+_JURISDICTION_IN_KEY = re.compile(r"/jurisdiction=([A-Z]{2})/")
 _MODEL_KEY = re.compile(r"resolution/model/(\d{8}T\d{6}Z)\.json")
 _DOWNLOAD_DATE = re.compile(r"/(\d{4}-\d{2}-\d{2})\.(?:zip|csv)\Z")
 
@@ -97,27 +106,40 @@ def _check_build_id(build_id: str) -> None:
 
 
 def _check_cycle(cycle: int) -> None:
-    # FEC two-year cycles are named for their even closing year.
+    # Two-year cycles are named for their even closing year, in every jurisdiction.
     if cycle < 1 or cycle % 2:
         raise ValueError(f"cycle {cycle} is not an even year")
 
 
-def bronze_dir(cycle: int, file: str) -> str:
-    """Every download of one FEC bulk file for one cycle: `bronze/cycle=<c>/<file>/`."""
+def check_jurisdiction(jurisdiction: str) -> None:
+    """Raise `ValueError` unless `jurisdiction` is `US` or a state's two capital letters."""
+    if not _JURISDICTION.fullmatch(jurisdiction):
+        raise ValueError(f"jurisdiction {jurisdiction!r} is not two capital letters")
+
+
+def _cycle_segment(cycle: int, jurisdiction: str) -> str:
+    """`cycle=<c>/`, after `jurisdiction=<ST>/` for a state (ADR-0015)."""
     _check_cycle(cycle)
-    return f"bronze/cycle={cycle}/{file}/"
+    check_jurisdiction(jurisdiction)
+    state = "" if jurisdiction == FEDERAL else f"jurisdiction={jurisdiction}/"
+    return f"{state}cycle={cycle}/"
 
 
-def bronze_zip(cycle: int, file: str, download_date: date) -> str:
-    """One FEC bulk zip, as downloaded on `download_date`: `bronze/cycle=<c>/<file>/<date>.zip`."""
-    return f"{bronze_dir(cycle, file)}{download_date.isoformat()}.zip"
+def bronze_dir(cycle: int, file: str, jurisdiction: str = FEDERAL) -> str:
+    """Every download of one bulk file for one cycle: `bronze/cycle=<c>/<file>/`."""
+    return f"bronze/{_cycle_segment(cycle, jurisdiction)}{file}/"
 
 
-def bronze_csv(cycle: int, file: str, download_date: date) -> str:
-    """One FEC bulk CSV, as downloaded on `download_date`: `bronze/cycle=<c>/<file>/<date>.csv`.
+def bronze_zip(cycle: int, file: str, download_date: date, jurisdiction: str = FEDERAL) -> str:
+    """One bulk zip, as downloaded on `download_date`: `bronze/cycle=<c>/<file>/<date>.zip`."""
+    return f"{bronze_dir(cycle, file, jurisdiction)}{download_date.isoformat()}.zip"
+
+
+def bronze_csv(cycle: int, file: str, download_date: date, jurisdiction: str = FEDERAL) -> str:
+    """One bulk CSV, as downloaded on `download_date`: `bronze/cycle=<c>/<file>/<date>.csv`.
 
     An undated file is kept under each cycle it is extracted for, like any other."""
-    return f"{bronze_dir(cycle, file)}{download_date.isoformat()}.csv"
+    return f"{bronze_dir(cycle, file, jurisdiction)}{download_date.isoformat()}.csv"
 
 
 def bronze_archive_dir(archive: str, name: str) -> str:
@@ -184,29 +206,31 @@ def download_date_of(key: str) -> str:
     return match.group(1)
 
 
-def silver_cycle_dir(table: SilverTable, cycle: int) -> str:
+def silver_cycle_dir(table: SilverTable, cycle: int, jurisdiction: str = FEDERAL) -> str:
     """Every build of one cycle of a silver table: `silver/<table>/cycle=<c>/`."""
-    _check_cycle(cycle)
-    return f"silver/{table}/cycle={cycle}/"
+    return f"silver/{table}/{_cycle_segment(cycle, jurisdiction)}"
 
 
-def silver_partition(table: SilverTable, cycle: int, build_id: str) -> str:
+def silver_partition(
+    table: SilverTable, cycle: int, build_id: str, jurisdiction: str = FEDERAL
+) -> str:
     """The directory holding one build of one cycle of a silver table."""
     _check_build_id(build_id)
-    return f"{silver_cycle_dir(table, cycle)}build={build_id}"
+    return f"{silver_cycle_dir(table, cycle, jurisdiction)}build={build_id}"
 
 
-def silver_bucket(cycle: int, build_id: str, bucket: int) -> str:
+def silver_bucket(cycle: int, build_id: str, bucket: int, jurisdiction: str = FEDERAL) -> str:
     """One `donor_id % 256` bucket of a `silver/contribution` build, named in two-digit hex."""
     if not 0 <= bucket < BUCKETS:
         raise ValueError(f"bucket {bucket} is outside 0..{BUCKETS - 1}")
-    return f"{silver_partition('contribution', cycle, build_id)}/bucket={bucket:02x}"
+    partition = silver_partition("contribution", cycle, build_id, jurisdiction)
+    return f"{partition}/bucket={bucket:02x}"
 
 
-def rewrite_sentinel(cycle: int, build_id: str) -> str:
+def rewrite_sentinel(cycle: int, build_id: str, jurisdiction: str = FEDERAL) -> str:
     """The object a donor_id rewrite of a `silver/contribution` build holds while it replaces the
     build's parts in R2 (`resolve.crosswalk`): while it exists, the parts are not to be read."""
-    return f"{silver_partition('contribution', cycle, build_id)}/_rewriting"
+    return f"{silver_partition('contribution', cycle, build_id, jurisdiction)}/_rewriting"
 
 
 def part(index: int) -> str:
@@ -220,16 +244,15 @@ def resolution_snapshot(build_id: str, table: ResolutionTable) -> str:
     return f"resolution/build={build_id}/{table}.parquet"
 
 
-def markers_dir(cycle: int) -> str:
+def markers_dir(cycle: int, jurisdiction: str = FEDERAL) -> str:
     """Every marker of every build of one cycle: `markers/cycle=<c>/`."""
-    _check_cycle(cycle)
-    return f"{MARKERS_PREFIX}cycle={cycle}/"
+    return f"{MARKERS_PREFIX}{_cycle_segment(cycle, jurisdiction)}"
 
 
-def marker(cycle: int, build_id: str, step: Step) -> str:
+def marker(cycle: int, build_id: str, step: Step, jurisdiction: str = FEDERAL) -> str:
     """The completion marker `step` writes for one build of one cycle (spec §5.1)."""
     _check_build_id(build_id)
-    return f"{markers_dir(cycle)}build={build_id}/{step}.json"
+    return f"{markers_dir(cycle, jurisdiction)}build={build_id}/{step}.json"
 
 
 def build_of(key: str) -> str | None:
@@ -246,6 +269,13 @@ def cycle_of(key: str) -> int | None:
     """The cycle in a silver or marker key's `cycle=` segment, or None if it has none."""
     match = _CYCLE_IN_KEY.search(key)
     return int(match.group(1)) if match else None
+
+
+def jurisdiction_of(key: str) -> str:
+    """The jurisdiction of a bronze, silver or marker key: its `jurisdiction=` segment's, or
+    `US` for a key with none. A listing of a whole tree holds every jurisdiction's keys."""
+    match = _JURISDICTION_IN_KEY.search(key)
+    return match.group(1) if match else FEDERAL
 
 
 def resolution_model(version: str) -> str:
