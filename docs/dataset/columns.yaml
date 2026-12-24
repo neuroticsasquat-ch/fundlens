@@ -766,7 +766,9 @@ debt:
       The creditor's entity type as filed (`ORG`, `IND`, `CAN`, `COM`, `PAC`, `PTY` …), on the
       latest report that lists the debt.
     purpose: What the debt is for, as filed, in capitals; null when the filing gives none.
-    balance: The amount still owed, in dollars, on the latest report that lists the debt.
+    balance: >-
+      The amount still owed, in dollars, on the latest report that lists the debt: every line that
+      report gives it, summed.
     balance_as_of: The coverage end of that report, the date the balance is of.
     reports: How many of the cycle's counted filings list the debt.
     file_num: The FEC filing number of the report whose balance the row carries.

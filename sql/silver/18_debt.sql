@@ -4,8 +4,9 @@
 -- of debts owed, with no creditor and no purpose.
 --
 -- Every report restates the debts still owed, so Schedule D's rows are not debts: 2024's 110,701
--- rows of counted filings are 16,153 debts, $199M owed at their latest balance, and summing the
--- rows overstates them 5.4 times ($1.07B; docs/spikes/raw-electronic-filings.md Q5e). A debt is
+-- rows of counted filings are 16,153 debts, and summing the rows ($1.07B) overstates what is owed
+-- several times over (docs/spikes/raw-electronic-filings.md Q5e, whose $199M kept one line of
+-- each debt). A debt is
 -- the committee's, its creditor and the purpose, the key Q5e counted debts by: the creditor as
 -- filed (the organization's name, else 'LAST, FIRST') and the purpose, both in capitals, so a
 -- change of case or of spacing at the edge of a name is not a second debt. Q5e built a person's
@@ -13,8 +14,9 @@
 -- of nothing is NULL, as silver `loan` does, which can differ from Q5e's count by a few rows.
 -- The rest of the debt is
 -- what its latest counted report lists: the one with the latest coverage end, then the higher
--- filing number, and on that report the line with the lowest transaction id, so that the same
--- filings always give the same row. Only a counted filing is read (`raw_filing.counted`, R1: the
+-- filing number. That report can list the debt on several lines, one for each invoice say, and
+-- the balance is their sum (NEU-3338). The other columns are those of the line with the lowest
+-- transaction id, so that the same filings always give the same row. Only a counted filing is read (`raw_filing.counted`, R1: the
 -- latest of its amendment chain), so a debt an amendment dropped from its report is no debt of
 -- that report.
 --
@@ -70,7 +72,9 @@ keyed AS (
     FROM listed
 ),
 latest AS (
-    SELECT *
+    SELECT
+        *,
+        CAST(sum(balance) OVER (PARTITION BY item_key, filing) AS DECIMAL(16, 2)) AS report_balance
     FROM keyed
     QUALIFY row_number() OVER (
         PARTITION BY item_key ORDER BY coverage_end DESC NULLS LAST, filing DESC, tran_id
@@ -90,7 +94,7 @@ SELECT
     latest.creditor_name,
     latest.entity_type AS creditor_entity_type,
     latest.purpose,
-    latest.balance,
+    latest.report_balance AS balance,
     latest.coverage_end AS balance_as_of,
     CAST(summary.reports AS INTEGER) AS reports,
     latest.filing AS file_num

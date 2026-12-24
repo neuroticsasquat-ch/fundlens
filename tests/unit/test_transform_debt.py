@@ -169,18 +169,22 @@ def test_a_debt_is_told_from_another_by_its_creditor_and_purpose(
         assert failing(con, check) == []
 
 
-def test_two_lines_of_one_debt_on_one_report_are_one_row_with_the_same_one_every_build(
+def test_two_lines_of_one_debt_on_one_report_are_one_row_at_their_sum(
     con: duckdb.DuckDBPyConnection,
 ) -> None:
-    # A creditor and purpose listed twice on the latest report: the key makes them one debt, and
-    # the line with the lowest transaction id is the one carried, so a rebuild gives the same row.
+    # NEU-3338: a report can list one debt on several lines, an invoice each. The row is at their
+    # sum, and an earlier report's line adds nothing to it. Its other columns are those of the line
+    # with the lowest transaction id, so a rebuild gives the same row.
+    filed(con, 99, end=date(2024, 3, 31))
+    debt(con, 99, tran_id="D0", balance="50.00")
     filed(con, 100)
-    debt(con, 100, tran_id="D2", balance="900.00")
+    debt(con, 100, tran_id="D2", balance="900.00", entity="IND")
     debt(con, 100, tran_id="D1", balance="400.00")
 
     [row] = build(con)
 
-    assert (row["balance"], row["reports"]) == (Decimal("400.00"), 1)
+    assert (row["balance"], row["reports"]) == (Decimal("1300.00"), 2)
+    assert (row["creditor_entity_type"], row["file_num"]) == ("ORG", 100)
 
 
 def test_a_debt_the_amendment_drops_is_no_debt_of_the_cycle(

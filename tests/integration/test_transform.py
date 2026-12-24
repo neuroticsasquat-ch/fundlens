@@ -714,10 +714,13 @@ def test_a_loan_and_a_debt_are_one_row_each_at_the_last_balance_and_a_bundler_a_
     # NEU-3336: money owed to the committee (lines 9, and 11 on a Form 3P) is on the same
     # schedules and is neither its loan nor its debt. The bank's loan and the caterer's debt are
     # on line 12, a Form 3P's owed-by line.
+    # NEU-3338: Q2 lists what it owes the vendor on two lines. They are one debt at their sum, and
+    # Q1's line adds nothing to it.
     cmte = "C00100001"
     vendor = {2: cmte, 4: "ORG", 5: "Mass Markets", 16: "Telemarketing"}
     owed_q1 = fec_filings.record("SD", "SD10", {3: "S1", 20: "9000.00"} | vendor)
     owed_q2 = fec_filings.record("SD", "SD10", {3: "S9", 20: "7500.50"} | vendor)
+    owed_q2_more = fec_filings.record("SD", "SD10", {3: "S10", 20: "1000.00"} | vendor)
     caterer = fec_filings.record(
         "SD", "SD12", {2: cmte, 3: "S2", 4: "ORG", 5: "Caterer", 16: "Food", 20: "300.00"}
     )
@@ -765,6 +768,7 @@ def test_a_loan_and_a_debt_are_one_row_each_at_the_last_balance_and_a_bundler_a_
             1002: fec_filings.filing_file(
                 "8.4",
                 [fec_filings.cover_f3x(cmte), own, bank, terms, guarantor, owed_q2, caterer]
+                + [owed_q2_more]
                 + owed_to_them,
             ),
             1003: fec_filings.filing_file(
@@ -820,14 +824,14 @@ def test_a_loan_and_a_debt_are_one_row_each_at_the_last_balance_and_a_bundler_a_
         "TELEMARKETING",
     )
     assert (markets["balance"], markets["reports"], markets["file_num"]) == (
-        Decimal("7500.50"),
+        Decimal("8500.50"),
         2,
         1002,
     )
     assert debts["CATERER"]["balance"] == Decimal("300.00")
     assert (
         "debt 2024: 2 debts of 1 committees on 3 report lines,"
-        " $7,800.50 owed at their latest balance"
+        " $8,800.50 owed at their latest balance"
     ) in caplog.text
     bundlers = sorted(
         read_silver(store, "bundler", tmp_path),

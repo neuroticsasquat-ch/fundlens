@@ -4,6 +4,14 @@ Every change to the dataset's tables or columns, newest first: a table or column
 renamed or retyped, or a column whose meaning changed. Each entry is dated by the change's merge
 and reaches the bucket with the next snapshot. Each table's schema is at `schema/<table>.json`.
 
+## 2026-12-23 — a `debt`'s `balance` is every line of its latest report
+
+No column added or dropped; **a changed meaning** on `debt`'s `balance`. A report can list one debt,
+the same creditor and purpose, on several Schedule D lines, and the row held the balance of one of
+them. It is now their sum. No row is added or dropped. In 2024's live build, 2,555 of 15,988 debts
+have more than one line, and $17.6M of $165.6M was missing. A cycle built before this change keeps
+the one line until it is rebuilt.
+
 ## 2026-12-23 — `loan` and `debt` hold only what the committee owes
 
 No column added or dropped; **a changed meaning** on both tables' rows. Schedules C and D also list
