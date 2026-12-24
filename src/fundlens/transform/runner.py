@@ -872,7 +872,8 @@ def _register_target_records(
 
 def _log_loans(con: duckdb.DuckDBPyConnection, cycle: int) -> None:
     """Log the cycle's loans, what they were and what is still owed on them, and how many are a
-    candidate's own: the figures a cycle's `loan` is checked against (NEU-3154, spike Q5b)."""
+    candidate's own: the figures a cycle's `loan` is checked against (NEU-3154). Spike Q5b's
+    figures counted the loans owed to a committee too, which `loan` leaves out (NEU-3336)."""
     [(loans, original, balance, own, reports)] = con.execute(
         "SELECT count(*), coalesce(sum(original_amount), 0), coalesce(sum(balance), 0),"
         " count(*) FILTER (WHERE is_candidate_loan), coalesce(sum(reports), 0) FROM loan"
@@ -891,7 +892,8 @@ def _log_loans(con: duckdb.DuckDBPyConnection, cycle: int) -> None:
 
 def _log_debts(con: duckdb.DuckDBPyConnection, cycle: int) -> None:
     """Log the cycle's debts, what is still owed on them and how many committees owe it: the
-    figures a cycle's `debt` is checked against (NEU-3155, spike Q5e)."""
+    figures a cycle's `debt` is checked against (NEU-3155). Spike Q5e's figures counted the debts
+    owed to a committee too, which `debt` leaves out (NEU-3336)."""
     [(debts, balance, committees, reports)] = con.execute(
         "SELECT count(*), coalesce(sum(balance), 0), count(DISTINCT committee_id),"
         " coalesce(sum(reports), 0) FROM debt"

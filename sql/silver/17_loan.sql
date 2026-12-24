@@ -14,6 +14,11 @@
 -- (`raw_filing.counted`, R1: the latest of its amendment chain), so a loan an amendment dropped
 -- from its report is no loan of that report.
 --
+-- Schedule C also lists the loans a committee made to others, which are owed to it: line 9
+-- (`SC/9`), or line 11 on a Form 3P. Only what the committee owes is its loan, so those records are
+-- left out (NEU-3336); without that the borrower is shown as the lender. The figures from Q5b
+-- here and below counted both lines.
+--
 -- A loan outstanding for several cycles has a row in each, at its balance on the last report of
 -- that cycle that lists it: a cycle's page shows what was owed at its close. `reports` is how many
 -- counted filings of the cycle list it.
@@ -72,6 +77,7 @@ WITH listed AS (
     JOIN electronic_filing AS e ON e.filing = t.filing AND e.day = t.day
     JOIN raw_filing AS f ON f.source_record_id = t.filing
     WHERE f.counted AND f.committee_id IS NOT NULL AND t.record_type = 'SC'
+        AND NOT regexp_full_match(upper(trim(t.form_type)), 'SC/?(9|11)')
 ),
 keyed AS (
     SELECT

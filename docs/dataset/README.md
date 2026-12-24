@@ -78,15 +78,17 @@ A few things to know before you add anything up:
   bundled gift is already an individual's contribution, so a bundled amount is never to be added
   to `contribution` amounts, nor to any other receipt. No row names a bundler or a donor.
 - **One `loan` row is one loan, never one report line.** Every report restates the loans still
-  owed, so Schedule C's lines overstate them 5.6 times; the row is at its balance on the last
-  report of the cycle that lists it. A loan owed over several cycles has a row in each, so sum one
-  cycle's `balance`, never several cycles'. A loan is never to be added to `contribution` or
+  owed, so Schedule C's lines overstate them 5.6 times; only money the committee borrowed is a row,
+  not a loan it made. The row is at its balance on the last report of the cycle that lists it. A
+  loan owed over several cycles has a row in each, so sum one cycle's `balance`, never several
+  cycles'. A loan is never to be added to `contribution` or
   `organization_receipt` amounts, nor to any receipt: its receipt is already in them and in the
   reported totals. `is_candidate_loan` marks a candidate's own money lent to the campaign.
 - **One `debt` row is one debt, never one report line.** Every report restates the debts still
-  owed, so Schedule D's lines overstate them 5.4 times; the row is at its balance on the last
-  report of the cycle that lists it. A debt owed over several cycles has a row in each, so sum one
-  cycle's `balance`, never several cycles'. A debt is as filed: one filer's debts to its own
+  owed, so Schedule D's lines overstate them 5.4 times; only money the committee owes is a row, not
+  a debt owed to it. The row is at its balance on the last report of the cycle that lists it. A
+  debt owed over several cycles has a row in each, so sum one cycle's `balance`, never several
+  cycles'. A debt is as filed: one filer's debts to its own
   candidate are in the table, and no figure here corrects them. Never add a debt to a receipt or
   spending total.
 - **A `bundler` row is a report's line, and its `amount` is in no total.** Form 3L lists what was

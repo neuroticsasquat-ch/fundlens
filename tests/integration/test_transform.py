@@ -711,13 +711,27 @@ def test_a_loan_and_a_debt_are_one_row_each_at_the_last_balance_and_a_bundler_a_
     # NEU-3155: it owes a vendor $9,000 on Q1 and $7,500.50 on Q2 (one debt), and a caterer $300.
     # NEU-3156: its Form 3L names two lobbyists, one of them on a second report, and each line is
     # a row of `bundler` and no row of `contribution`.
+    # NEU-3336: money owed to the committee (lines 9, and 11 on a Form 3P) is on the same
+    # schedules and is neither its loan nor its debt. The bank's loan and the caterer's debt are
+    # on line 12, a Form 3P's owed-by line.
     cmte = "C00100001"
     vendor = {2: cmte, 4: "ORG", 5: "Mass Markets", 16: "Telemarketing"}
     owed_q1 = fec_filings.record("SD", "SD10", {3: "S1", 20: "9000.00"} | vendor)
     owed_q2 = fec_filings.record("SD", "SD10", {3: "S9", 20: "7500.50"} | vendor)
     caterer = fec_filings.record(
-        "SD", "SD10", {2: cmte, 3: "S2", 4: "ORG", 5: "Caterer", 16: "Food", 20: "300.00"}
+        "SD", "SD12", {2: cmte, 3: "S2", 4: "ORG", 5: "Caterer", 16: "Food", 20: "300.00"}
     )
+    owed_to_them = [
+        fec_filings.record(
+            "SD", line, {2: cmte, 3: line, 4: "ORG", 5: line, 16: "Refund", 20: "400.00"}
+        )
+        for line in ("SD9", "SD11")
+    ] + [
+        fec_filings.record(
+            "SC", line, {2: cmte, 3: line, 5: "ORG", 6: line, 19: "15000.00", 21: "15000.00"}
+        )
+        for line in ("SC/9", "SC/11")
+    ]
     own = fec_filings.record(
         "SC",
         "SC/10",
@@ -726,7 +740,7 @@ def test_a_loan_and_a_debt_are_one_row_each_at_the_last_balance_and_a_bundler_a_
     )
     bank = fec_filings.record(
         "SC",
-        "SC/10",
+        "SC/12",
         {2: cmte, 3: "L2", 5: "ORG", 6: "Amalgamated Bank", 19: "250000.00", 21: "250000.00"}
         | {22: "20240301", 24: "7.25%", 25: "Y"},
     )
@@ -750,7 +764,8 @@ def test_a_loan_and_a_debt_are_one_row_each_at_the_last_balance_and_a_bundler_a_
             ),
             1002: fec_filings.filing_file(
                 "8.4",
-                [fec_filings.cover_f3x(cmte), own, bank, terms, guarantor, owed_q2, caterer],
+                [fec_filings.cover_f3x(cmte), own, bank, terms, guarantor, owed_q2, caterer]
+                + owed_to_them,
             ),
             1003: fec_filings.filing_file(
                 "8.4",

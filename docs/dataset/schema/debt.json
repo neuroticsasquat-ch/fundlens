@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://data.fundlens.org/v1/schema/debt.json",
   "title": "debt",
-  "description": "One debt a committee's filings list on Schedule D (from 2008), once, at its balance on the last report of the cycle that lists it. The debt is the committee, its creditor and what it is owed for. A report restates every debt still owed, so the rows of Schedule D are not debts and are not here: the 16,153 debts of 2024 are 110,701 report lines. A debt is as filed: nothing is dropped or corrected, so a committee's implausible debts are rows like any other. Never add `balance` to a receipt or spending total, and never across cycles: a debt owed over several cycles has a row in each, at that cycle's close, so sum one cycle's `balance` and never several cycles'. Partitioned by cycle.",
+  "description": "One debt a committee's filings list on Schedule D (from 2008), once, at its balance on the last report of the cycle that lists it. The debt is the committee, its creditor and what it is owed for. A report restates every debt still owed, so the rows of Schedule D are not debts and are not here. Only money the committee owes is here: a debt owed to it, which Schedule D lists too (line 9, or 11 on a Form 3P), is not. A debt is as filed: no amount is corrected and none is dropped for being implausible, so such debts are rows like any other. Never add `balance` to a receipt or spending total, and never across cycles: a debt owed over several cycles has a row in each, at that cycle's close, so sum one cycle's `balance` and never several cycles'. Partitioned by cycle.",
   "x-key": [
     "cycle",
     "source",
