@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://data.fundlens.org/v1/schema/loan.json",
   "title": "loan",
-  "description": "One loan a committee's filings list on Schedule C (from 2008), once, at its balance on the last report of the cycle that lists it. The loan is the committee, its lender, the date it was incurred and the amount lent. A report restates every loan still owed, so the rows of Schedule C are not loans and are not here: the 10,313 loans of 2024 are 59,829 report lines. Never add `original_amount` or `balance` to a receipt total: a loan's receipt is already in `oth` (transaction types 16C to 16R) and in the committee's reported totals. A loan owed over several cycles has a row in each, at that cycle's close, so sum one cycle's `balance` and never several cycles'. Partitioned by cycle.",
+  "description": "One loan a committee's filings list on Schedule C (from 2008), once, at its balance on the last report of the cycle that lists it. The loan is the committee, its lender, the date it was incurred and the amount lent. A report restates every loan still owed, so the rows of Schedule C are not loans and are not here. Only money the committee borrowed is here: a loan it made to another, which Schedule C lists too (line 9, or 11 on a Form 3P), is not. Never add `original_amount` or `balance` to a receipt total: a loan's receipt is already in `oth` (transaction types 16C to 16R) and in the committee's reported totals. A loan owed over several cycles has a row in each, at that cycle's close, so sum one cycle's `balance` and never several cycles'. Partitioned by cycle.",
   "x-key": [
     "cycle",
     "source",

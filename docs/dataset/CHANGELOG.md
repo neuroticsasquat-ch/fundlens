@@ -4,6 +4,14 @@ Every change to the dataset's tables or columns, newest first: a table or column
 renamed or retyped, or a column whose meaning changed. Each entry is dated by the change's merge
 and reaches the bucket with the next snapshot. Each table's schema is at `schema/<table>.json`.
 
+## 2026-12-23 — `loan` and `debt` hold only what the committee owes
+
+No column added or dropped; **a changed meaning** on both tables' rows. Schedules C and D also list
+the loans a committee made and the debts owed to it (line 9, or 11 on a Form 3P), and `loan` and
+`debt` held them as money the committee owes, a loan it made naming the borrower as `lender_name`.
+Neither is a row now. The counts in the two entries of 2026-12-20 below included them. A cycle
+built before this change still has those rows until it is rebuilt.
+
 ## 2026-12-21 — `raw_filing` holds paper filings
 
 No column added or dropped. `raw_filing` now holds the paper filings since 2019 that the FEC's

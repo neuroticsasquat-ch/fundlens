@@ -691,7 +691,8 @@ loan:
     One loan a committee's filings list on Schedule C (from 2008), once, at its balance on the last
     report of the cycle that lists it. The loan is the committee, its lender, the date it was
     incurred and the amount lent. A report restates every loan still owed, so the rows of
-    Schedule C are not loans and are not here: the 10,313 loans of 2024 are 59,829 report lines.
+    Schedule C are not loans and are not here. Only money the committee borrowed is here: a loan it
+    made to another, which Schedule C lists too (line 9, or 11 on a Form 3P), is not.
     Never add `original_amount` or `balance` to a receipt total: a loan's receipt is already in
     `oth` (transaction types 16C to 16R) and in the committee's reported totals. A loan owed over
     several cycles has a row in each, at that cycle's close, so sum one cycle's `balance` and never
@@ -742,8 +743,9 @@ debt:
     One debt a committee's filings list on Schedule D (from 2008), once, at its balance on the last
     report of the cycle that lists it. The debt is the committee, its creditor and what it is owed
     for. A report restates every debt still owed, so the rows of Schedule D are not debts and are
-    not here: the 16,153 debts of 2024 are 110,701 report lines. A debt is as filed: nothing is
-    dropped or corrected, so a committee's implausible debts are rows like any other. Never add
+    not here. Only money the committee owes is here: a debt owed to it, which Schedule D lists too
+    (line 9, or 11 on a Form 3P), is not. A debt is as filed: no amount is corrected and none is
+    dropped for being implausible, so such debts are rows like any other. Never add
     `balance` to a receipt or spending total, and never across cycles: a debt owed over several
     cycles has a row in each, at that cycle's close, so sum one cycle's `balance` and never
     several cycles'. Partitioned by cycle.

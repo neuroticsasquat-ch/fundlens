@@ -18,13 +18,17 @@
 -- latest of its amendment chain), so a debt an amendment dropped from its report is no debt of
 -- that report.
 --
+-- Schedule D also lists the debts owed to the committee: line 9 (`SD9`), or line 11 on a Form 3P.
+-- Only what the committee owes is its debt, so those records are left out (NEU-3336). The figures
+-- from Q5e here counted both lines.
+--
 -- A debt outstanding for several cycles has a row in each, at its balance on the last report of
 -- that cycle that lists it: a cycle's page shows what was owed at its close. `reports` is how many
 -- counted filings of the cycle list it.
 --
 -- A debt is shown as filed, whoever files it. It is in no total fundlens computes, and nothing
--- here drops or corrects one: C00840389's $95M owed to its own candidate (Q5f) is a row like any
--- other. A committee's debts are context for its page, never an amount to add to a receipt or a
+-- here corrects one or drops it as implausible: C00840389's debts of tens of millions to its own
+-- candidate (Q5f), where filed on line 12, are rows like any other. A committee's debts are context for its page, never an amount to add to a receipt or a
 -- spending total.
 --
 -- source_record_id is made from the debt's key: an MD5 of it, so that it is the same on every
@@ -57,6 +61,7 @@ WITH listed AS (
     JOIN electronic_filing AS e ON e.filing = t.filing AND e.day = t.day
     JOIN raw_filing AS f ON f.source_record_id = t.filing
     WHERE f.counted AND f.committee_id IS NOT NULL AND t.record_type = 'SD'
+        AND NOT regexp_full_match(upper(trim(t.form_type)), 'SD/?(9|11)')
 ),
 keyed AS (
     SELECT
