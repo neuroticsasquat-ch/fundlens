@@ -34,6 +34,7 @@ from fundlens.fec import extract as fec_extract
 from fundlens.fec import paper as fec_paper
 from fundlens.fec.files import ARCHIVES, CATALOGUE, current_cycle
 from fundlens.heartbeat import JobFamily, heartbeat_for
+from fundlens.load import compare as gold_compare
 from fundlens.load import gold as gold_load
 from fundlens.logging import configure_logging
 from fundlens.publish import cloudflare
@@ -1106,6 +1107,45 @@ def publish(
     typer.echo(f"cloudflare purge: {'done' if result.purged else 'skipped (not configured)'}")
     typer.echo(f"wrote {result.crosswalk_key}")
     typer.echo(f"pruned {result.pruned.builds} silver builds ({result.pruned.objects} objects)")
+
+
+def _difference(result: gold_compare.TableComparison, schema: str, against: str) -> str:
+    """One table's line of `compare-gold`, after its name."""
+    if result.only_in is not None:
+        return f"only in {result.only_in}"
+    if result.equal:
+        report = "equal"
+    else:
+        report = (
+            f"{result.schema_only} rows only in {schema}, {result.against_only} only in {against}"
+        )
+    skipped = [
+        f"{', '.join(columns)}, only in {side}"
+        for side, columns in ((schema, result.schema_columns), (against, result.against_columns))
+        if columns
+    ]
+    return f"{report} (not compared: {'; '.join(skipped)})" if skipped else report
+
+
+@app.command("compare-gold")
+@step("compare-gold")
+def compare_gold(
+    schema: Annotated[str, typer.Option(help="The gold schema to compare.")] = "gold_build",
+    against: Annotated[str, typer.Option(help="The gold schema to compare it with.")] = "gold",
+) -> None:
+    """Show that two gold schemas hold the same federal figures, table by table, by default the
+    loaded `gold_build` and the live `gold` (state foundation spec §3.4). Exits 1 on any
+    difference. Do not run it while a publish or a rollback might."""
+    with psycopg.connect(get_settings().database_url, autocommit=True) as conn:
+        try:
+            results = gold_compare.compare(conn, schema, against)
+        except gold_compare.NoTables as exc:
+            typer.echo(str(exc), err=True)
+            raise typer.Exit(1) from exc
+    for result in results:
+        typer.echo(f"{result.table}: {_difference(result, schema, against)}")
+    if not all(result.equal for result in results):
+        raise typer.Exit(1)
 
 
 def _today() -> date:
