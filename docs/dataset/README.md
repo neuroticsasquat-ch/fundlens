@@ -85,12 +85,12 @@ A few things to know before you add anything up:
   `organization_receipt` amounts, nor to any receipt: its receipt is already in them and in the
   reported totals. `is_candidate_loan` marks a candidate's own money lent to the campaign.
 - **One `debt` row is one debt, never one report line.** Every report restates the debts still
-  owed, so Schedule D's lines overstate them 5.4 times; only money the committee owes is a row, not
-  a debt owed to it. The row is at its balance on the last report of the cycle that lists it. A
-  debt owed over several cycles has a row in each, so sum one cycle's `balance`, never several
-  cycles'. A debt is as filed: one filer's debts to its own
-  candidate are in the table, and no figure here corrects them. Never add a debt to a receipt or
-  spending total.
+  owed, so summing Schedule D's lines overstates them several times over; only money the committee
+  owes is a row, not a debt owed to it. The row is at its balance on the last report of the cycle
+  that lists it, the sum of that report's lines for the debt. A debt owed over several cycles has a
+  row in each, so sum one cycle's `balance`, never several cycles'. A debt is as filed: one filer's
+  debts to its own candidate are in the table, and no figure here corrects them. Never add a debt
+  to a receipt or spending total.
 - **A `bundler` row is a report's line, and its `amount` is in no total.** Form 3L lists what was
   bundled in its own period and restates none, so a bundler named on two reports has two rows, and
   summing a committee's rows is its bundlers' total. Each gift bundled is already a row of

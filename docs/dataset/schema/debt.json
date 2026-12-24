@@ -75,7 +75,7 @@
       "x-duckdb-type": "VARCHAR"
     },
     "balance": {
-      "description": "The amount still owed, in dollars, on the latest report that lists the debt.",
+      "description": "The amount still owed, in dollars, on the latest report that lists the debt: every line that report gives it, summed.",
       "type": [
         "number",
         "null"
