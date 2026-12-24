@@ -198,6 +198,10 @@ _Avoid_: seat, contest, election
 The regulator whose rules and IDs a record follows: federal (`US`, the FEC) or a state (`MA`, its Office of Campaign and Political Finance). A city or county race is in its state's jurisdiction, since it files there.
 _Avoid_: region, level; never the place a race is for
 
+**Schema check**, **federal check**:
+A silver check is one or the other, as its first line says. A schema check states a rule of the canonical tables (a key is unique, a recipient is a committee of the cycle) and every jurisdiction's build must pass it. A federal check states a rule of the FEC's (no memo line is counted) and runs for `US` only. A state may add checks of its own.
+_Avoid_: generic check
+
 **Seat calendar**:
 The generated list of every seat up in a cycle (all House districts under that cycle's apportionment, the Senate class plus specials, President every fourth year). For a state it lists the seats the state itself elects: statewide offices, the legislature and, in Massachusetts, the Governor's Council. It is the race universe, local races aside; candidates attach to it, they do not create it.
 _Avoid_: race list, ballot

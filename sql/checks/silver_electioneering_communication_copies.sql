@@ -1,3 +1,4 @@
+-- check: federal
 -- No disbursement has more rows than the candidates it names (every-FEC-dollar spec §6.4,
 -- NEU-2166): a disbursement is the rows equal on spender, image number, payee, date and amount, and
 -- its rows beyond candidate_count are copies, which would count the ad's cost again. 2024's file

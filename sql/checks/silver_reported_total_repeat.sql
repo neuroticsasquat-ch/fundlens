@@ -1,3 +1,4 @@
+-- check: federal
 -- `committee_summary` repeats a committee once per linked candidate, and its repeats differ in
 -- nothing but CAND_ID and Link_Image (every-FEC-dollar spec §4.1). It also lists a committee now
 -- and then over two periods (NEU-2454), and reported_total keeps the row covering the cycle to

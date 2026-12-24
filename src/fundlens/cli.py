@@ -4,6 +4,10 @@ Each step arrives with its own ticket as a subcommand on `app`, wrapped in `step
 owns the shared callback, which handles `--version` and sets up logging and crash reporting
 before any subcommand runs, the `step` wrapper itself, `run` (every step, in order), `health`,
 `api` and the hidden `crash-test` the Coolify runbook fires.
+
+`extract`, `seats`, `transform`, `resolve`, `load`, `publish` and `run` take `--jurisdiction`,
+`US` unless named (state foundation spec §3.1). A state with no package (`fundlens.states`) is a
+usage error, raised while the options are parsed: ahead of `step`, so it pushes no monitor.
 """
 
 import functools
@@ -23,7 +27,7 @@ from botocore.config import Config
 from botocore.exceptions import ClientError
 from opentelemetry import trace
 
-from fundlens import __version__, paths, pipeline
+from fundlens import __version__, paths, pipeline, states
 from fundlens.api.app import openapi_json
 from fundlens.fec import archive as fec_archive
 from fundlens.fec import extract as fec_extract
@@ -46,6 +50,7 @@ from fundlens.telemetry import init_sentry, known_release, pipeline_integrations
 from fundlens.transform import paper as paper_candidates
 from fundlens.transform import runner
 from fundlens.transform import seats as seat_calendar
+from fundlens.transform import state as state_transform
 
 if TYPE_CHECKING:
     # The stubs are a dev dependency, absent from the prod image. A local variable's
@@ -58,6 +63,25 @@ tracer = trace.get_tracer(__name__)
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 
 HEALTH_TIMEOUT_SECONDS = 5
+
+
+def _known_jurisdiction(value: str) -> str:
+    known = [paths.FEDERAL, *sorted(states.STATES)]
+    if value not in known:
+        raise typer.BadParameter(f"{value!r} has no package; known: {', '.join(known)}")
+    return value
+
+
+def _federal_only(ctx: typer.Context, value: str) -> str:
+    """`_known_jurisdiction` for a command whose step no state has yet."""
+    if _known_jurisdiction(value) != paths.FEDERAL:
+        raise typer.BadParameter(f"`{ctx.info_name}` does not run for {value} yet")
+    return value
+
+
+_JURISDICTION_HELP = "Whose data: US (the FEC) or a state with a package."
+Jurisdiction = Annotated[str, typer.Option(help=_JURISDICTION_HELP, callback=_known_jurisdiction)]
+FederalOnly = Annotated[str, typer.Option(help=_JURISDICTION_HELP, callback=_federal_only)]
 
 
 def _print_version(value: bool) -> None:
@@ -301,6 +325,7 @@ def extract(
         str | None,
         typer.Option(help="The build the `extracted` marker is for. Default: one starting now."),
     ] = None,
+    jurisdiction: FederalOnly = paths.FEDERAL,
 ) -> None:
     """Download the cycle's FEC bulk zips into R2 bronze, skipping any unchanged since the
     last download (spec §5.1)."""
@@ -376,6 +401,7 @@ def seats(
         str | None,
         typer.Option(help="The build the `race` partition is for. Default: one starting now."),
     ] = None,
+    jurisdiction: FederalOnly = paths.FEDERAL,
 ) -> None:
     """Generate the cycle's seat calendar and write it as the `race` silver partition
     (spec §5.2)."""
@@ -420,9 +446,14 @@ def transform(
         str | None,
         typer.Option(help="The build the silver partitions are for. Default: one starting now."),
     ] = None,
+    jurisdiction: Jurisdiction = paths.FEDERAL,
 ) -> None:
     """Build the cycle's silver tables from its bronze zips, check them, and upload them
-    (spec §5.3). Run `fundlens seats --report` first: a check reads its unmatched filings."""
+    (spec §5.3). Run `fundlens seats --report` first: a check reads its unmatched filings.
+    A state's are built by its own models, under the schema checks and its own."""
+    if jurisdiction != paths.FEDERAL:
+        _transform_state(states.STATES[jurisdiction], cycle, build_id or _new_build_id())
+        return
     try:
         seat_calendar.check_cycle(cycle)
     except ValueError as exc:
@@ -442,6 +473,34 @@ def transform(
         except FileNotFoundError as exc:
             typer.echo(f"{exc}: run `fundlens extract --cycle {cycle}`", err=True)
             raise typer.Exit(1) from exc
+    _echo_transformed(result)
+
+
+def _transform_state(state: states.State, cycle: int, build_id: str) -> None:
+    """`transform` for a state: its cycles are any even year its bronze holds."""
+    try:
+        paths.bronze_cycle_dir(cycle, state.code)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc), param_hint="--cycle") from exc
+    settings = get_settings()
+    try:
+        result = state_transform.transform(
+            state,
+            cycle,
+            R2.from_settings(settings),
+            build_id=build_id,
+            data_dir=settings.data_dir,
+            sql_dir=settings.sql_dir,
+            docs_dir=settings.dataset_docs_dir,
+            limits=runner.Limits.from_settings(settings),
+        )
+    except FileNotFoundError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
+    _echo_transformed(result)
+
+
+def _echo_transformed(result: runner.Transformed) -> None:
     for table, rows in result.row_counts.items():
         typer.echo(f"{table}: {rows} rows")
     for key in result.keys:
@@ -480,6 +539,7 @@ def resolve(
             " --build-id.",
         ),
     ] = None,
+    jurisdiction: FederalOnly = paths.FEDERAL,
 ) -> None:
     """Resolve one cycle's new contributor keys against everything resolved before, with the
     live model and no training (spec §6.10, NEU-2062): each joins a donor or forms a new one, and
@@ -938,6 +998,7 @@ def load(
         str | None,
         typer.Option(help="The transformed build to load. Default: the newest one."),
     ] = None,
+    jurisdiction: FederalOnly = paths.FEDERAL,
 ) -> None:
     """Build the Postgres schema `gold_build` from the cycle's silver partitions, check it, and
     write the `loaded` marker (spec §5.5); `fundlens publish` swaps it in."""
@@ -998,6 +1059,7 @@ def publish(
         str | None,
         typer.Option(help="Publish only this build: refuse if the loaded one is another."),
     ] = None,
+    jurisdiction: FederalOnly = paths.FEDERAL,
 ) -> None:
     """Swap the loaded gold build in atomically, purge the Cloudflare zone, write the
     `published` marker and prune old silver builds, in R2 and on disk (spec §5.5). `--rollback`
@@ -1187,6 +1249,7 @@ def run(
             " incrementally against, rather than stop.",
         ),
     ] = False,
+    jurisdiction: FederalOnly = paths.FEDERAL,
 ) -> None:
     """Run extract, transform, resolve, load and publish for one build of one cycle, skipping
     each step whose marker exists for the build (spec §5.1, §5.6).

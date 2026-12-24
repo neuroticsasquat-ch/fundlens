@@ -1,3 +1,4 @@
+-- check: federal
 -- At most one raw filing counts per amendment chain, and per committee, report form and coverage
 -- end of the Form 3, 3X and 3P reports (NEU-3153, ADR-0018): counting two adds a report twice.
 SELECT 'chain' AS rule, any_value(committee_id), CAST(chain_root_file_num AS VARCHAR) AS detail, count(*) AS counted

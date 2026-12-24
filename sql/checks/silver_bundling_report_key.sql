@@ -1,3 +1,4 @@
+-- check: schema
 -- bundling_report's key (cycle, source_record_id) is never null and never repeated (NEU-2175):
 -- the report's image number, unique in FEC's file (read 2026-11-25), which a Link_Image with no
 -- digits would leave null.

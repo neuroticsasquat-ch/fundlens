@@ -1,3 +1,4 @@
+-- check: schema
 -- Every lobbyist/registrant PAC is a committee of the cycle (every-FEC-dollar spec §7.3,
 -- NEU-2175): the model keeps only the cycle's committees of the file, which runs from 2009 and
 -- names committees no cycle holds.

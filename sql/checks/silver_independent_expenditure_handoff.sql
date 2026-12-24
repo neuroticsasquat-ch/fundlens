@@ -1,3 +1,4 @@
+-- check: federal
 -- No expenditure on or after a handoff (fec/handoffs.csv), or undated, names the candidate the
 -- committee was handed from: it is the candidate it was handed to's, as the committee's own money
 -- is (NEU-2277). Committees kept filing Biden's id after he withdrew.

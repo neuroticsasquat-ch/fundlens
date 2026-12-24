@@ -1,3 +1,4 @@
+-- check: schema
 -- No operating expenditure is also a contribution, an organization receipt, a committee transfer
 -- or an independent expenditure (every-FEC-dollar spec §5, NEU-2152): spending is never money
 -- given to a committee, and a dollar spent on a candidate's behalf counts once, as one or the
@@ -17,8 +18,8 @@ UNION ALL
 SELECT source_record_id, 'independent_expenditure'
 FROM operating_expenditure
 WHERE source_record_id IN (
-    -- Text, a `pas2` row's SUB_ID's digits (NEU-2165); a 24/48-hour row has no SUB_ID.
-    SELECT CAST(source_record_id AS UBIGINT)
+    -- Text (NEU-2165): digits for a numbered source record, as a `pas2` row's SUB_ID is; a
+    -- 24/48-hour row's `<file_num>:<tran_id>` is no number.
+    SELECT TRY_CAST(source_record_id AS UBIGINT)
     FROM independent_expenditure
-    WHERE source_file = 'pas2'
 );

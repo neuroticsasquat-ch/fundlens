@@ -1,3 +1,4 @@
+-- check: federal
 -- Every bundler is named by a counted filing of its committee (every-FEC-dollar spec §9, NEU-3156):
 -- the filing the row comes from is in `raw_filing`, counted, and the committee's.
 SELECT bundler.committee_id, bundler.bundler_name, bundler.file_num

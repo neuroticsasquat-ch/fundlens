@@ -1,3 +1,4 @@
+-- check: federal
 -- Every handoff of the cycle (fec/handoffs.csv) is of a committee `ccl` links principal (P) or
 -- authorized (A) to both its candidates, each a candidate of the cycle: a stale row fails the build
 -- instead of silently crediting no one (NEU-2126).

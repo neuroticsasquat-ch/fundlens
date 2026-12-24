@@ -1,3 +1,4 @@
+-- check: schema
 -- Every electioneering communication's spender is a committee of the cycle (NEU-2166): a row whose
 -- spender `cm` lacks is dropped (every-FEC-dollar spec §6.1), so one here would be spending no
 -- committee page can hold.

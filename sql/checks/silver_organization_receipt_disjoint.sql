@@ -1,3 +1,4 @@
+-- check: schema
 -- No organization receipt is also a contribution or a committee transfer: a source record is
 -- counted once, in one table (ADR-0011, NEU-2131).
 SELECT source_record_id, 'contribution' AS also_in

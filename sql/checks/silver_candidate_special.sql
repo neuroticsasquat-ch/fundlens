@@ -1,3 +1,4 @@
+-- check: federal
 -- No Senate special held beside a regular race for the same seat is left with no candidate while
 -- the regular race has one (NEU-2319). `cn` doesn't say which of the two races a filing is for, so
 -- only `special_candidates.csv` puts anyone in the special (02_candidate.sql): a special with no

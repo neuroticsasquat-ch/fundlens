@@ -1,3 +1,4 @@
+-- check: federal
 -- No conduit's or intermediary's side of an earmark is counted: the recipient's own row is
 -- (ADR-0004). A conduit's 24T never is. Nor is an intermediary's 24I, one whose OTHER_ID is a
 -- committee of the cycle other than a conduit and its filer, when the recipient itemized the gift

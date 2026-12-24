@@ -67,10 +67,12 @@ brace is written twice).
 A model or check puts the larger input on the left of each join: DuckDB builds the join on its
 right side as written (`connect`).
 Then it runs every `sql/checks/silver_*.sql`, each a query that must return no rows, and stops
-with `ChecksFailed` before anything is written if one returns any. Only then is each table
-written as one zstd Parquet part to the local silver path and dropped (`WRITTEN_FIRST` first,
-then the rest in model order), uploaded to R2 (replacing whatever else the partition held), and
-the `transformed` marker written.
+with `ChecksFailed` before anything is written if one returns any. Each of those files is marked on
+its first line as a rule of the silver schema, which every jurisdiction's build must pass, or a
+rule of FEC's, run for `US` only (`check_kind`; a state's transform is `transform.state`).
+Only then is each table written as one zstd Parquet part to the local silver path and dropped
+(`WRITTEN_FIRST` first, then the rest in model order), uploaded to R2 (replacing whatever else the
+partition held), and the `transformed` marker written.
 A `memory after <step>` line follows the views and each model, check, write and upload: the
 process's peak resident memory and its resident memory now (`fundlens.memory`), and DuckDB's own
 bytes in memory and spilled (`duckdb_memory()`), which an upload's line, the connection closed,
@@ -113,6 +115,10 @@ ROW_GROUP_ROWS = 488 * 2048
 CHUNK_BYTES = 1024 * 1024
 # Failing rows quoted per check in the error; the query itself finds the rest.
 SHOWN_ROWS = 5
+# A shared silver check's first line (state foundation spec §3.3): a rule of the silver schema, run
+# for every jurisdiction, or a rule of FEC's, run for `US` only.
+type CheckKind = Literal["schema", "federal"]
+_CHECK_KINDS: dict[str, CheckKind] = {"-- check: schema": "schema", "-- check: federal": "federal"}
 # A transaction's place in FEC's itemized files (`indiv`, `oth`, `pas2`): its filer, filing and
 # TRAN_ID there, and FEC's id for the row (NEU-2401).
 TRANSACTION_KEY = ("CMTE_ID", "FILE_NUM", "TRAN_ID", "SUB_ID")
@@ -521,23 +527,54 @@ def _register_unmatched(
         con.executemany("INSERT INTO unmatched_filing VALUES (?)", rows)
 
 
-def _models(sql_dir: Path) -> list[tuple[SilverTable, Path]]:
-    """The silver models in run order, each with the table it creates."""
+def silver_models(
+    sql_dir: Path, jurisdiction: str = paths.FEDERAL
+) -> list[tuple[SilverTable, Path]]:
+    """The silver models in run order, each with the table it creates: `sql/silver/*.sql` for
+    `US`, `sql/silver/<st>/*.sql` for a state."""
+    directory = sql_dir / "silver"
+    if jurisdiction != paths.FEDERAL:
+        directory /= jurisdiction.lower()
     tables: dict[str, SilverTable] = {table: table for table in get_args(SilverTable)}
     models: list[tuple[SilverTable, Path]] = []
-    for path in sorted((sql_dir / "silver").glob("*.sql")):
+    for path in sorted(directory.glob("*.sql")):
         table = tables.get(path.stem.partition("_")[2])
         if table is None:
             raise ValueError(f"{path.name} names no silver table")
         models.append((table, path))
     if not models:
-        raise ValueError(f"no silver models under {sql_dir}")
+        raise ValueError(f"no silver models under {directory}")
     return models
 
 
 def render(path: Path, params: Mapping[str, object]) -> str:
     """The SQL in `path` with its `{name}` parameters filled from `params`."""
     return path.read_text().format_map(params)
+
+
+def check_kind(path: Path) -> CheckKind:
+    """What the shared silver check at `path` states, from its first line; `ValueError` when it
+    is not marked."""
+    with path.open() as sql:
+        first = sql.readline().strip()
+    kind = _CHECK_KINDS.get(first)
+    if kind is None:
+        raise ValueError(f"{path.name} starts with no {' or '.join(map(repr, _CHECK_KINDS))} line")
+    return kind
+
+
+def silver_checks(sql_dir: Path, jurisdiction: str = paths.FEDERAL) -> list[Path]:
+    """The silver checks `jurisdiction`'s build must pass: every `sql/checks/silver_*.sql` for
+    `US`; for a state, those marked as the schema's, then its own, `sql/checks/<st>/silver_*.sql`.
+
+    Every shared file's mark is read whatever the jurisdiction, so an unmarked one stops the first
+    build that meets it.
+    """
+    kinds = {path: check_kind(path) for path in sorted((sql_dir / "checks").glob("silver_*.sql"))}
+    if jurisdiction == paths.FEDERAL:
+        return list(kinds)
+    own = sorted((sql_dir / "checks" / jurisdiction.lower()).glob("silver_*.sql"))
+    return [path for path, kind in kinds.items() if kind == "schema"] + own
 
 
 def check(
@@ -548,15 +585,22 @@ def check(
     tier: Literal["silver", "gold"],
     consequence: str,
     after: Callable[[str], None] | None = None,
+    jurisdiction: str = paths.FEDERAL,
 ) -> None:
-    """Run every `sql/checks/<tier>_*.sql`; raise `ChecksFailed` naming each that returned rows.
+    """Run every `sql/checks/<tier>_*.sql`, or for a state's silver those `silver_checks` gives;
+    raise `ChecksFailed` naming each that returned rows.
 
     `consequence` says what the failure spared ("nothing uploaded"); the gold loader reuses this
     with its own. `after`, when given, is called with each check's step name (`<tier> check
     <file>`) once its rows are fetched.
     """
     failures: list[str] = []
-    for path in sorted((sql_dir / "checks").glob(f"{tier}_*.sql")):
+    checks = (
+        silver_checks(sql_dir, jurisdiction)
+        if tier == "silver"
+        else sorted((sql_dir / "checks").glob(f"{tier}_*.sql"))
+    )
+    for path in checks:
         log.info("%s check %s", tier, path.name)
         rows = con.execute(render(path, params)).fetchmany(SHOWN_ROWS + 1)
         if after is not None:
@@ -574,7 +618,7 @@ def write_order(tables: list[SilverTable]) -> list[SilverTable]:
     return sorted(tables, key=lambda table: table not in WRITTEN_FIRST)
 
 
-def _log_memory(step: str, con: duckdb.DuckDBPyConnection | None = None) -> None:
+def log_memory(step: str, con: duckdb.DuckDBPyConnection | None = None) -> None:
     """Log `memory after <step>`: the process's peak resident memory and its resident memory now,
     then, given `con`, what DuckDB holds in memory and has spilled, all in GiB (NEU-2408)."""
     resident, peak = resident_and_peak_gib()
@@ -761,7 +805,7 @@ def _parse_raw_filings(
         paper = raw_filings.ensure_paper_parsed(reading, store, work=work, on_day=_log_day_read)
         if paper is not None:
             days.append(paper)
-        _log_memory(f"raw filings {cycle}", reading)
+        log_memory(f"raw filings {cycle}", reading)
     fresh = sum(day.parsed_now for day in days)
     log.info("raw filings %d: %d days in bronze, %d read now", cycle, len(days), fresh)
     return days
@@ -924,7 +968,13 @@ def _log_bundlers(con: duckdb.DuckDBPyConnection, cycle: int) -> None:
 
 
 def _write(
-    con: duckdb.DuckDBPyConnection, table: SilverTable, *, cycle: int, build_id: str, data_dir: Path
+    con: duckdb.DuckDBPyConnection,
+    table: SilverTable,
+    *,
+    cycle: int,
+    build_id: str,
+    data_dir: Path,
+    jurisdiction: str,
 ) -> tuple[str, Path, int]:
     """Write `table` as one zstd Parquet part to the local silver path, then drop it, so memory
     holds only the tables still to write; its key, path and rows.
@@ -933,7 +983,8 @@ def _write(
     a donor_id rewrite (`resolve.crosswalk`) put there.
     """
     log.info("write %s %d", table, cycle)
-    key = f"{paths.silver_partition(table, cycle, build_id)}/{paths.part(0)}"
+    partition = paths.silver_partition(table, cycle, build_id, jurisdiction)
+    key = f"{partition}/{paths.part(0)}"
     local = paths.local_path(data_dir, key)
     shutil.rmtree(local.parent, ignore_errors=True)
     local.parent.mkdir(parents=True, exist_ok=True)
@@ -944,6 +995,70 @@ def _write(
     [(rows,)] = con.execute(f"SELECT count(*) FROM {table}").fetchall()
     con.execute(f"DROP TABLE {table}")
     return key, local, rows
+
+
+def write_tables(
+    con: duckdb.DuckDBPyConnection,
+    tables: list[SilverTable],
+    *,
+    cycle: int,
+    build_id: str,
+    data_dir: Path,
+    jurisdiction: str = paths.FEDERAL,
+) -> dict[SilverTable, tuple[str, Path, int]]:
+    """Each of `tables` written to its local silver part and dropped, `write_order`'s first; per
+    table its key, path and rows."""
+    written: dict[SilverTable, tuple[str, Path, int]] = {}
+    for table in write_order(tables):
+        written[table] = _write(
+            con,
+            table,
+            cycle=cycle,
+            build_id=build_id,
+            data_dir=data_dir,
+            jurisdiction=jurisdiction,
+        )
+        log_memory(f"write {table} {cycle}", con)
+    return written
+
+
+def upload_silver(
+    store: R2,
+    written: Mapping[SilverTable, tuple[str, Path, int]],
+    *,
+    cycle: int,
+    build_id: str,
+    data_dir: Path,
+    started_at: datetime,
+    jurisdiction: str = paths.FEDERAL,
+) -> Transformed:
+    """Upload what `write_tables` wrote, write the `transformed` marker and drop the cycle's local
+    bronze."""
+    for key, local, _ in written.values():
+        log.info("upload %s", key)
+        prefix = key.rsplit("/", 1)[0] + "/"
+        stale = set(store.list_keys(prefix)) - {key}
+        store.put(key, local)
+        # A build transformed again: whatever else its partition held is gone, the rewrite
+        # sentinel of a donor_id rewrite that died among it.
+        store.delete_keys(sorted(stale))
+        log_memory(f"upload {key}")
+    row_counts = {table: rows for table, (_, _, rows) in written.items()}
+    markers.write(
+        "transformed",
+        store,
+        cycle=cycle,
+        build_id=build_id,
+        started_at=started_at,
+        finished_at=datetime.now(UTC),
+        row_counts=row_counts,
+        jurisdiction=jurisdiction,
+    )
+    # Its silver is in R2 now, and the next extract compares against R2's object metadata, not
+    # this copy: the current cycle's bronze has done its job (spec §3.4, NEU-3160).
+    bronze = paths.local_path(data_dir, paths.bronze_cycle_dir(cycle, jurisdiction))
+    shutil.rmtree(bronze, ignore_errors=True)
+    return Transformed(row_counts, [key for key, _, _ in written.values()])
 
 
 def transform(
@@ -962,11 +1077,11 @@ def transform(
     when a check fails, in both cases before anything is written.
     """
     started_at = datetime.now(UTC)
-    models = _models(sql_dir)
+    models = silver_models(sql_dir)
     scratch = paths.scratch_dir(data_dir)
     work = scratch / f"transform-{cycle}-{build_id}"
     work.mkdir(parents=True, exist_ok=True)
-    bronze_local = paths.local_path(data_dir, f"bronze/cycle={cycle}")
+    bronze_local = paths.local_path(data_dir, paths.bronze_cycle_dir(cycle))
     params = {
         "cycle": cycle,
         "build_id": build_id,
@@ -997,16 +1112,16 @@ def transform(
             normalize.register(con)
             lines.register(con)
             spending.register(con)
-            _log_memory(f"views {cycle}", con)
+            log_memory(f"views {cycle}", con)
             for table, path in models:
                 log.info("silver %s %d: %s", table, cycle, path.name)
                 con.execute(render(path, params))
-                _log_memory(f"silver {table} {cycle}", con)
+                log_memory(f"silver {table} {cycle}", con)
                 if table == "raw_filing":
                     _apply_raw_filings(
                         con, store, parsed, work=work, sql_dir=sql_dir, params=params
                     )
-                    _log_memory(f"raw receipts {cycle}", con)
+                    log_memory(f"raw receipts {cycle}", con)
                     _register_target_records(con, store, parsed, work=work)
             check(
                 con,
@@ -1014,7 +1129,7 @@ def transform(
                 params,
                 tier="silver",
                 consequence="nothing uploaded",
-                after=lambda step: _log_memory(step, con),
+                after=lambda step: log_memory(step, con),
             )
             _log_spending(con, cycle)
             _log_ie_24_48(con, cycle)
@@ -1025,34 +1140,20 @@ def transform(
             _log_loans(con, cycle)
             _log_debts(con, cycle)
             _log_bundlers(con, cycle)
-            written: dict[SilverTable, tuple[str, Path, int]] = {}
-            for table in write_order([table for table, _ in models]):
-                written[table] = _write(
-                    con, table, cycle=cycle, build_id=build_id, data_dir=data_dir
-                )
-                _log_memory(f"write {table} {cycle}", con)
+            written = write_tables(
+                con,
+                [table for table, _ in models],
+                cycle=cycle,
+                build_id=build_id,
+                data_dir=data_dir,
+            )
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    for key, local, _ in written.values():
-        log.info("upload %s", key)
-        prefix = key.rsplit("/", 1)[0] + "/"
-        stale = set(store.list_keys(prefix)) - {key}
-        store.put(key, local)
-        # A build transformed again: whatever else its partition held is gone, the rewrite
-        # sentinel of a donor_id rewrite that died among it.
-        store.delete_keys(sorted(stale))
-        _log_memory(f"upload {key}")
-    row_counts = {table: rows for table, (_, _, rows) in written.items()}
-    markers.write(
-        "transformed",
+    return upload_silver(
         store,
+        written,
         cycle=cycle,
         build_id=build_id,
+        data_dir=data_dir,
         started_at=started_at,
-        finished_at=datetime.now(UTC),
-        row_counts=row_counts,
     )
-    # Its silver is in R2 now, and the next extract compares against R2's object metadata, not
-    # this copy: the current cycle's bronze has done its job (spec §3.4, NEU-3160).
-    shutil.rmtree(bronze_local, ignore_errors=True)
-    return Transformed(row_counts, [key for key, _, _ in written.values()])

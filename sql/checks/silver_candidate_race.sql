@@ -1,3 +1,4 @@
+-- check: federal
 -- Every candidate standing this cycle has a race, or is a filing `fundlens seats --report`
 -- recorded in app.unmatched_filing as matching no seat (spec §5.2). Standing this cycle is
 -- 02_candidate.sql's rule: a filing for this cycle's year or the odd year before it, a House

@@ -1,3 +1,4 @@
+-- check: federal
 -- A row is marked non-contribution-account money exactly when it is a type 10, 10J or 20Y to or
 -- from a hybrid PAC (committee type V or W), or a 24I there whose memo begins
 -- "* NON-CONTRIBUTION ACCOUNT", or a 10 or 10J at any committee whose memo begins, after any

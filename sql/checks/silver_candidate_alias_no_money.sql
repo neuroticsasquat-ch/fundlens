@@ -1,3 +1,4 @@
+-- check: schema
 -- No candidate alias (NEU-2127) holds money: gold leaves aliases out of every race and total, so
 -- money on one would vanish from them. Spending is credited by the same rule (NEU-2152).
 SELECT 'contribution' AS source, candidate_id, count(*) AS row_count

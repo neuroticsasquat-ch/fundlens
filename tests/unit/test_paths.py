@@ -100,6 +100,11 @@ JURISDICTION_KEYS: list[tuple[Callable[..., str], str, str]] = [
         f"silver/contribution/jurisdiction=MA/cycle=2024/build={BUILD}/_rewriting",
     ),
     (
+        partial(paths.bronze_cycle_dir, 2024),
+        "bronze/cycle=2024/",
+        "bronze/jurisdiction=MA/cycle=2024/",
+    ),
+    (
         partial(paths.markers_dir, 2024),
         "markers/cycle=2024/",
         "markers/jurisdiction=MA/cycle=2024/",

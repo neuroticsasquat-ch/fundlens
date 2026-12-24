@@ -1,3 +1,4 @@
+-- check: federal
 -- No MEMO_CD = 'X' memo line is counted (ADR-0004) but an orphaned attribution, the only record
 -- of an LLC's or trust's gift (`orphaned_attribution`, 04_contribution.sql, NEU-2198): not as a
 -- contribution, an organization receipt or a committee's gift. The silver tables keep no memo code,

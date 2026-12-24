@@ -125,9 +125,14 @@ def _cycle_segment(cycle: int, jurisdiction: str) -> str:
     return f"{state}cycle={cycle}/"
 
 
+def bronze_cycle_dir(cycle: int, jurisdiction: str = FEDERAL) -> str:
+    """Every download of every file of one cycle: `bronze/cycle=<c>/`."""
+    return f"bronze/{_cycle_segment(cycle, jurisdiction)}"
+
+
 def bronze_dir(cycle: int, file: str, jurisdiction: str = FEDERAL) -> str:
     """Every download of one bulk file for one cycle: `bronze/cycle=<c>/<file>/`."""
-    return f"bronze/{_cycle_segment(cycle, jurisdiction)}{file}/"
+    return f"{bronze_cycle_dir(cycle, jurisdiction)}{file}/"
 
 
 def bronze_zip(cycle: int, file: str, download_date: date, jurisdiction: str = FEDERAL) -> str:

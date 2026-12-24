@@ -1,3 +1,4 @@
+-- check: federal
 -- No counted row is on a superseded filing (NEU-2196): no contribution, organization receipt or
 -- committee transfer is read from an `indiv` row of a filing a later amendment supersedes
 -- (`superseded_filing`, 04_contribution.sql). Each table's `oth` rows are not judged: the rule

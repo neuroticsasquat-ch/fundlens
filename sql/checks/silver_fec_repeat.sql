@@ -1,3 +1,4 @@
+-- check: federal
 -- No counted row is one FEC's file repeats (NEU-2401): no silver table built from the itemized
 -- files holds a row of `indiv_repeat`, `oth_repeat`, `pas2_repeat` or `oppexp_repeat` (the
 -- transform runner's `_drop_fec_repeats`), a transaction's second, third or fourth row on its
