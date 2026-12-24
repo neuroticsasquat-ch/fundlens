@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta, timezone
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -58,6 +59,82 @@ BUILD = "20261102T030000Z"
 )
 def test_builds_every_example_path_in_the_spec(built: str, expected: str) -> None:
     assert built == expected
+
+
+# Every key that belongs to a jurisdiction: how to build it, the federal key, which must never
+# change, and a state's form of it (ADR-0015).
+JURISDICTION_KEYS: list[tuple[Callable[..., str], str, str]] = [
+    (
+        partial(paths.bronze_dir, 2024, "reports"),
+        "bronze/cycle=2024/reports/",
+        "bronze/jurisdiction=MA/cycle=2024/reports/",
+    ),
+    (
+        partial(paths.bronze_zip, 2024, "reports", date(2026, 11, 2)),
+        "bronze/cycle=2024/reports/2026-11-02.zip",
+        "bronze/jurisdiction=MA/cycle=2024/reports/2026-11-02.zip",
+    ),
+    (
+        partial(paths.bronze_csv, 2024, "reports", date(2026, 11, 2)),
+        "bronze/cycle=2024/reports/2026-11-02.csv",
+        "bronze/jurisdiction=MA/cycle=2024/reports/2026-11-02.csv",
+    ),
+    (
+        partial(paths.silver_cycle_dir, "contribution", 2024),
+        "silver/contribution/cycle=2024/",
+        "silver/contribution/jurisdiction=MA/cycle=2024/",
+    ),
+    (
+        partial(paths.silver_partition, "committee", 2024, BUILD),
+        f"silver/committee/cycle=2024/build={BUILD}",
+        f"silver/committee/jurisdiction=MA/cycle=2024/build={BUILD}",
+    ),
+    (
+        partial(paths.silver_bucket, 2024, BUILD, 255),
+        f"silver/contribution/cycle=2024/build={BUILD}/bucket=ff",
+        f"silver/contribution/jurisdiction=MA/cycle=2024/build={BUILD}/bucket=ff",
+    ),
+    (
+        partial(paths.rewrite_sentinel, 2024, BUILD),
+        f"silver/contribution/cycle=2024/build={BUILD}/_rewriting",
+        f"silver/contribution/jurisdiction=MA/cycle=2024/build={BUILD}/_rewriting",
+    ),
+    (
+        partial(paths.markers_dir, 2024),
+        "markers/cycle=2024/",
+        "markers/jurisdiction=MA/cycle=2024/",
+    ),
+    (
+        partial(paths.marker, 2024, BUILD, "transformed"),
+        f"markers/cycle=2024/build={BUILD}/transformed.json",
+        f"markers/jurisdiction=MA/cycle=2024/build={BUILD}/transformed.json",
+    ),
+]
+
+
+@pytest.mark.parametrize(("key", "federal", "state"), JURISDICTION_KEYS)
+def test_a_federal_key_is_as_it_was_and_a_states_names_it_before_the_cycle(
+    key: Callable[..., str], federal: str, state: str
+) -> None:
+    assert key() == federal
+    assert key(jurisdiction="US") == federal
+    assert key(jurisdiction="MA") == state
+
+
+@pytest.mark.parametrize("jurisdiction", ["ma", "", "MASS", "M/"])
+def test_rejects_a_jurisdiction_that_is_not_two_capital_letters(jurisdiction: str) -> None:
+    with pytest.raises(ValueError, match="jurisdiction"):
+        paths.marker(2024, BUILD, "transformed", jurisdiction=jurisdiction)
+
+
+@pytest.mark.parametrize(("key", "federal", "state"), JURISDICTION_KEYS)
+def test_reads_the_jurisdiction_cycle_and_build_back_from_a_key(
+    key: Callable[..., str], federal: str, state: str
+) -> None:
+    assert paths.jurisdiction_of(federal) == "US"
+    assert paths.jurisdiction_of(state) == "MA"
+    assert paths.cycle_of(state) == paths.cycle_of(federal)
+    assert paths.build_of(state) == paths.build_of(federal)
 
 
 @pytest.mark.parametrize(

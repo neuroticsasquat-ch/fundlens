@@ -131,10 +131,10 @@ def run_record(store: R2, version: str) -> RunRecord | None:
 
 
 def transformed_builds(store: R2) -> dict[int, str]:
-    """Every cycle with a transformed build, and its newest one, in cycle order."""
+    """Every cycle with a transformed federal build, and its newest one, in cycle order."""
     builds: dict[int, str] = {}
     for key in store.list_keys(paths.MARKERS_PREFIX):
-        if not key.endswith("/transformed.json"):
+        if not key.endswith("/transformed.json") or paths.jurisdiction_of(key) != paths.FEDERAL:
             continue
         cycle, build = paths.cycle_of(key), paths.build_of(key)
         if cycle is not None and build is not None:
