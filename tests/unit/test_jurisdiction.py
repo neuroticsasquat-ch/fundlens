@@ -73,14 +73,6 @@ def test_a_command_with_no_state_step_refuses_a_state(command: str, fake_state: 
     assert f"`{command}` does not run for XX yet" in result.output
 
 
-@pytest.mark.parametrize("command", ["transform", "load", "publish"])
-def test_massachusetts_has_nothing_to_transform_load_or_publish_yet(command: str) -> None:
-    result = invoke(command, "MA")
-
-    assert result.exit_code == 2, result.output
-    assert f"`{command}` does not run for MA yet" in result.output
-
-
 def test_a_rollback_takes_no_state(fake_state: None) -> None:
     result = CliRunner().invoke(
         cli.app, ["publish", "--rollback", "--jurisdiction", "XX"], env={"COLUMNS": "200"}

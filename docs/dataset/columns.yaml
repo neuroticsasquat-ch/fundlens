@@ -125,12 +125,18 @@ committee:
     state: Its state.
     zip: Its ZIP code.
     designation: The FEC committee designation (`P` principal, `A` authorized, `J` joint fundraiser, `D` leadership PAC …).
-    type: The FEC committee type (`H`, `S`, `P` candidate committees, `Q`, `N` PACs, `O` super PAC, `V`, `W` hybrid PACs …).
+    type: >-
+      The FEC committee type (`H`, `S`, `P` candidate committees, `Q`, `N` PACs, `O` super PAC, `V`,
+      `W` hybrid PACs …). A state's committee has the FEC's code for its kind, or, where the FEC has
+      none, `CAND` (a candidate for an office other than House or Senate), `BM` (a ballot measure
+      committee) or `SF` (a segregated fund: a recount, an inauguration, a legal defense).
     party: The FEC party code.
     filing_frequency: The FEC filing frequency (`Q` quarterly, `M` monthly, `T` terminated …).
     org_type: The FEC interest group category of a connected organization (`C` corporation, `L` labor …).
     connected_org: The name of its connected organization.
-    candidate_id: The id of the candidate the committee master file names for it.
+    candidate_id: >-
+      The id of the candidate the committee master file names for it, or, in a state's files, of the
+      candidate whose committee or segregated fund it is.
     is_conduit: True for a conduit (ActBlue, WinRed …), which forwards earmarked contributions.
 
 candidate:
@@ -146,9 +152,14 @@ candidate:
     name: The candidate's name, as the FEC lists it.
     party: The FEC party code.
     election_year: The election year of the candidate's filing.
-    office: The office sought, `H` House, `S` Senate or `P` President.
+    office: >-
+      The office sought, `H` House, `S` Senate or `P` President. In a state's files `H` and `S` are
+      its own legislature's, and any other office is a word (`statewide`, `governors_council`,
+      `mayor` …).
     state: The state, two letters.
-    district: The House district, two digits; `00` for an at-large seat, the Senate and President.
+    district: >-
+      The House district, two digits; `00` for an at-large seat, the Senate and President. In a
+      state's files, its regulator's code for the district or place.
     incumbent_challenger_open: The FEC incumbent/challenger status (`I`, `C`, `O`).
     status: The FEC candidate status (`C` statutory candidate, `N` not yet, `P` prior cycle …).
     principal_committee_id: The id of the candidate's principal campaign committee.
@@ -170,7 +181,7 @@ candidate_committee_link:
     committee_id: The committee's id, the FEC's or a state's `<ST>-<the regulator's id>`.
     source: Where the row comes from, `fec` for a federal row; a state's rows name its regulator.
     jurisdiction: The regulator whose rules and ids the row follows, `US` (the FEC) or a state's two letters.
-    committee_type: The FEC committee type of the committee.
+    committee_type: The committee's type, as `committee` has it.
     designation: The FEC committee designation of the link (`P` principal, `A` authorized …).
     linkage_id: The FEC's id of the link; null for a link read from the master files.
 

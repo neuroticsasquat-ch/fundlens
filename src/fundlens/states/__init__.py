@@ -15,6 +15,7 @@ from fundlens.states.base import Inputs as Inputs
 from fundlens.states.base import MoneyKind as MoneyKind
 from fundlens.states.base import State as State
 from fundlens.states.ma.extract import extract as extract_ma
+from fundlens.states.ma.inputs import register as register_ma
 
 # Each state by its code.
 STATES: dict[str, State] = {
@@ -33,6 +34,7 @@ STATES: dict[str, State] = {
                 "electioneering_communication",
             }
         ),
+        register=register_ma,
         extract=extract_ma,
     ),
 }

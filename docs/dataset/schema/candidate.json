@@ -66,7 +66,7 @@
       "x-duckdb-type": "SMALLINT"
     },
     "office": {
-      "description": "The office sought, `H` House, `S` Senate or `P` President.",
+      "description": "The office sought, `H` House, `S` Senate or `P` President. In a state's files `H` and `S` are its own legislature's, and any other office is a word (`statewide`, `governors_council`, `mayor` …).",
       "type": [
         "string",
         "null"
@@ -82,7 +82,7 @@
       "x-duckdb-type": "VARCHAR"
     },
     "district": {
-      "description": "The House district, two digits; `00` for an at-large seat, the Senate and President.",
+      "description": "The House district, two digits; `00` for an at-large seat, the Senate and President. In a state's files, its regulator's code for the district or place.",
       "type": [
         "string",
         "null"

@@ -51,7 +51,7 @@
       "x-duckdb-type": "VARCHAR"
     },
     "committee_type": {
-      "description": "The FEC committee type of the committee.",
+      "description": "The committee's type, as `committee` has it.",
       "type": [
         "string",
         "null"

@@ -1,7 +1,10 @@
-// FEC's committee codes (`cm`'s CMTE_TP and CMTE_DSGN) as words, and the conduits by name.
+// FEC's committee codes (`cm`'s CMTE_TP and CMTE_DSGN) as words, with fundlens's own codes for the
+// kinds only a state has (sql/silver/ma/01_committee.sql), and the conduits by name.
 
 const TYPES: Record<string, string> = {
+  BM: "Ballot measure committee",
   C: "Communication cost",
+  CAND: "State or local campaign",
   D: "Delegate committee",
   E: "Electioneering communication",
   H: "House campaign",
@@ -11,6 +14,7 @@ const TYPES: Record<string, string> = {
   P: "Presidential campaign",
   Q: "PAC, qualified",
   S: "Senate campaign",
+  SF: "Recount, inaugural or legal fund",
   U: "Single-candidate independent expenditure",
   V: "Hybrid PAC, nonqualified",
   W: "Hybrid PAC, qualified",

@@ -4,6 +4,14 @@ Every change to the dataset's tables or columns, newest first: a table or column
 renamed or retyped, or a column whose meaning changed. Each entry is dated by the change's merge
 and reaches the bucket with the next snapshot. Each table's schema is at `schema/<table>.json`.
 
+## 2026-12-25 — a state's committee types and offices
+
+No column added or dropped, and no federal row changes. In a state's files `committee.type` and
+`candidate_committee_link.committee_type` may be `CAND`, `BM` or `SF`, kinds the FEC has no code
+for; `candidate.office` may be a word (`mayor`); and `candidate.district` is the regulator's code.
+The README's [Massachusetts](README.md#massachusetts) section lists them. No state's files are
+published yet.
+
 ## 2026-12-25 — state files, and `donor.total_federal`
 
 **State files.** A state's tables are at `<table>/jurisdiction=<ST>/cycle=<c>/`, from that state's

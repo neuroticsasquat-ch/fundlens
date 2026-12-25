@@ -237,6 +237,18 @@ No files are published yet; they appear with the first snapshot that holds them.
 
 - **Source:** the [Office of Campaign and Political Finance](https://www.ocpf.us) (OCPF), from the
   files and API it publishes. Its report files start in 2002. `source` is `ocpf`.
+- **Committees and candidates:** OCPF gives a candidate and their committee one number, so both have
+  one id, and a candidate with no committee has a `committee` row in their own name. A candidate's
+  office and district are those of their latest report in the cycle. `treasurer`, the address and
+  `party` are as OCPF has them on the day of the build, since its reports do not carry them.
+- **Offices:** `H` House, `S` Senate, `statewide` (its `district` tells governor `1109`, lieutenant
+  governor `1110`, attorney general `1111`, secretary of state `1112`, treasurer `1113` and auditor
+  `1114` apart), `governors_council`, `district_attorney`, `sheriff`, `clerk_of_courts`,
+  `supreme_judicial_court_clerk`, `superior_court_civil_clerk`, `superior_court_criminal_clerk`,
+  `register_of_deeds`, `register_of_probate`, `county_commissioner`, `county_treasurer`,
+  `assembly_of_delegates` (Barnstable County's), `mayor` and `city_council`. `district` is OCPF's
+  [code](https://api.ocpf.us/districts); a candidate whose account still names a district of an
+  earlier map keeps that map's code, which the list no longer has.
 - **Terms:** CC BY 4.0 covers fundlens's work, as for the rest of the dataset. A keyword search of
   M.G.L. c. 55 §§1–37 found no limit on the use of contributor information. That is not a legal
   opinion.

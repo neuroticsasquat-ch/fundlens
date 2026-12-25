@@ -2,6 +2,7 @@
 MinIO (state foundation spec §3.3, NEU-3119)."""
 
 import logging
+import re
 import shutil
 from collections.abc import Iterator
 from pathlib import Path
@@ -28,9 +29,18 @@ SELECT
     'xx' AS source,
     '{jurisdiction}' AS jurisdiction,
     name,
-    CAST(NULL AS VARCHAR) AS candidate_id,
-    CAST(NULL AS VARCHAR) AS designation,
-    CAST(NULL AS VARCHAR) AS type,
+    NULL::VARCHAR AS treasurer,
+    NULL::VARCHAR AS street,
+    NULL::VARCHAR AS city,
+    NULL::VARCHAR AS state,
+    NULL::VARCHAR AS zip,
+    NULL::VARCHAR AS designation,
+    NULL::VARCHAR AS type,
+    NULL::VARCHAR AS party,
+    NULL::VARCHAR AS filing_frequency,
+    NULL::VARCHAR AS org_type,
+    NULL::VARCHAR AS connected_org,
+    NULL::VARCHAR AS candidate_id,
     false AS is_conduit
 FROM xx_filers;
 """
@@ -139,6 +149,29 @@ def test_a_state_build_that_fails_a_check_uploads_nothing(
     assert check in str(result.exception)
     assert store.list_keys("silver/") == []
     assert not markers.exists("transformed", store, cycle=2024, build_id=BUILD, jurisdiction="XX")
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        ("    NULL::VARCHAR AS zip,\n", "", r"lacks \[\('zip', 'VARCHAR'\)\]"),
+        ("CAST({cycle} AS INTEGER)", "CAST({cycle} AS BIGINT)", r"adds \[\('cycle', 'BIGINT'\)\]"),
+    ],
+    ids=["a missing column", "a mistyped column"],
+)
+def test_a_model_without_its_tables_canonical_columns_fails(
+    xx: None, store: R2, tmp_path: Path, old: str, new: str, message: str
+) -> None:
+    assert old in COMMITTEE
+    model = tmp_path / "sql" / "silver" / "xx" / "01_committee.sql"
+    model.write_text(COMMITTEE.replace(old, new))
+    put_filers(store, "1,Example")
+
+    result = transform()
+
+    assert isinstance(result.exception, ValueError), result.output
+    assert re.search(message, str(result.exception))
+    assert store.list_keys("silver/") == []
 
 
 def test_a_state_transform_of_an_odd_year_is_a_usage_error(xx: None) -> None:
