@@ -4,6 +4,18 @@ Every change to the dataset's tables or columns, newest first: a table or column
 renamed or retyped, or a column whose meaning changed. Each entry is dated by the change's merge
 and reaches the bucket with the next snapshot. Each table's schema is at `schema/<table>.json`.
 
+## 2026-12-25 — state files, and `donor.total_federal`
+
+**State files.** A state's tables are at `<table>/jurisdiction=<ST>/cycle=<c>/`, from that state's
+first build. Federal paths do not change, so `<table>/cycle=*/` reads the rows it always did. In
+`manifest.json` a state's files are under `jurisdictions.<ST>`, apart from `tables`, which stays
+federal. No state's files are published yet.
+
+**`donor.total_federal` added**, and **a changed meaning** on `donor.total_all_cycles`: a donor's
+total includes state giving once a state's contributors are joined to donors. `total_federal` is
+the federal part of it. Until then the two are equal. `donor.parquet` and `crosswalk.parquet` are
+shared by every jurisdiction.
+
 ## 2026-12-23 — a `debt`'s `balance` is every line of its latest report
 
 No column added or dropped; **a changed meaning** on `debt`'s `balance`. A report can list one debt,

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://data.fundlens.org/v1/schema/reported_total.json",
   "title": "reported_total",
-  "description": "One committee's reported totals for a cycle: what it raised, spent, holds and owes, as the FEC's summary files give them, cycle to date. FEC's figures as filed: a blank is null, a filed 0 is 0, nothing is netted or corrected. Never add one to `contribution` amounts: a reported total already holds the itemized money those rows itemize. From 2008 from `committee_summary`, a Form 5 or Form 7 filer's blank figures from `webk`; 1996–2006 from `webk`, which holds no House or Senate campaign committee; none before 1996. A column a cycle's file lacks is null. Partitioned by cycle.",
+  "description": "One committee's reported totals for a cycle: what it raised, spent, holds and owes, as the FEC's summary files give them, cycle to date. FEC's figures as filed: a blank is null, a filed 0 is 0, nothing is netted or corrected. Never add one to `contribution` amounts: a reported total already holds the itemized money those rows itemize. From 2008 from `committee_summary`, a Form 5 or Form 7 filer's blank figures from `webk`; 1996–2006 from `webk`, which holds no House or Senate campaign committee; none before 1996. A column a cycle's file lacks is null. Partitioned by cycle. In a state's files, the totals its regulator's reports carry.",
   "x-key": [
     "cycle",
     "committee_id"
@@ -18,7 +18,7 @@
       "x-duckdb-type": "INTEGER"
     },
     "source": {
-      "description": "Where the row comes from. `fec` for every row of v1.",
+      "description": "Where the row comes from, `fec` for a federal row; a state's rows name its regulator.",
       "type": [
         "string",
         "null"
@@ -26,7 +26,7 @@
       "x-duckdb-type": "VARCHAR"
     },
     "jurisdiction": {
-      "description": "The regulator whose rules and ids the row follows. `US` (the FEC) for every row of v1.",
+      "description": "The regulator whose rules and ids the row follows, `US` (the FEC) or a state's two letters.",
       "type": [
         "string",
         "null"
@@ -42,7 +42,7 @@
       "x-duckdb-type": "VARCHAR"
     },
     "committee_id": {
-      "description": "The committee's FEC id.",
+      "description": "The committee's id, the FEC's or a state's `<ST>-<the regulator's id>`.",
       "type": [
         "string",
         "null"

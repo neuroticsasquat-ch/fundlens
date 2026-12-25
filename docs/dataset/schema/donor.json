@@ -65,7 +65,15 @@
       "x-duckdb-type": "VARCHAR"
     },
     "total_all_cycles": {
-      "description": "The donor's contributions in dollars in every cycle, refunds netted.",
+      "description": "The donor's contributions in dollars in every cycle and jurisdiction, refunds netted. State giving is in it once fundlens joins a state's contributors to donors.",
+      "type": [
+        "number",
+        "null"
+      ],
+      "x-duckdb-type": "DECIMAL(16,2)"
+    },
+    "total_federal": {
+      "description": "The federal part of `total_all_cycles`: the donor's contributions reported to the FEC, in every cycle, refunds netted.",
       "type": [
         "number",
         "null"
@@ -106,6 +114,7 @@
     "state",
     "zip5",
     "total_all_cycles",
+    "total_federal",
     "first_cycle",
     "last_cycle",
     "contributor_key_count"

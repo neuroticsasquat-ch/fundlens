@@ -270,6 +270,23 @@ def test_a_snapshot_lays_out_every_table_by_cycle_with_a_manifest_of_its_rows(
         assert served.get("ContentType") == "application/json", key
 
 
+def test_total_federal_is_a_donors_total_where_no_state_is_live(
+    taken: Taken, tmp_path: Path
+) -> None:
+    local = taken.public.download_to(
+        paths.dataset_snapshot(DAY) + dataset.DONOR, tmp_path / dataset.DONOR
+    )
+
+    with duckdb.connect() as con:
+        row = con.execute(
+            "SELECT count(*), count(*) FILTER (WHERE total_federal IS DISTINCT FROM"
+            f" total_all_cycles) FROM {literal(local)}"
+        ).fetchone()
+
+    assert row is not None and row[0] > 0 and row[1] == 0
+    assert manifest(taken.public, paths.dataset_snapshot(DAY)).jurisdictions == {}
+
+
 def test_the_snapshot_pass_copies_several_objects_at_a_time(taken: Taken) -> None:
     assert taken.most_in_flight["snapshot"] >= 2
 

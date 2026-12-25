@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://data.fundlens.org/v1/schema/race.json",
   "title": "race",
-  "description": "One contest for one seat in one cycle: every House district, the Senate seats up and their specials, and President every fourth year. Partitioned by cycle.",
+  "description": "One contest for one seat in one cycle: every House district, the Senate seats up and their specials, and President every fourth year. Partitioned by cycle. The `race_id`, `office`, `district` and `slug` formats below are the FEC's: a state's files hold its own offices and district codes, their ids starting `<ST>-`.",
   "x-key": [
     "race_id"
   ],
@@ -25,7 +25,7 @@
       "x-duckdb-type": "INTEGER"
     },
     "jurisdiction": {
-      "description": "The regulator whose rules and ids the row follows. `US` (the FEC) for every row of v1.",
+      "description": "The regulator whose rules and ids the row follows, `US` (the FEC) or a state's two letters.",
       "type": [
         "string",
         "null"

@@ -5,7 +5,8 @@ Parquet files: contributions, committees, candidates, races, committee transfers
 gifts, independent expenditures, electioneering communications, committees' spending, the
 totals committees report, leadership PACs, lobbyist-run PACs, lobbyist bundling reports and the electronic filings behind them, with
 **individual donors resolved** across the name, employer and address variants they are reported
-under. It is the data behind [fundlens.org](https://fundlens.org).
+under. It is the data behind [fundlens.org](https://fundlens.org). State money is published
+beside it, in [files of its own](#states).
 
 Served from `https://data.fundlens.org/v1/`. License: [CC BY 4.0](LICENSE). Read the
 [notice on contributor information](#notice-contributor-information-and-the-fec) before you use
@@ -42,7 +43,7 @@ Every column of every table is described in its JSON Schema, `schema/<table>.jso
 example [`schema/contribution.json`](schema/contribution.json)), and every change to them is in
 the [changelog](CHANGELOG.md). Beside the tables, a snapshot holds
 `overrides.yaml`, the hand-reviewed merges and splits of donors applied after resolution, and
-`manifest.json`.
+`manifest.json`. The paths above are federal; a state's are under [States](#states).
 
 A few things to know before you add anything up:
 
@@ -127,8 +128,10 @@ split. Resolution is scored against DIME (Bonica, Stanford): `manifest.json` giv
 A snapshot is taken weekly, after the Sunday run, at `v1/<YYYY-MM-DD>/`. The newest 8 are kept.
 `v1/latest/` is a copy of the newest.
 
-Each snapshot's `manifest.json` lists its live build per cycle, every file with its row count,
-size and SHA-256, and the resolution scores (null until the live model is scored). Paths in it
+Each snapshot's `manifest.json` lists its live build per cycle, every file with its size and
+SHA-256, each table's row count, and the resolution scores (null until the live model is scored).
+`cycles` and `tables` are federal (with `donor` and `crosswalk`, which are shared);
+`jurisdictions` has each state's own. Paths in it
 are relative to the snapshot, so they hold for `latest/` too. A table added to the dataset
 recently may have no files for a cycle not yet rebuilt since: the manifest lists exactly the files
 that exist, so read a table's cycles from its files, not from `cycles`. Abridged, with made-up
@@ -140,6 +143,7 @@ values:
   "build_id": "20261122T030000Z",
   "cycles": {"2024": "20261122T030000Z"},
   "tables": {"race": {"rows": 470, "files": [{"path": "race/cycle=2024/part-0000.parquet", "sha256": "…", "bytes": 9876}]}},
+  "jurisdictions": {},
   "overrides": {"path": "overrides.yaml", "sha256": "…", "bytes": 1234},
   "precision": 0.97,
   "recall": 0.95,
@@ -192,11 +196,54 @@ file against the manifest:
 ```sh
 base=https://data.fundlens.org/v1/latest
 curl -fsS -o manifest.json "$base/manifest.json"
-jq -r '.tables[].files[].path, .overrides.path' manifest.json | while read -r path; do
+jq -r '(.tables, .jurisdictions[]?.tables | .[].files[].path), .overrides.path' manifest.json |
+while read -r path; do
   curl -fsS --retry 5 --create-dirs -o "$path" "$base/$path"
 done
-jq -r '(.tables[].files[], .overrides) | "\(.sha256)  \(.path)"' manifest.json | sha256sum -c --quiet
+jq -r '((.tables, .jurisdictions[]?.tables | .[].files[]), .overrides) | "\(.sha256)  \(.path)"' \
+  manifest.json | sha256sum -c --quiet
 ```
+
+## States
+
+A state's files sit beside the federal ones, under `jurisdiction=<ST>/`:
+
+```
+contribution/cycle=2024/…                    federal
+contribution/jurisdiction=MA/cycle=2024/…    Massachusetts
+```
+
+So `contribution/cycle=*/*.parquet` reads federal rows only. `manifest.json` lists a state's
+files under `jurisdictions.<ST>.tables`, and its live build per cycle under
+`jurisdictions.<ST>.cycles`. A state has files only for the tables its regulator's data fills.
+
+To read every jurisdiction at once, download the files as above and read the table's whole
+directory:
+
+```sql
+SELECT jurisdiction, count(*) AS contributions, sum(amount) AS dollars
+FROM read_parquet('contribution/**/*.parquet', hive_partitioning = false, union_by_name = true)
+GROUP BY jurisdiction;
+```
+
+The columns are the federal ones. A state's committee and candidate ids are
+`<ST>-<the regulator's id>` (`MA-15637`), and its `donor_id` is null until fundlens has checked
+that its contributors can be joined to donors. `donor.parquet` and `crosswalk.parquet` are shared:
+`donor.total_all_cycles` then counts state giving too, and `total_federal` does not.
+
+### Massachusetts
+
+No files are published yet; they appear with the first snapshot that holds them.
+
+- **Source:** the [Office of Campaign and Political Finance](https://www.ocpf.us) (OCPF), from the
+  files and API it publishes. Its report files start in 2002. `source` is `ocpf`.
+- **Terms:** CC BY 4.0 covers fundlens's work, as for the rest of the dataset. A keyword search of
+  M.G.L. c. 55 §§1–37 found no limit on the use of contributor information. That is not a legal
+  opinion.
+- **Notice:** Massachusetts rows name people too. The
+  [FEC notice below](#notice-contributor-information-and-the-fec) is federal law about FEC
+  reports, not Massachusetts law: before soliciting anyone, or using these rows commercially,
+  check Massachusetts law yourself.
 
 ## License and attribution
 
@@ -210,13 +257,13 @@ The code that builds it is MIT-licensed. The FEC's own filings are public record
 ## Notice: contributor information and the FEC
 
 Federal law restricts how the contributor information in FEC reports may be used, and this
-dataset is drawn from those reports. 52 U.S.C. §30111(a)(4) and the FEC's rule at 11 CFR 104.15
+dataset's federal rows are drawn from those reports. 52 U.S.C. §30111(a)(4) and the FEC's rule at 11 CFR 104.15
 say that information copied from them may not be sold or used by anyone to solicit contributions
 or for any commercial purpose, other than using a political committee's name and address to
 solicit contributions from that committee. Committees may include a few fictitious contributor
 names in their reports to detect such use.
 
-**These restrictions apply to the contributor information in this dataset (names, addresses,
+**These restrictions apply to that contributor information in this dataset (names, addresses,
 employers and occupations, resolved into donors or not) independently of this license.** CC BY
 4.0 grants what rights fundlens holds in the dataset; it cannot waive the law's limits on what
 the information may be used for. Some states restrict the use of their own campaign-finance data
