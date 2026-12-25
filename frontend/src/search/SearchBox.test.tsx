@@ -7,12 +7,13 @@ import { SEARCH_CALLOWAY } from "../test/fixtures";
 
 // A committee scores above a race: the API's top hit is not the first option shown.
 const MARYLAND: SearchResult[] = [
-  { kind: "committee", id: "C00800103", name: "OKAFOR FOR MARYLAND", aliases: null, score: 0.9 },
+  { kind: "committee", id: "C00800103", name: "OKAFOR FOR MARYLAND", aliases: null, jurisdiction: "US", score: 0.9 },
   {
     kind: "race",
     id: "2024-S-MD-00",
     name: "2024 Senate MD",
     aliases: "2024/senate/MD",
+    jurisdiction: "US",
     score: 0.6,
   },
 ];
@@ -123,6 +124,7 @@ describe("SearchBox", () => {
       id: "6f774ca924cb0a0b",
       name: "MARYLAND MEDIA LLC",
       aliases: null,
+      jurisdiction: null,
       score: 0.95,
     };
     const { router } = renderApp("/methodology", {

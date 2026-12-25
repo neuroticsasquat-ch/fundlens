@@ -11,6 +11,7 @@ const hit = (
   id,
   name: id,
   aliases,
+  jurisdiction: null,
   score: 0.5,
 });
 

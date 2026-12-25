@@ -40,7 +40,11 @@ def quiet(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def fake_state(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setitem(states.STATES, "XX", states.State("XX", register=_no_inputs))
+    monkeypatch.setitem(
+        states.STATES,
+        "XX",
+        states.State("XX", name="Examplia", register=_no_inputs, kinds=frozenset()),
+    )
 
 
 def invoke(command: str, jurisdiction: str) -> Result:
@@ -81,7 +85,7 @@ def test_a_rollback_takes_no_state(fake_state: None) -> None:
 def test_a_state_is_two_capital_letters_other_than_us() -> None:
     for code in ("US", "ma", "MASS"):
         with pytest.raises(ValueError):
-            states.State(code, register=_no_inputs)
+            states.State(code, name="Examplia", register=_no_inputs, kinds=frozenset())
 
 
 def test_every_shared_silver_check_is_marked_schema_or_federal() -> None:

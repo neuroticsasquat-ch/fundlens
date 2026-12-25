@@ -40,8 +40,9 @@ def get_payee(conn: Conn, payee_id: PayeeId, cycle: PayeeCycleParam = None) -> P
     cycles = (
         conn.cursor(row_factory=class_row(PayeeCycle))
         .execute(
-            "SELECT cycle, total, committee_count"
-            " FROM gold.payee_cycle WHERE payee_id = %s ORDER BY cycle DESC",
+            # A payee is shared by every jurisdiction: one row a cycle, over all of them.
+            "SELECT cycle, sum(total) AS total, sum(committee_count) AS committee_count"
+            " FROM gold.payee_cycle WHERE payee_id = %s GROUP BY cycle ORDER BY cycle DESC",
             (payee_id,),
         )
         .fetchall()

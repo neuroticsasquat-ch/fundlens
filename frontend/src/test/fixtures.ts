@@ -448,14 +448,16 @@ export const SEARCH_CALLOWAY: SearchResult[] = [
     id: "H4MD05106",
     name: "CALLOWAY, RUTH",
     aliases: "CALLOWAY FOR CONGRESS",
+    jurisdiction: "US",
     score: 0.92,
   },
-  { kind: "committee", id: "C00800106", name: "CALLOWAY FOR CONGRESS", aliases: null, score: 0.88 },
+  { kind: "committee", id: "C00800106", name: "CALLOWAY FOR CONGRESS", aliases: null, jurisdiction: "US", score: 0.88 },
   {
     kind: "committee",
     id: "C00800114",
     name: "CALLOWAY LEADERSHIP FUND",
     aliases: null,
+    jurisdiction: "US",
     score: 0.81,
   },
 ];
@@ -467,6 +469,7 @@ export const SEARCH_HARBOR: SearchResult[] = [
     id: "6f774ca924cb0a0b",
     name: "BLUE HARBOR STRATEGIES LLC",
     aliases: "BLUE HARBOR STRATEGIES L.L.C.",
+    jurisdiction: null,
     score: 0.74,
   },
 ];
@@ -511,6 +514,7 @@ export const PAYEE_LOOKUP_MORRISON: PayeeLookupResult[] = [
 /** `/v1/candidates/S4MD00103`: OKAFOR's 2024 totals, as expected.yaml has them. */
 export const CANDIDATE_OKAFOR: Candidate = {
   candidate_id: "S4MD00103",
+  jurisdiction: "US",
   name: "OKAFOR, DIANA",
   party: "DEM",
   office: "S",
@@ -715,6 +719,7 @@ const committeeCycle = (cycle: Partial<CommitteeCycle>): CommitteeCycle => ({
 /** ActBlue, the conduit: never a counted recipient, so all zeros and no receipts. */
 export const COMMITTEE_ACTBLUE: Committee = {
   committee_id: "C00401224",
+  jurisdiction: "US",
   name: "ACTBLUE",
   type: "V",
   designation: "U",
@@ -736,6 +741,7 @@ export const COMMITTEE_ACTBLUE: Committee = {
 /** OKAFOR's principal campaign committee, where REYES's ActBlue earmark is counted. */
 export const COMMITTEE_OKAFOR: Committee = {
   committee_id: "C00800103",
+  jurisdiction: "US",
   name: "OKAFOR FOR MARYLAND",
   type: "S",
   designation: "P",
@@ -764,6 +770,7 @@ export const COMMITTEE_OKAFOR: Committee = {
 /** A lobbyist PAC that gave to four candidates: its top recipients, most first. */
 export const COMMITTEE_BRICKLAYERS: Committee = {
   committee_id: "C00800202",
+  jurisdiction: "US",
   name: "BRICKLAYERS UNITED PAC",
   type: "Q",
   designation: "B",
@@ -812,6 +819,7 @@ const organizations = (rows: [string, string, number][]): TopOrganization[] =>
  */
 export const COMMITTEE_MARYLAND_FORWARD: Committee = {
   committee_id: "C00800201",
+  jurisdiction: "US",
   name: "MARYLAND FORWARD PAC",
   type: "O",
   designation: "U",
@@ -839,6 +847,7 @@ export const COMMITTEE_MARYLAND_FORWARD: Committee = {
 /** A candidate committee two companies gave to, most first. */
 export const COMMITTEE_PELL: Committee = {
   committee_id: "C00800105",
+  jurisdiction: "US",
   name: "PELL FOR LIBERTY",
   type: "S",
   designation: "P",
@@ -869,6 +878,7 @@ export const COMMITTEE_PELL: Committee = {
  */
 export const COMMITTEE_TIDEWATER_FUND: Committee = {
   committee_id: "C00800204",
+  jurisdiction: "US",
   name: "TIDEWATER FUND",
   type: "V",
   designation: "U",
@@ -900,6 +910,7 @@ const PERIOD_1998: [null, string] = [null, "1998-12-31"];
 /** `/v1/committees/C00298003`: the builders' PAC in 1998, its reported totals webk's row. */
 export const COMMITTEE_BUILDERS_PAC_1998: Committee = {
   committee_id: "C00298003",
+  jurisdiction: "US",
   name: "MARYLAND BUILDERS PAC",
   type: "Q",
   designation: "U",
@@ -927,6 +938,7 @@ export const COMMITTEE_BUILDERS_PAC_1998: Committee = {
 /** `/v1/candidates/H8MD05201`: CALDER in 1998, her reported totals weball's row as filed. */
 export const CANDIDATE_CALDER_1998: Candidate = {
   candidate_id: "H8MD05201",
+  jurisdiction: "US",
   name: "CALDER, RUTH",
   party: "DEM",
   office: "H",
@@ -978,6 +990,7 @@ export const CANDIDATE_CALDER_1998: Candidate = {
  */
 export const COMMITTEE_CALLOWAY_LEADERSHIP: Committee = {
   committee_id: "C00800114",
+  jurisdiction: "US",
   name: "CALLOWAY LEADERSHIP FUND",
   type: "Q",
   designation: "D",
@@ -1109,8 +1122,8 @@ export const DONOR_MARLOWE: Donor = {
   last_cycle: 2024,
   contributor_key_count: 4,
   cycles: [
-    { cycle: 2024, amount: 23200, contribution_count: 5 },
-    { cycle: 2022, amount: 5800, contribution_count: 2 },
+    { jurisdiction: "US", cycle: 2024, amount: 23200, contribution_count: 5 },
+    { jurisdiction: "US", cycle: 2022, amount: 5800, contribution_count: 2 },
   ],
   top_recipients: [
     ["committee", "C00800203", "OLD LINE REPUBLICAN COMMITTEE", 12900],

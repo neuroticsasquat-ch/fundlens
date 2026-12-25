@@ -182,7 +182,12 @@ def test_a_donor_page_carries_their_combined_totals_and_top_recipients(
     assert body["total_all_cycles"] == MUSK["amount"]
     assert body["contributor_key_count"] > 1
     assert body["cycles"] == [
-        {"cycle": CYCLE, "amount": MUSK["amount"], "contribution_count": len(MUSK["sub_ids"])}
+        {
+            "jurisdiction": "US",
+            "cycle": CYCLE,
+            "amount": MUSK["amount"],
+            "contribution_count": len(MUSK["sub_ids"]),
+        }
     ]
     recipients = body["top_recipients"]
     assert [row["rank"] for row in recipients] == list(range(1, len(recipients) + 1))

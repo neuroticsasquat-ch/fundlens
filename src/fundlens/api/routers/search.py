@@ -25,7 +25,7 @@ KINDS: list[str] = list(get_args(SearchKind.__value__))
 
 # A trigram match on `name` or `aliases` among `kinds`, best first (`q`, `kinds`, `limit`).
 QUERY = (
-    "SELECT kind, id, name, aliases,"
+    "SELECT kind, id, name, aliases, jurisdiction,"
     " greatest(word_similarity(%(q)s, name),"
     " coalesce(word_similarity(%(q)s, aliases), 0)) AS score"
     " FROM gold.search_entity"

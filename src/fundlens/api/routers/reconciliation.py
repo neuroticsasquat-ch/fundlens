@@ -57,7 +57,7 @@ def list_reconciliation(
             " reconciliation.fundlens - reconciliation.reported AS excess"
             " FROM gold.reconciliation"
             " LEFT JOIN gold.committee USING (committee_id)"
-            " WHERE reconciliation.cycle = %(cycle)s"
+            " WHERE reconciliation.jurisdiction = 'US' AND reconciliation.cycle = %(cycle)s"
             " AND (%(excess)s::numeric IS NULL"
             "  OR reconciliation.fundlens - reconciliation.reported < %(excess)s"
             "  OR (reconciliation.fundlens - reconciliation.reported = %(excess)s"
@@ -80,7 +80,10 @@ def list_reconciliation(
     if (
         not rows
         and after is None
-        and conn.execute("SELECT 1 FROM gold.cycle WHERE cycle = %s", (cycle,)).fetchone() is None
+        and conn.execute(
+            "SELECT 1 FROM gold.cycle WHERE jurisdiction = 'US' AND cycle = %s", (cycle,)
+        ).fetchone()
+        is None
     ):
         raise HTTPException(404, f"No cycle {cycle}.")
     page, more = rows[:page_size], len(rows) > page_size

@@ -42,7 +42,8 @@ def get_committee(conn: Conn, committee_id: str) -> Committee:
     committee = (
         conn.cursor(row_factory=dict_row)
         .execute(
-            "SELECT committee_id, name, type, designation, party, connected_org, is_conduit"
+            "SELECT committee_id, jurisdiction, name, type, designation, party, connected_org,"
+            " is_conduit"
             " FROM gold.committee WHERE committee_id = %s",
             (committee_id,),
         )
