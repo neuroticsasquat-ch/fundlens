@@ -4,11 +4,12 @@
 On the transform's DuckDB connection (`runner.connect`, so a model or check puts the larger input
 on the left of each join) it registers the contributor normalizers and `spending_category`, then
 whatever the state's package registers over its bronze, and runs `sql/silver/<st>/*.sql` in
-filename order. `{cycle}`, `{build_id}`, `{jurisdiction}`, `{bronze_dir}` and `{silver_dir}` in a
-model or check are parameters. A canonical table the state has no model for is created empty, so
-every schema check can run; it is not written. Then the schema checks of `sql/checks/silver_*` and
-the state's own run (`runner.silver_checks`), and only the modelled tables are written, uploaded
-under the state's paths and marked `transformed`.
+filename order, each of which must make its table's canonical columns. `{cycle}`, `{build_id}`,
+`{jurisdiction}`, `{bronze_dir}` and `{silver_dir}` in a model or check are parameters. A canonical
+table the state has no model for is created empty, so every schema check can run; it is not
+written. Then the schema checks of `sql/checks/silver_*` and the state's own run
+(`runner.silver_checks`), and only the modelled tables are written, uploaded under the state's paths
+and marked `transformed`.
 
 No Postgres: a state has no unmatched filings in `app` to read.
 """
@@ -84,6 +85,21 @@ def _create_missing(con: duckdb.DuckDBPyConnection, docs_dir: Path) -> None:
             con.execute(f"CREATE TABLE {table} ({columns})")
 
 
+def _check_columns(con: duckdb.DuckDBPyConnection, docs_dir: Path, table: SilverTable) -> None:
+    """Raise `ValueError` unless the `table` a model made has its canonical columns, in their
+    order and types: no check or later step reads every one."""
+    expected = canonical_columns(docs_dir, table)
+    made = [
+        (str(name), str(kind)) for name, kind, *_ in con.execute(f"DESCRIBE {table}").fetchall()
+    ]
+    if made != expected:
+        raise ValueError(
+            f"{table} is not its canonical columns:"
+            f" lacks {[column for column in expected if column not in made]},"
+            f" adds {[column for column in made if column not in expected]}"
+        )
+
+
 def transform(
     state: states.State,
     cycle: int,
@@ -122,6 +138,7 @@ def transform(
             for table, path in models:
                 log.info("silver %s %s %d: %s", table, state.code, cycle, path.name)
                 con.execute(render(path, params))
+                _check_columns(con, docs_dir, table)
                 log_memory(f"silver {table} {cycle}", con)
             _create_missing(con, docs_dir)
             check(

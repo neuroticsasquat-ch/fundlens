@@ -103,9 +103,9 @@ def test_the_cli_writes_every_file_of_the_catalogue_to_bronze_with_its_source_da
     assert sorted(keys) == sorted(bronze_key(file, day) for file in (*ZIPS, *RESPONSES))
     for file in ZIPS:
         assert store.metadata(bronze_key(file, day))["source-last-modified"] == SERVED
-    # The invented year file has 4 reports, and 6 items, one with a newline in a quoted field.
+    # The invented year file has 10 reports, and 6 items, one with a newline in a quoted field.
     assert "reports_2024: downloaded" in result.output
-    assert "reports.txt 4 rows, report-items.txt 6 rows" in result.output
+    assert "reports.txt 10 rows, report-items.txt 6 rows" in result.output
     assert "districts: downloaded" in result.output
     # The coverage note's dates (`load`) come from the JSON files as from the zips.
     dates = gold_load._state_source_dates(store, 2024, "MA")  # pyright: ignore[reportPrivateUsage]

@@ -98,7 +98,7 @@
       "x-duckdb-type": "VARCHAR"
     },
     "type": {
-      "description": "The FEC committee type (`H`, `S`, `P` candidate committees, `Q`, `N` PACs, `O` super PAC, `V`, `W` hybrid PACs …).",
+      "description": "The FEC committee type (`H`, `S`, `P` candidate committees, `Q`, `N` PACs, `O` super PAC, `V`, `W` hybrid PACs …). A state's committee has the FEC's code for its kind, or, where the FEC has none, `CAND` (a candidate for an office other than House or Senate), `BM` (a ballot measure committee) or `SF` (a segregated fund: a recount, an inauguration, a legal defense).",
       "type": [
         "string",
         "null"
@@ -138,7 +138,7 @@
       "x-duckdb-type": "VARCHAR"
     },
     "candidate_id": {
-      "description": "The id of the candidate the committee master file names for it.",
+      "description": "The id of the candidate the committee master file names for it, or, in a state's files, of the candidate whose committee or segregated fund it is.",
       "type": [
         "string",
         "null"

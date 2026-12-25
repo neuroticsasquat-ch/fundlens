@@ -1,0 +1,726 @@
+first_cycle,code,ocpf_office,name
+2012,104,Senate,1st Plymouth & Bristol
+2012,105,Senate,Cape & Islands
+2012,106,Senate,1st Essex
+2012,107,Senate,2nd Essex
+2012,109,Senate,1st Essex & Middlesex
+2012,110,Senate,2nd Essex & Middlesex
+2012,112,Senate,1st Hampden & Hampshire
+2012,113,Senate,Hampden
+2012,114,Senate,2nd Hampden & Hampshire
+2012,115,Senate,1st Middlesex
+2012,116,Senate,2nd Middlesex
+2012,117,Senate,3rd Middlesex
+2012,118,Senate,4th Middlesex
+2012,120,Senate,1st Middlesex & Norfolk
+2012,123,Senate,Middlesex & Worcester
+2012,124,Senate,Norfolk & Plymouth
+2012,125,Senate,"Norfolk, Bristol & Plymouth"
+2012,126,Senate,"Norfolk, Bristol & Middlesex"
+2012,127,Senate,Plymouth & Norfolk
+2012,128,Senate,2nd Plymouth & Bristol
+2012,129,Senate,Plymouth & Barnstable
+2012,130,Senate,1st Suffolk
+2012,131,Senate,2nd Suffolk
+2012,136,Senate,1st Worcester
+2012,138,Senate,2nd Worcester
+2012,139,Senate,Worcester & Middlesex
+2012,140,Senate,Worcester & Norfolk
+2012,142,Senate,Bristol & Norfolk
+2012,143,Senate,1st Bristol & Plymouth
+2012,144,Senate,2nd Bristol & Plymouth
+2012,147,Senate,2nd Middlesex & Norfolk
+2012,148,Senate,1st Suffolk & Middlesex
+2012,149,Senate,2nd Suffolk & Middlesex
+2012,150,Senate,"Hampshire, Franklin & Worcester"
+2012,151,Senate,Middlesex & Suffolk
+2012,152,Senate,Norfolk & Suffolk
+2012,153,Senate,"Worcester, Hampden, Hampshire & Middlesex"
+2012,154,Senate,"Berkshire, Hampshire, Franklin & Hampden"
+2012,155,Senate,5th Middlesex
+2012,156,Senate,3rd Essex
+2012,201,House,1st Barnstable
+2012,202,House,2nd Barnstable
+2012,203,House,3rd Barnstable
+2012,204,House,"Barnstable, Dukes & Nantucket"
+2012,205,House,1st Berkshire
+2012,206,House,2nd Berkshire
+2012,207,House,3rd Berkshire
+2012,208,House,4th Berkshire
+2012,209,House,1st Bristol
+2012,210,House,2nd Bristol
+2012,211,House,3rd Bristol
+2012,212,House,4th Bristol
+2012,213,House,5th Bristol
+2012,214,House,6th Bristol
+2012,215,House,7th Bristol
+2012,216,House,8th Bristol
+2012,217,House,9th Bristol
+2012,218,House,10th Bristol
+2012,219,House,11th Bristol
+2012,220,House,12th Bristol
+2012,221,House,13th Bristol
+2012,222,House,14th Bristol
+2012,223,House,1st Essex
+2012,224,House,2nd Essex
+2012,225,House,3rd Essex
+2012,226,House,4th Essex
+2012,227,House,5th Essex
+2012,228,House,6th Essex
+2012,229,House,7th Essex
+2012,230,House,8th Essex
+2012,231,House,9th Essex
+2012,232,House,10th Essex
+2012,233,House,11th Essex
+2012,234,House,12th Essex
+2012,235,House,13th Essex
+2012,236,House,14th Essex
+2012,237,House,15th Essex
+2012,238,House,16th Essex
+2012,239,House,17th Essex
+2012,240,House,1st Franklin
+2012,241,House,2nd Franklin
+2012,242,House,1st Hampden
+2012,243,House,2nd Hampden
+2012,244,House,3rd Hampden
+2012,245,House,4th Hampden
+2012,246,House,5th Hampden
+2012,247,House,6th Hampden
+2012,248,House,7th Hampden
+2012,249,House,8th Hampden
+2012,250,House,9th Hampden
+2012,251,House,10th Hampden
+2012,252,House,11th Hampden
+2012,253,House,12th Hampden
+2012,255,House,1st Hampshire
+2012,256,House,2nd Hampshire
+2012,257,House,3rd Hampshire
+2012,258,House,1st Middlesex
+2012,259,House,2nd Middlesex
+2012,260,House,3rd Middlesex
+2012,261,House,4th Middlesex
+2012,262,House,5th Middlesex
+2012,263,House,6th Middlesex
+2012,264,House,7th Middlesex
+2012,265,House,8th Middlesex
+2012,266,House,9th Middlesex
+2012,267,House,10th Middlesex
+2012,268,House,11th Middlesex
+2012,269,House,12th Middlesex
+2012,270,House,13th Middlesex
+2012,271,House,14th Middlesex
+2012,272,House,15th Middlesex
+2012,273,House,16th Middlesex
+2012,274,House,17th Middlesex
+2012,275,House,18th Middlesex
+2012,276,House,19th Middlesex
+2012,277,House,20th Middlesex
+2012,278,House,21st Middlesex
+2012,279,House,22nd Middlesex
+2012,280,House,23rd Middlesex
+2012,281,House,24th Middlesex
+2012,282,House,25th Middlesex
+2012,283,House,26th Middlesex
+2012,284,House,27th Middlesex
+2012,285,House,28th Middlesex
+2012,286,House,29th Middlesex
+2012,287,House,30th Middlesex
+2012,288,House,31st Middlesex
+2012,289,House,32nd Middlesex
+2012,290,House,33rd Middlesex
+2012,291,House,34th Middlesex
+2012,292,House,35th Middlesex
+2012,293,House,36th Middlesex
+2012,294,House,37th Middlesex
+2012,296,House,4th Barnstable
+2012,297,House,1st Norfolk
+2012,298,House,2nd Norfolk
+2012,299,House,3rd Norfolk
+2012,300,House,4th Norfolk
+2012,301,House,5th Norfolk
+2012,302,House,6th Norfolk
+2012,303,House,7th Norfolk
+2012,304,House,8th Norfolk
+2012,305,House,9th Norfolk
+2012,306,House,10th Norfolk
+2012,307,House,11th Norfolk
+2012,308,House,12th Norfolk
+2012,309,House,13th Norfolk
+2012,310,House,14th Norfolk
+2012,311,House,15th Norfolk
+2012,312,House,1st Plymouth
+2012,313,House,2nd Plymouth
+2012,314,House,3rd Plymouth
+2012,315,House,4th Plymouth
+2012,316,House,5th Plymouth
+2012,317,House,6th Plymouth
+2012,318,House,7th Plymouth
+2012,319,House,8th Plymouth
+2012,320,House,9th Plymouth
+2012,321,House,10th Plymouth
+2012,322,House,11th Plymouth
+2012,323,House,1st Suffolk
+2012,324,House,2nd Suffolk
+2012,325,House,3rd Suffolk
+2012,326,House,4th Suffolk
+2012,327,House,5th Suffolk
+2012,328,House,6th Suffolk
+2012,329,House,7th Suffolk
+2012,330,House,8th Suffolk
+2012,331,House,9th Suffolk
+2012,332,House,10th Suffolk
+2012,333,House,11th Suffolk
+2012,334,House,12th Suffolk
+2012,335,House,13th Suffolk
+2012,336,House,14th Suffolk
+2012,337,House,15th Suffolk
+2012,338,House,16th Suffolk
+2012,339,House,17th Suffolk
+2012,340,House,18th Suffolk
+2012,341,House,19th Suffolk
+2012,343,House,12th Plymouth
+2012,344,House,1st Worcester
+2012,345,House,2nd Worcester
+2012,346,House,3rd Worcester
+2012,347,House,4th Worcester
+2012,348,House,5th Worcester
+2012,349,House,6th Worcester
+2012,350,House,7th Worcester
+2012,351,House,8th Worcester
+2012,352,House,9th Worcester
+2012,353,House,10th Worcester
+2012,354,House,11th Worcester
+2012,355,House,12th Worcester
+2012,356,House,13th Worcester
+2012,357,House,14th Worcester
+2012,358,House,15th Worcester
+2012,359,House,16th Worcester
+2012,360,House,17th Worcester
+2012,361,House,5th Barnstable
+2012,362,House,18th Essex
+2012,363,House,18th Worcester
+2012,401,County Commissioner,Barnstable County
+2012,403,County Commissioner,Bristol County
+2012,404,County Commissioner,Dukes County
+2012,411,County Commissioner,Norfolk County
+2012,412,County Commissioner,Plymouth County
+2012,501,Sheriff,Barnstable County
+2012,502,Sheriff,Berkshire County
+2012,503,Sheriff,Bristol County
+2012,504,Sheriff,Dukes County
+2012,505,Sheriff,Essex County
+2012,506,Sheriff,Franklin County
+2012,507,Sheriff,Hampden County
+2012,508,Sheriff,Hampshire County
+2012,509,Sheriff,Middlesex County
+2012,510,Sheriff,Nantucket County
+2012,511,Sheriff,Norfolk County
+2012,512,Sheriff,Plymouth County
+2012,513,Sheriff,Suffolk County
+2012,514,Sheriff,Worcester County
+2012,602,District Attorney,Berkshire District - Berkshire County
+2012,603,District Attorney,Bristol District - Bristol County
+2012,604,District Attorney,"Cape & Islands District - Barnstable, Dukes & Nantucket County"
+2012,605,District Attorney,Eastern District - Essex County
+2012,606,District Attorney,"Northwestern District - Franklin County, Hampshire County"
+2012,607,District Attorney,Hampden District - Hampden County
+2012,609,District Attorney,Northern District - Middlesex County
+2012,611,District Attorney,Norfolk District - Norfolk County
+2012,612,District Attorney,Plymouth District - Plymouth County
+2012,613,District Attorney,Suffolk District - Suffolk County
+2012,614,District Attorney,Middle District
+2012,703,Treasurer,Bristol County
+2012,704,Treasurer,Dukes County
+2012,710,Treasurer,Norfolk County
+2012,712,Treasurer,Plymouth County
+2012,801,Register of Probate,Barnstable County
+2012,802,Register of Probate,Berkshire County
+2012,803,Register of Probate,Bristol County
+2012,804,Register of Probate,Dukes County
+2012,805,Register of Probate,Essex County
+2012,806,Register of Probate,Franklin County
+2012,807,Register of Probate,Hampden County
+2012,808,Register of Probate,Hampshire County
+2012,809,Register of Probate,Middlesex County
+2012,810,Register of Probate,Nantucket County
+2012,811,Register of Probate,Norfolk County
+2012,812,Register of Probate,Plymouth County
+2012,813,Register of Probate,Suffolk County
+2012,814,Register of Probate,Worcester County
+2012,901,Register of Deeds,Barnstable County
+2012,902,Register of Deeds,Berkshire County - Middle District
+2012,903,Register of Deeds,Bristol County - Northern District
+2012,904,Register of Deeds,Dukes County
+2012,905,Register of Deeds,Essex County - Northern District
+2012,906,Register of Deeds,Franklin County
+2012,907,Register of Deeds,Hampden County
+2012,908,Register of Deeds,Hampshire County
+2012,909,Register of Deeds,Middlesex County - Northern District
+2012,910,Register of Deeds,Nantucket County
+2012,911,Register of Deeds,Norfolk County
+2012,912,Register of Deeds,Plymouth County
+2012,913,Register of Deeds,Suffolk County
+2012,914,Register of Deeds,Worcester County - Worcester District
+2012,1001,Clerk of Courts,Barnstable County
+2012,1002,Clerk of Courts,Berkshire County
+2012,1003,Clerk of Courts,Bristol County
+2012,1004,Clerk of Courts,Dukes County
+2012,1005,Clerk of Courts,Essex County
+2012,1006,Clerk of Courts,Franklin County
+2012,1007,Clerk of Courts,Hampden County
+2012,1008,Clerk of Courts,Hampshire County
+2012,1009,Clerk of Courts,Middlesex County
+2012,1010,Clerk of Courts,Nantucket County
+2012,1011,Clerk of Courts,Norfolk County
+2012,1012,Clerk of Courts,Plymouth County
+2012,1013,Supreme Judicial Clerk of Courts,Suffolk County
+2012,1014,Clerk of Courts,Worcester County
+2012,1015,Superior Court - Civil,Suffolk County
+2012,1016,Superior Court - Criminal,Suffolk County
+2012,1017,Register of Deeds,Berkshire County - Northern District
+2012,1018,Register of Deeds,Berkshire County - Southern District
+2012,1019,Register of Deeds,Bristol County - Southern District
+2012,1020,Register of Deeds,Essex County - Southern District
+2012,1021,Register of Deeds,Bristol County - Fall River District
+2012,1022,Register of Deeds,Middlesex County - Southern District
+2012,1023,Register of Deeds,Worcester County - Worcester Northern District
+2012,1101,Governor's Council,1st District
+2012,1102,Governor's Council,2nd District
+2012,1103,Governor's Council,3rd District
+2012,1104,Governor's Council,4th District
+2012,1105,Governor's Council,5th District
+2012,1106,Governor's Council,6th District
+2012,1107,Governor's Council,7th District
+2012,1108,Governor's Council,8th District
+2012,1109,Statewide,Governor
+2012,1110,Statewide,Lieutenant Governor
+2012,1111,Statewide,Attorney General
+2012,1112,Statewide,Secretary of State
+2012,1113,Statewide,Treasurer of the Commonwealth
+2012,1114,Statewide,Auditor
+2012,2001,Assembly of Delegates,Barnstable County
+2012,4005,Mayoral,Agawam
+2012,4007,Mayoral,Amesbury
+2012,4016,Mayoral,Attleboro
+2012,4030,Mayoral,Beverly
+2012,4035,Mayoral,Boston
+2012,4040,Mayoral,Braintree
+2012,4044,Mayoral,Brockton
+2012,4049,Mayoral,Cambridge
+2012,4061,Mayoral,Chicopee
+2012,4087,Mayoral,Easthampton
+2012,4093,Mayoral,Everett
+2012,4095,Mayoral,Fall River
+2012,4097,Mayoral,Fitchburg
+2012,4100,Mayoral,Framingham
+2012,4103,Mayoral,Gardner
+2012,4107,Mayoral,Gloucester
+2012,4114,Mayoral,Greenfield
+2012,4128,Mayoral,Haverhill
+2012,4137,Mayoral,Holyoke
+2012,4149,Mayoral,Lawrence
+2012,4153,Mayoral,Leominster
+2012,4160,Mayoral,Lowell
+2012,4163,Mayoral,Lynn
+2012,4165,Mayoral,Malden
+2012,4170,Mayoral,Marlborough
+2012,4176,Mayoral,Medford
+2012,4178,Mayoral,Melrose
+2012,4181,Mayoral,Methuen
+2012,4201,Mayoral,New Bedford
+2012,4206,Mayoral,Newburyport
+2012,4207,Mayoral,Newton
+2012,4209,Mayoral,North Adams
+2012,4214,Mayoral,Northampton
+2012,4229,Mayoral,Peabody
+2012,4236,Mayoral,Pittsfield
+2012,4243,Mayoral,Quincy
+2012,4248,Mayoral,Revere
+2012,4258,Mayoral,Salem
+2012,4274,Mayoral,Somerville
+2012,4281,Mayoral,Springfield
+2012,4293,Mayoral,Taunton
+2012,4308,Mayoral,Waltham
+2012,4325,Mayoral,West Springfield
+2012,4329,Mayoral,Westfield
+2012,4336,Mayoral,Weymouth
+2012,4347,Mayoral,Woburn
+2012,4348,Mayoral,Worcester
+2012,5035,City Councilor,Boston
+2012,5044,City Councilor,Brockton
+2012,5049,City Councilor,Cambridge
+2012,5095,City Councilor,Fall River
+2012,5100,City Councilor,Framingham
+2012,5149,City Councilor,Lawrence
+2012,5160,City Councilor,Lowell
+2012,5163,City Councilor,Lynn
+2012,5201,City Councilor,New Bedford
+2012,5207,City Councilor,Newton
+2012,5243,City Councilor,Quincy
+2012,5274,City Councilor,Somerville
+2012,5281,City Councilor,Springfield
+2012,5348,City Councilor,Worcester
+2022,105,Senate,Cape & Islands
+2022,106,Senate,1st Essex
+2022,107,Senate,2nd Essex
+2022,109,Senate,1st Essex & Middlesex
+2022,110,Senate,2nd Essex & Middlesex
+2022,113,Senate,Hampden
+2022,115,Senate,1st Middlesex
+2022,116,Senate,2nd Middlesex
+2022,117,Senate,3rd Middlesex
+2022,118,Senate,4th Middlesex
+2022,123,Senate,Middlesex & Worcester
+2022,124,Senate,Norfolk & Plymouth
+2022,129,Senate,Plymouth & Barnstable
+2022,130,Senate,1st Suffolk
+2022,131,Senate,2nd Suffolk
+2022,136,Senate,1st Worcester
+2022,138,Senate,2nd Worcester
+2022,139,Senate,Worcester & Middlesex
+2022,142,Senate,Bristol & Norfolk
+2022,143,Senate,1st Bristol & Plymouth
+2022,144,Senate,2nd Bristol & Plymouth
+2022,150,Senate,"Hampshire, Franklin & Worcester"
+2022,151,Senate,Middlesex & Suffolk
+2022,152,Senate,Norfolk & Suffolk
+2022,155,Senate,5th Middlesex
+2022,156,Senate,3rd Essex
+2022,157,Senate,"Berkshire, Hampden, Franklin and Hampshire"
+2022,158,Senate,Hampden and Hampshire
+2022,159,Senate,"Hampden, Hampshire and Worcester"
+2022,160,Senate,Worcester and Hampshire
+2022,161,Senate,Worcester and Hampden
+2022,162,Senate,Middlesex and Norfolk
+2022,163,Senate,"Norfolk, Worcester and Middlesex"
+2022,164,Senate,Norfolk and Middlesex
+2022,165,Senate,3rd Suffolk
+2022,166,Senate,Suffolk and Middlesex
+2022,167,Senate,1st Plymouth and Norfolk
+2022,168,Senate,"Norfolk, Plymouth and Bristol"
+2022,169,Senate,2nd Plymouth and Norfolk
+2022,170,Senate,3rd Bristol and Plymouth
+2022,201,House,1st Barnstable
+2022,202,House,2nd Barnstable
+2022,203,House,3rd Barnstable
+2022,204,House,"Barnstable, Dukes & Nantucket"
+2022,205,House,1st Berkshire
+2022,206,House,2nd Berkshire
+2022,207,House,3rd Berkshire
+2022,209,House,1st Bristol
+2022,210,House,2nd Bristol
+2022,211,House,3rd Bristol
+2022,212,House,4th Bristol
+2022,213,House,5th Bristol
+2022,214,House,6th Bristol
+2022,215,House,7th Bristol
+2022,216,House,8th Bristol
+2022,217,House,9th Bristol
+2022,218,House,10th Bristol
+2022,219,House,11th Bristol
+2022,220,House,12th Bristol
+2022,221,House,13th Bristol
+2022,222,House,14th Bristol
+2022,223,House,1st Essex
+2022,224,House,2nd Essex
+2022,225,House,3rd Essex
+2022,226,House,4th Essex
+2022,227,House,5th Essex
+2022,228,House,6th Essex
+2022,229,House,7th Essex
+2022,230,House,8th Essex
+2022,231,House,9th Essex
+2022,232,House,10th Essex
+2022,233,House,11th Essex
+2022,234,House,12th Essex
+2022,235,House,13th Essex
+2022,236,House,14th Essex
+2022,237,House,15th Essex
+2022,238,House,16th Essex
+2022,239,House,17th Essex
+2022,240,House,1st Franklin
+2022,241,House,2nd Franklin
+2022,242,House,1st Hampden
+2022,243,House,2nd Hampden
+2022,244,House,3rd Hampden
+2022,245,House,4th Hampden
+2022,246,House,5th Hampden
+2022,247,House,6th Hampden
+2022,248,House,7th Hampden
+2022,249,House,8th Hampden
+2022,250,House,9th Hampden
+2022,251,House,10th Hampden
+2022,252,House,11th Hampden
+2022,253,House,12th Hampden
+2022,255,House,1st Hampshire
+2022,256,House,2nd Hampshire
+2022,257,House,3rd Hampshire
+2022,258,House,1st Middlesex
+2022,259,House,2nd Middlesex
+2022,260,House,3rd Middlesex
+2022,261,House,4th Middlesex
+2022,262,House,5th Middlesex
+2022,263,House,6th Middlesex
+2022,264,House,7th Middlesex
+2022,265,House,8th Middlesex
+2022,266,House,9th Middlesex
+2022,267,House,10th Middlesex
+2022,268,House,11th Middlesex
+2022,269,House,12th Middlesex
+2022,270,House,13th Middlesex
+2022,271,House,14th Middlesex
+2022,272,House,15th Middlesex
+2022,273,House,16th Middlesex
+2022,274,House,17th Middlesex
+2022,275,House,18th Middlesex
+2022,276,House,19th Middlesex
+2022,277,House,20th Middlesex
+2022,278,House,21st Middlesex
+2022,279,House,22nd Middlesex
+2022,280,House,23rd Middlesex
+2022,281,House,24th Middlesex
+2022,282,House,25th Middlesex
+2022,283,House,26th Middlesex
+2022,284,House,27th Middlesex
+2022,285,House,28th Middlesex
+2022,286,House,29th Middlesex
+2022,287,House,30th Middlesex
+2022,288,House,31st Middlesex
+2022,289,House,32nd Middlesex
+2022,290,House,33rd Middlesex
+2022,291,House,34th Middlesex
+2022,292,House,35th Middlesex
+2022,293,House,36th Middlesex
+2022,294,House,37th Middlesex
+2022,296,House,4th Barnstable
+2022,297,House,1st Norfolk
+2022,298,House,2nd Norfolk
+2022,299,House,3rd Norfolk
+2022,300,House,4th Norfolk
+2022,301,House,5th Norfolk
+2022,302,House,6th Norfolk
+2022,303,House,7th Norfolk
+2022,304,House,8th Norfolk
+2022,305,House,9th Norfolk
+2022,306,House,10th Norfolk
+2022,307,House,11th Norfolk
+2022,308,House,12th Norfolk
+2022,309,House,13th Norfolk
+2022,310,House,14th Norfolk
+2022,311,House,15th Norfolk
+2022,312,House,1st Plymouth
+2022,313,House,2nd Plymouth
+2022,314,House,3rd Plymouth
+2022,315,House,4th Plymouth
+2022,316,House,5th Plymouth
+2022,317,House,6th Plymouth
+2022,318,House,7th Plymouth
+2022,319,House,8th Plymouth
+2022,320,House,9th Plymouth
+2022,321,House,10th Plymouth
+2022,322,House,11th Plymouth
+2022,323,House,1st Suffolk
+2022,324,House,2nd Suffolk
+2022,325,House,3rd Suffolk
+2022,326,House,4th Suffolk
+2022,327,House,5th Suffolk
+2022,328,House,6th Suffolk
+2022,329,House,7th Suffolk
+2022,330,House,8th Suffolk
+2022,331,House,9th Suffolk
+2022,332,House,10th Suffolk
+2022,333,House,11th Suffolk
+2022,334,House,12th Suffolk
+2022,335,House,13th Suffolk
+2022,336,House,14th Suffolk
+2022,337,House,15th Suffolk
+2022,338,House,16th Suffolk
+2022,339,House,17th Suffolk
+2022,340,House,18th Suffolk
+2022,341,House,19th Suffolk
+2022,343,House,12th Plymouth
+2022,344,House,1st Worcester
+2022,345,House,2nd Worcester
+2022,346,House,3rd Worcester
+2022,347,House,4th Worcester
+2022,348,House,5th Worcester
+2022,349,House,6th Worcester
+2022,350,House,7th Worcester
+2022,351,House,8th Worcester
+2022,352,House,9th Worcester
+2022,353,House,10th Worcester
+2022,354,House,11th Worcester
+2022,355,House,12th Worcester
+2022,356,House,13th Worcester
+2022,357,House,14th Worcester
+2022,358,House,15th Worcester
+2022,359,House,16th Worcester
+2022,360,House,17th Worcester
+2022,361,House,5th Barnstable
+2022,362,House,18th Essex
+2022,363,House,18th Worcester
+2022,364,House,19th Worcester
+2022,401,County Commissioner,Barnstable County
+2022,403,County Commissioner,Bristol County
+2022,404,County Commissioner,Dukes County
+2022,411,County Commissioner,Norfolk County
+2022,412,County Commissioner,Plymouth County
+2022,501,Sheriff,Barnstable County
+2022,502,Sheriff,Berkshire County
+2022,503,Sheriff,Bristol County
+2022,504,Sheriff,Dukes County
+2022,505,Sheriff,Essex County
+2022,506,Sheriff,Franklin County
+2022,507,Sheriff,Hampden County
+2022,508,Sheriff,Hampshire County
+2022,509,Sheriff,Middlesex County
+2022,510,Sheriff,Nantucket County
+2022,511,Sheriff,Norfolk County
+2022,512,Sheriff,Plymouth County
+2022,513,Sheriff,Suffolk County
+2022,514,Sheriff,Worcester County
+2022,602,District Attorney,Berkshire District - Berkshire County
+2022,603,District Attorney,Bristol District - Bristol County
+2022,604,District Attorney,"Cape & Islands District - Barnstable, Dukes & Nantucket County"
+2022,605,District Attorney,Eastern District - Essex County
+2022,606,District Attorney,"Northwestern District - Franklin County, Hampshire County"
+2022,607,District Attorney,Hampden District - Hampden County
+2022,609,District Attorney,Northern District - Middlesex County
+2022,611,District Attorney,Norfolk District - Norfolk County
+2022,612,District Attorney,Plymouth District - Plymouth County
+2022,613,District Attorney,Suffolk District - Suffolk County
+2022,614,District Attorney,Middle District - Worcester County
+2022,703,Treasurer,Bristol County
+2022,704,Treasurer,Dukes County
+2022,710,Treasurer,Norfolk County
+2022,712,Treasurer,Plymouth County
+2022,801,Register of Probate,Barnstable County
+2022,802,Register of Probate,Berkshire County
+2022,803,Register of Probate,Bristol County
+2022,804,Register of Probate,Dukes County
+2022,805,Register of Probate,Essex County
+2022,806,Register of Probate,Franklin County
+2022,807,Register of Probate,Hampden County
+2022,808,Register of Probate,Hampshire County
+2022,809,Register of Probate,Middlesex County
+2022,810,Register of Probate,Nantucket County
+2022,811,Register of Probate,Norfolk County
+2022,812,Register of Probate,Plymouth County
+2022,813,Register of Probate,Suffolk County
+2022,814,Register of Probate,Worcester County
+2022,901,Register of Deeds,Barnstable County
+2022,902,Register of Deeds,Berkshire County - Middle District
+2022,903,Register of Deeds,Bristol County - Northern District
+2022,904,Register of Deeds,Dukes County
+2022,905,Register of Deeds,Essex County - Northern District
+2022,906,Register of Deeds,Franklin County
+2022,907,Register of Deeds,Hampden County
+2022,908,Register of Deeds,Hampshire County
+2022,909,Register of Deeds,Middlesex County - Northern District
+2022,910,Register of Deeds,Nantucket County
+2022,911,Register of Deeds,Norfolk County
+2022,912,Register of Deeds,Plymouth County
+2022,913,Register of Deeds,Suffolk County
+2022,914,Register of Deeds,Worcester County - Worcester District
+2022,1001,Clerk of Courts,Barnstable County
+2022,1002,Clerk of Courts,Berkshire County
+2022,1003,Clerk of Courts,Bristol County
+2022,1004,Clerk of Courts,Dukes County
+2022,1005,Clerk of Courts,Essex County
+2022,1006,Clerk of Courts,Franklin County
+2022,1007,Clerk of Courts,Hampden County
+2022,1008,Clerk of Courts,Hampshire County
+2022,1009,Clerk of Courts,Middlesex County
+2022,1010,Clerk of Courts,Nantucket County
+2022,1011,Clerk of Courts,Norfolk County
+2022,1012,Clerk of Courts,Plymouth County
+2022,1013,Supreme Judicial Clerk of Courts,Suffolk County
+2022,1014,Clerk of Courts,Worcester County
+2022,1015,Superior Court - Civil,Suffolk County
+2022,1016,Superior Court - Criminal,Suffolk County
+2022,1017,Register of Deeds,Berkshire County - Northern District
+2022,1018,Register of Deeds,Berkshire County - Southern District
+2022,1019,Register of Deeds,Bristol County - Southern District
+2022,1020,Register of Deeds,Essex County - Southern District
+2022,1021,Register of Deeds,Bristol County - Fall River District
+2022,1022,Register of Deeds,Middlesex County - Southern District
+2022,1023,Register of Deeds,Worcester County - Worcester Northern District
+2022,1101,Governor's Council,1st District
+2022,1102,Governor's Council,2nd District
+2022,1103,Governor's Council,3rd District
+2022,1104,Governor's Council,4th District
+2022,1105,Governor's Council,5th District
+2022,1106,Governor's Council,6th District
+2022,1107,Governor's Council,7th District
+2022,1108,Governor's Council,8th District
+2022,1109,Statewide,Governor
+2022,1110,Statewide,Lieutenant Governor
+2022,1111,Statewide,Attorney General
+2022,1112,Statewide,Secretary of State
+2022,1113,Statewide,Treasurer of the Commonwealth
+2022,1114,Statewide,Auditor
+2022,2001,Assembly of Delegates,Barnstable County
+2022,4005,Mayoral,Agawam
+2022,4007,Mayoral,Amesbury
+2022,4016,Mayoral,Attleboro
+2022,4030,Mayoral,Beverly
+2022,4035,Mayoral,Boston
+2022,4040,Mayoral,Braintree
+2022,4044,Mayoral,Brockton
+2022,4049,Mayoral,Cambridge
+2022,4061,Mayoral,Chicopee
+2022,4087,Mayoral,Easthampton
+2022,4093,Mayoral,Everett
+2022,4095,Mayoral,Fall River
+2022,4097,Mayoral,Fitchburg
+2022,4100,Mayoral,Framingham
+2022,4103,Mayoral,Gardner
+2022,4107,Mayoral,Gloucester
+2022,4114,Mayoral,Greenfield
+2022,4128,Mayoral,Haverhill
+2022,4137,Mayoral,Holyoke
+2022,4149,Mayoral,Lawrence
+2022,4153,Mayoral,Leominster
+2022,4160,Mayoral,Lowell
+2022,4163,Mayoral,Lynn
+2022,4165,Mayoral,Malden
+2022,4170,Mayoral,Marlborough
+2022,4176,Mayoral,Medford
+2022,4178,Mayoral,Melrose
+2022,4181,Mayoral,Methuen
+2022,4201,Mayoral,New Bedford
+2022,4206,Mayoral,Newburyport
+2022,4207,Mayoral,Newton
+2022,4209,Mayoral,North Adams
+2022,4214,Mayoral,Northampton
+2022,4229,Mayoral,Peabody
+2022,4236,Mayoral,Pittsfield
+2022,4243,Mayoral,Quincy
+2022,4248,Mayoral,Revere
+2022,4258,Mayoral,Salem
+2022,4274,Mayoral,Somerville
+2022,4281,Mayoral,Springfield
+2022,4293,Mayoral,Taunton
+2022,4308,Mayoral,Waltham
+2022,4325,Mayoral,West Springfield
+2022,4329,Mayoral,Westfield
+2022,4336,Mayoral,Weymouth
+2022,4347,Mayoral,Woburn
+2022,4348,Mayoral,Worcester
+2022,5035,City Councilor,Boston
+2022,5044,City Councilor,Brockton
+2022,5049,City Councilor,Cambridge
+2022,5095,City Councilor,Fall River
+2022,5100,City Councilor,Framingham
+2022,5128,City Councilor,Haverhill
+2022,5149,City Councilor,Lawrence
+2022,5160,City Councilor,Lowell
+2022,5163,City Councilor,Lynn
+2022,5165,City Councilor,Malden
+2022,5201,City Councilor,New Bedford
+2022,5207,City Councilor,Newton
+2022,5243,City Councilor,Quincy
+2022,5274,City Councilor,Somerville
+2022,5281,City Councilor,Springfield
+2022,5308,City Councilor,Waltham
+2022,5348,City Councilor,Worcester

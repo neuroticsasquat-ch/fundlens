@@ -1,0 +1,19 @@
+ocpf_office,office,committee_type
+House,H,H
+Senate,S,S
+Statewide,statewide,CAND
+Governor's Council,governors_council,CAND
+District Attorney,district_attorney,CAND
+Sheriff,sheriff,CAND
+Clerk of Courts,clerk_of_courts,CAND
+Supreme Judicial Clerk of Courts,supreme_judicial_court_clerk,CAND
+Superior Court - Civil,superior_court_civil_clerk,CAND
+Superior Court - Criminal,superior_court_criminal_clerk,CAND
+Register of Deeds,register_of_deeds,CAND
+Register of Probate,register_of_probate,CAND
+County Commissioner,county_commissioner,CAND
+Treasurer,county_treasurer,CAND
+Assembly of Delegates,assembly_of_delegates,CAND
+Mayoral,mayor,CAND
+City Councilor,city_council,CAND
+N/A,,CAND

@@ -1,4 +1,8 @@
 CPF ID	Account Type Code	Comm_Name	Is_Candidate_Only	Candidate First Name	Candidate Last Name	Candidate Street Address	Candidate City	Candidate State	Candidate Zip Code	Treasurer First Name	Treasurer Last Name	Comm Street Address	Comm City	Comm State	Comm Zip Code	Chair First Name	Chair Last Name	Organization Date	District Code Sought	Office Type Sought	District Name Sought	District Code Held	Office Type Held	District Name Held	Related Candidate CPF ID	Closed Date	Party Affiliation	
 90001	"D"	"Friends of Pat Example"	False	"Pat"	"Example"	""	"Exampleton"	"MA"	"02199"	"Sam"	"Sample"	""	""	""	""	""	""	"1/2/2020"	101	"House"	"1st Examplia"	101	"House"	"1st Examplia"		""	"Democratic"	
-90100	"P"	"Examplia Teachers PAC"		""	""	""	""	""	""	"Alex"	"Specimen"	""	"Exampleton"	"MA"	""	""	""	"3/4/2018"		""	""		""	""		""	""	
+90100	"P"	"Examplia Teachers PAC"		""	""	""	""	""	""	"Alex"	"Specimen"	""	"Exampleton"	"MA"	""	""	""	"3/4/2018"		""	""		""	""		""	"Democratic"	
 90200	"L"	"Exampleton Democratic Town Committee"		""	""	""	""	""	""	"Alex"	"Specimen"	""	"Exampleton"	"MA"	""	""	""	"3/4/2018"		""	""		""	""		""	""	
+90003	"U"	"Sample Committee"	False	"Robin"	"Sample"	""	"Exampleton"	""	""	"Sam"	"Specimen"	""	""	""	""	""	""	""	1113	"Statewide"	"Treasurer of the Commonwealth"		""	""	0	""	"Green-Rainbow Party"	
+90004	"D"	""	True	"Alex"	"Specimen, Jr."	""	"Boston"	""	""	""	""	""	""	""	""	""	""	""	5035	"City Councilor"	"Boston"		""	""	0	""	"United Independent Party"	
+90300	"V"	"Robin Sample Recount Fund"	False	""	""	""	""	""	""	"Sam"	"Specimen"	""	"Exampleton"	"MA"	""	""	""	""		""	""		""	""	90003	""	""	
+90301	"V"	"Exampleton Democratic Legal Fund"	False	""	""	""	""	""	""	"Sam"	"Specimen"	""	"Exampleton"	"MA"	""	""	""	""		""	""		""	""	90200	""	""	

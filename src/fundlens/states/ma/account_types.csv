@@ -1,0 +1,12 @@
+code,description,is_candidate,committee_type
+D,Depository Candidate,true,
+U,Legislative Candidates,true,
+N,Local Filers (Non-OCPF),true,
+S,Nonpartisan Non-Depository,true,
+P,Political Action Committees,false,N
+Y,People's Committees,false,N
+I,Independent Expenditure PAC,false,O
+L,Local Party Committee,false,X
+E,State Party Committee,false,X
+X,Referendum Committees,false,BM
+V,Segregated Accounts,false,SF
