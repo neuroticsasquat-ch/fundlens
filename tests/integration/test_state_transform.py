@@ -58,7 +58,11 @@ def xx(monkeypatch: pytest.MonkeyPatch, store: R2, tmp_path: Path) -> Iterator[N
     (sql_dir / "checks" / "xx" / "silver_committee_named.sql").write_text(OWN_CHECK)
     (sql_dir / "silver" / "xx").mkdir(parents=True)
     (sql_dir / "silver" / "xx" / "01_committee.sql").write_text(COMMITTEE)
-    monkeypatch.setitem(states.STATES, "XX", states.State("XX", register=register))
+    monkeypatch.setitem(
+        states.STATES,
+        "XX",
+        states.State("XX", name="Examplia", register=register, kinds=frozenset()),
+    )
     monkeypatch.setattr(cli, "configure_logging", leave_logging_alone)
     monkeypatch.setenv("SQL_DIR", str(sql_dir))
     monkeypatch.setenv("DATASET_DOCS_DIR", str(REPO_ROOT / "docs" / "dataset"))

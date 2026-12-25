@@ -347,6 +347,7 @@ def test_a_candidate_page_names_the_candidate(client: TestClient) -> None:
 
     assert {k: v for k, v in candidate.items() if k != "cycles"} == {
         "candidate_id": "S4MD00103",
+        "jurisdiction": "US",
         "name": "OKAFOR, DIANA",
         "party": "DEM",
         "office": "S",
@@ -1049,7 +1050,7 @@ def test_gold_finds_a_payee_by_part_of_its_name(gold_db: str) -> None:
         ).fetchall()
 
     assert found
-    kind, payee_id, name, aliases, _ = found[0]
+    kind, payee_id, name, aliases, *_ = found[0]
     assert (kind, name, aliases) == (
         "payee",
         "BLUE HARBOR STRATEGIES LLC",

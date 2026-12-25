@@ -26,6 +26,10 @@
             ],
             "title": "District"
           },
+          "jurisdiction": {
+            "title": "Jurisdiction",
+            "type": "string"
+          },
           "leadership_pacs": {
             "items": {
               "$ref": "#/components/schemas/LeadershipPac"
@@ -79,6 +83,7 @@
         },
         "required": [
           "candidate_id",
+          "jurisdiction",
           "name",
           "party",
           "office",
@@ -612,6 +617,10 @@
             "title": "Is Conduit",
             "type": "boolean"
           },
+          "jurisdiction": {
+            "title": "Jurisdiction",
+            "type": "string"
+          },
           "name": {
             "anyOf": [
               {
@@ -648,6 +657,7 @@
         },
         "required": [
           "committee_id",
+          "jurisdiction",
           "name",
           "type",
           "designation",
@@ -1446,7 +1456,7 @@
         "type": "object"
       },
       "Donor": {
-        "description": "A donor page: `gold.donor`, every name, employer and address variant resolved into one\n(spec \u00a76), a row per cycle, newest first, and whom they gave most to.",
+        "description": "A donor page: `gold.donor`, every name, employer and address variant resolved into one\n(spec \u00a76), a row per jurisdiction and cycle, newest cycle first, and whom they gave most\nto.",
         "properties": {
           "city": {
             "anyOf": [
@@ -1568,7 +1578,7 @@
         "type": "object"
       },
       "DonorCycle": {
-        "description": "`gold.donor_cycle`: a donor's counted money in one cycle.",
+        "description": "`gold.donor_cycle`: a donor's counted money in one jurisdiction and cycle.",
         "properties": {
           "amount": {
             "title": "Amount",
@@ -1581,9 +1591,14 @@
           "cycle": {
             "title": "Cycle",
             "type": "integer"
+          },
+          "jurisdiction": {
+            "title": "Jurisdiction",
+            "type": "string"
           }
         },
         "required": [
+          "jurisdiction",
           "cycle",
           "amount",
           "contribution_count"
@@ -2240,6 +2255,17 @@
         ],
         "title": "MetaCycle",
         "type": "object"
+      },
+      "MoneyKind": {
+        "enum": [
+          "contribution",
+          "committee_transfer",
+          "organization_receipt",
+          "operating_expenditure",
+          "independent_expenditure",
+          "electioneering_communication"
+        ],
+        "type": "string"
       },
       "Office": {
         "enum": [
@@ -3922,6 +3948,17 @@
             "title": "Id",
             "type": "string"
           },
+          "jurisdiction": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Jurisdiction"
+          },
           "kind": {
             "$ref": "#/components/schemas/SearchKind"
           },
@@ -3939,6 +3976,7 @@
           "id",
           "name",
           "aliases",
+          "jurisdiction",
           "score"
         ],
         "title": "SearchResult",
@@ -4028,6 +4066,62 @@
           "name"
         ],
         "title": "Sponsor",
+        "type": "object"
+      },
+      "State": {
+        "description": "One state gold holds (state foundation spec \u00a73.4): its coverage note.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "cycles": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Cycles",
+            "type": "array"
+          },
+          "loaded": {
+            "items": {
+              "$ref": "#/components/schemas/MoneyKind"
+            },
+            "title": "Loaded",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "not_loaded": {
+            "items": {
+              "$ref": "#/components/schemas/MoneyKind"
+            },
+            "title": "Not Loaded",
+            "type": "array"
+          },
+          "source_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Date"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "cycles",
+          "loaded",
+          "not_loaded",
+          "source_date"
+        ],
+        "title": "State",
         "type": "object"
       },
       "SupportOppose": {
@@ -4987,7 +5081,7 @@
     },
     "/v1/cycles": {
       "get": {
-        "description": "Every cycle in gold, newest first.",
+        "description": "Every federal cycle in gold, newest first.",
         "operationId": "list_cycles_v1_cycles_get",
         "responses": {
           "200": {
@@ -5876,6 +5970,44 @@
           }
         },
         "summary": "Search"
+      }
+    },
+    "/v1/states": {
+      "get": {
+        "description": "Every state gold holds, by code.",
+        "operationId": "list_states_v1_states_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/State"
+                  },
+                  "title": "Response List States V1 States Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "List States"
       }
     }
   }

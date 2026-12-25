@@ -6,7 +6,8 @@
 -- recall_top (the top donors by matched dollars), matched_rows and dime_version are NULL until
 -- the cycle is validated under the live model (NEU-2054). cycles is
 -- {"<cycle>": {"build_id": "<build>", "source_dates": {"<file>": "YYYY-MM-DD", …}}}, federal
--- only; jurisdictions is {"<ST>": {the same shape}} for each state gold holds, {} with none.
+-- only; jurisdictions is {"<ST>": {the same shape}} for each state gold holds, {} with none, each
+-- cycle of a state's also naming the silver "tables" its build holds, which `/v1/states` reads.
 CREATE TABLE gold_build.meta (
     build_id text PRIMARY KEY,
     published_at timestamptz,

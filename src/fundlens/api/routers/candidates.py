@@ -70,7 +70,7 @@ def get_candidate(conn: Conn, request: Request, candidate_id: str) -> Candidate 
     candidate = (
         conn.cursor(row_factory=dict_row)
         .execute(
-            "SELECT candidate_id, name, party, office, state, district"
+            "SELECT candidate_id, jurisdiction, name, party, office, state, district"
             " FROM gold.candidate WHERE candidate_id = %s",
             (candidate_id,),
         )

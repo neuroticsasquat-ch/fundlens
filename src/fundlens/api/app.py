@@ -33,6 +33,7 @@ from fundlens.api.routers import (
     races,
     reconciliation,
     search,
+    states,
 )
 from fundlens.load.db import create_pool
 from fundlens.r2 import R2
@@ -82,6 +83,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         payee_lookup,
         reconciliation,
         search,
+        states,
         dataset,
     ):
         app.include_router(module.router)

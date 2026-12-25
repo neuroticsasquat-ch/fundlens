@@ -10,10 +10,12 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from fundlens import states
 from fundlens.transform import spending
 
 PROBLEM_JSON = "application/problem+json"
 
+type MoneyKind = states.MoneyKind
 type Office = Literal["H", "S", "P"]
 type SearchKind = Literal["donor", "candidate", "committee", "race", "payee"]
 # Where a row's reported figures came from (every-FEC-dollar spec §4.1, §4.2): a committee's from
@@ -523,6 +525,8 @@ class Candidate(BaseModel):
     """A candidate page: `gold.candidate` and a row per cycle, newest first."""
 
     candidate_id: str
+    # `US`, or a state's two letters: whose regulator the id and the figures are.
+    jurisdiction: str
     name: str | None
     party: str | None
     office: Office | None
@@ -670,6 +674,8 @@ class Committee(BaseModel):
     """A committee page: `gold.committee` and a row per cycle, newest first."""
 
     committee_id: str
+    # `US`, or a state's two letters: whose regulator the id and the figures are.
+    jurisdiction: str
     name: str | None
     type: str | None
     designation: str | None
@@ -808,8 +814,10 @@ class OperatingExpenditurePage(BaseModel):
 
 
 class DonorCycle(BaseModel):
-    """`gold.donor_cycle`: a donor's counted money in one cycle."""
+    """`gold.donor_cycle`: a donor's counted money in one jurisdiction and cycle."""
 
+    # `US`, or a state's two letters.
+    jurisdiction: str
     cycle: int
     amount: float
     contribution_count: int
@@ -828,7 +836,8 @@ class DonorTopRecipient(BaseModel):
 
 class Donor(BaseModel):
     """A donor page: `gold.donor`, every name, employer and address variant resolved into one
-    (spec §6), a row per cycle, newest first, and whom they gave most to."""
+    (spec §6), a row per jurisdiction and cycle, newest cycle first, and whom they gave most
+    to."""
 
     donor_id: int
     # Each the variant with the most counted money (spec §6.7).
@@ -978,8 +987,25 @@ class SearchResult(BaseModel):
     # The second string matched on: a race's slug, a candidate's principal committee, a
     # committee's connected organisation, a payee's other reported spellings.
     aliases: str | None
+    # The candidate's, committee's or race's: `US` or a state's two letters. None for a donor or
+    # a payee, which every jurisdiction shares.
+    jurisdiction: str | None
     # pg_trgm word similarity of the query to the better of name and aliases, 0 to 1.
     score: float
+
+
+class State(BaseModel):
+    """One state gold holds (state foundation spec §3.4): its coverage note."""
+
+    code: str
+    name: str
+    # Newest first.
+    cycles: list[int]
+    # The kinds of money its regulator publishes that every cycle here holds, and the rest.
+    loaded: list[MoneyKind]
+    not_loaded: list[MoneyKind]
+    # When its newest source file was downloaded; None when the build records none.
+    source_date: date | None
 
 
 def problem_responses(*statuses: int) -> dict[int | str, dict[str, object]]:

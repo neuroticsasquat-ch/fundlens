@@ -52,7 +52,8 @@ def get_race(
         conn.cursor(row_factory=dict_row)
         .execute(
             f"SELECT {RACE_COLUMNS}, {outside_spending_columns('race', ie=False)},"
-            " race.outside_spending_total FROM gold.race WHERE slug = %s",
+            " race.outside_spending_total FROM gold.race"
+            " WHERE slug = %s AND jurisdiction = 'US'",
             (slug,),
         )
         .fetchone()

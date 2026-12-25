@@ -1,24 +1,34 @@
 """A state's build loaded and published beside the federal fixture cycle (state foundation spec
-§3.1, §3.4, NEU-3121): `load` and `publish --jurisdiction`, the live-build manifest and
-`compare-gold`, against a small fake state `XX` with no model for most silver tables."""
+§3.1, §3.4, NEU-3121): `load` and `publish --jurisdiction`, the live-build manifest,
+`compare-gold` and the API over a gold holding the state (NEU-3122), against a small fake state
+`XX` with no model for most silver tables."""
 
-from collections.abc import Iterator, Mapping, Sequence
+import shutil
+from collections.abc import Generator, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import duckdb
+import httpx2
 import psycopg
 import pytest
+from fastapi.testclient import TestClient
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 from typer.testing import CliRunner, Result
 
 from fundlens import cli, markers, paths, states
+from fundlens.api.app import create_app
+from fundlens.api.routers import search
 from fundlens.paths import SilverTable
+from fundlens.publish import gold as gold_publish
 from fundlens.r2 import R2
 from fundlens.settings import get_settings
 from fundlens.transform.state import canonical_columns
+from tests import fec_fixture
 from tests.integration.conftest import (
     REPO_ROOT,
     Snapshot,
@@ -32,6 +42,7 @@ from tests.integration.test_resolve import MEMORY_LIMIT
 from tests.integration.test_transform import BUILD
 
 STATE_BUILD = "20261224T030000Z"
+KINDS: tuple[states.MoneyKind, ...] = get_args(states.MoneyKind.__value__)
 RACE = "XX-2024-H-01"
 COMMON: dict[str, Any] = {"cycle": 2024, "source": "xx", "jurisdiction": "XX"}
 
@@ -165,7 +176,8 @@ def _no_inputs(con: duckdb.DuckDBPyConnection, inputs: states.Inputs) -> None:
 
 
 def register_state(env: pytest.MonkeyPatch) -> None:
-    env.setitem(states.STATES, "XX", states.State("XX", register=_no_inputs))
+    state = states.State("XX", name="Examplia", register=_no_inputs, kinds=frozenset(KINDS))
+    env.setitem(states.STATES, "XX", state)
 
 
 @pytest.fixture(scope="module")
@@ -273,7 +285,12 @@ def test_the_state_has_its_own_rows_beside_the_federal_ones(staged_db: str) -> N
     ) == [{"jurisdiction": "XX"}]
     [meta] = rows(staged_db, "SELECT cycles, jurisdictions FROM gold_build.meta")
     assert meta["cycles"]["2024"]["build_id"] == BUILD
-    assert meta["jurisdictions"] == {"XX": {"2024": {"build_id": STATE_BUILD, "source_dates": {}}}}
+    entry: dict[str, Any] = {
+        "build_id": STATE_BUILD,
+        "source_dates": {},
+        "tables": ["candidate", "committee", "contribution", "organization_receipt", "race"],
+    }
+    assert meta["jurisdictions"] == {"XX": {"2024": entry}}
 
 
 def test_a_published_state_stays_in_the_next_federal_load_until_rolled_back(
@@ -326,3 +343,225 @@ def test_a_state_does_not_load_before_a_federal_build_is_live(
 
     assert result.exit_code == 1, result.output
     assert "no federal build is live" in result.output
+
+
+@contextmanager
+def api(conninfo: str, data_dir: Path) -> Generator[TestClient]:
+    settings = get_settings().model_copy(update={"database_url": conninfo, "data_dir": data_dir})
+    with TestClient(create_app(settings)) as client:
+        yield client
+
+
+def swap(conninfo: str) -> None:
+    """The staged load, `XX` in it, made the live `gold`."""
+    with psycopg.connect(conninfo, autocommit=True) as conn:
+        gold_publish.swap(conn)
+
+
+def federal_urls(conninfo: str) -> list[str]:
+    """Every route the site had before states, over every id the live federal gold holds."""
+
+    def ids(query: str) -> list[Any]:
+        return [next(iter(row.values())) for row in rows(conninfo, query)]
+
+    cycle = fec_fixture.CYCLE
+    urls = [
+        "/v1/cycles",
+        f"/v1/cycles/{cycle}/races",
+        f"/v1/reconciliation?cycle={cycle}",
+        "/v1/payee-lookup?q=morrison",
+    ]
+    for slug in ids("SELECT slug FROM gold.race ORDER BY 1"):
+        special = slug.endswith("-special")
+        urls.append(f"/v1/races/{slug.removesuffix('-special')}{'?special=1' if special else ''}")
+    for candidate_id in ids("SELECT candidate_id FROM gold.candidate ORDER BY 1"):
+        urls.append(f"/v1/candidates/{candidate_id}")
+        urls.append(f"/v1/candidates/{candidate_id}/contributions?cycle={cycle}")
+    for committee_id in ids("SELECT committee_id FROM gold.committee ORDER BY 1"):
+        urls.append(f"/v1/committees/{committee_id}")
+        for itemized in ("contributions", "independent-expenditures", "expenditures"):
+            urls.append(f"/v1/committees/{committee_id}/{itemized}?cycle={cycle}")
+    for donor_id in ids("SELECT donor_id FROM gold.donor ORDER BY 1"):
+        urls += [f"/v1/donors/{donor_id}", f"/v1/donors/{donor_id}/contributions"]
+    urls += [f"/v1/payees/{each}" for each in ids("SELECT payee_id FROM gold.payee ORDER BY 1")]
+    names = ids("SELECT DISTINCT name FROM gold.search_entity ORDER BY 1")
+    urls += [str(httpx2.URL("/v1/search", params={"q": name[:100]})) for name in names]
+    return urls
+
+
+def test_each_existing_route_answers_as_it_did_without_the_state(
+    staged_state: Snapshot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data_dir = tmp_path / "data"
+    shutil.copytree(staged_state.data_dir, data_dir)
+    register_state(monkeypatch)
+    with scratch_database(template=staged_state.database) as conninfo:
+        urls = federal_urls(conninfo)
+
+        def answers() -> dict[str, tuple[int, Any]]:
+            with api(conninfo, data_dir) as client:
+                got = {url: client.get(url) for url in urls}
+            return {url: (response.status_code, response.json()) for url, response in got.items()}
+
+        def listed() -> tuple[Any, Any]:
+            """`/v1/states`, and the federal cycles `/v1/meta` names."""
+            with api(conninfo, data_dir) as client:
+                return client.get("/v1/states").json(), client.get("/v1/meta").json()["cycles"]
+
+        without = answers()
+        states_before, meta_before = listed()
+        swap(conninfo)
+        with_state = answers()
+        states_after, meta_after = listed()
+
+    assert {status for status, _ in without.values()} <= {200}
+    changed: list[str] = []
+    for url in urls:
+        status, body = with_state[url]
+        expected = without[url][1]
+        if url.startswith("/v1/search"):
+            # Search is where the two meet (spec §3.4): the state's matches join the list, and
+            # the federal ones stay as they were, in order.
+            federal = [row for row in body if row["jurisdiction"] != "XX"]
+            expected = expected[: search.LIMIT - (len(body) - len(federal))]
+            body = federal
+        if (status, body) != (without[url][0], expected):
+            changed.append(url)
+    assert changed == []
+    assert meta_after == meta_before
+    assert states_before == []
+    assert [state["code"] for state in states_after] == ["XX"]
+
+
+@pytest.fixture(scope="module")
+def state_client(
+    staged_state: Snapshot, tmp_path_factory: pytest.TempPathFactory
+) -> Iterator[TestClient]:
+    """A client of the API over a live `gold` holding `XX`, for the tests that only read."""
+    with (
+        scratch_database(template=staged_state.database) as conninfo,
+        pytest.MonkeyPatch.context() as env,
+    ):
+        register_state(env)
+        swap(conninfo)
+        with api(conninfo, tmp_path_factory.mktemp("state-api")) as client:
+            yield client
+
+
+@pytest.fixture
+def live_state(staged_db: str, tmp_path: Path) -> Iterator[tuple[str, TestClient]]:
+    """A database of its own whose live `gold` holds `XX`, for a test that writes to it, and a
+    client of the API over it."""
+    swap(staged_db)
+    with api(staged_db, tmp_path) as client:
+        yield staged_db, client
+
+
+def execute(conninfo: str, query: str, params: Sequence[Any] = ()) -> None:
+    with psycopg.connect(conninfo, autocommit=True) as conn:
+        conn.execute(query.encode(), params)
+
+
+def test_a_state_id_has_its_page_and_jurisdiction(state_client: TestClient) -> None:
+    client = state_client
+
+    for path in ("committees", "candidates"):
+        found = client.get(f"/v1/{path}/XX-1")
+        assert (found.status_code, found.json()["jurisdiction"]) == (200, "XX"), path
+        assert client.get(f"/v1/{path}/XX-999").status_code == 404, path
+    matches = client.get("/v1/search", params={"q": "friends of quimby"}).json()
+    assert ("XX-1", "XX") in [(row["id"], row["jurisdiction"]) for row in matches]
+    assert {row["jurisdiction"] for row in matches if row["kind"] == "donor"} <= {None}
+
+
+def test_a_states_rows_stay_out_of_federal_lists(live_state: tuple[str, TestClient]) -> None:
+    conninfo, client = live_state
+    execute(conninfo, "INSERT INTO gold.cycle VALUES ('XX', 2022, 0, 0, 0)")
+    execute(
+        conninfo,
+        "INSERT INTO gold.reconciliation (committee_id, jurisdiction, cycle, measure, fundlens,"
+        " reported, ratio) VALUES ('XX-1', 'XX', 2024, 'operating_expenditures', 2000000, 1, 2)",
+    )
+
+    listed = client.get("/v1/reconciliation", params={"cycle": 2024}).json()["rows"]
+
+    assert "XX-1" not in {row["committee_id"] for row in listed}
+    assert [row["cycle"] for row in client.get("/v1/cycles").json()] == [2024]
+    assert client.get("/v1/cycles/2022/races").status_code == 404
+    assert client.get("/v1/reconciliation", params={"cycle": 2022}).status_code == 404
+
+
+def test_a_donors_cycles_say_whose_each_is_and_a_payees_are_one_row_each(
+    live_state: tuple[str, TestClient],
+) -> None:
+    conninfo, client = live_state
+    [donor] = rows(conninfo, "SELECT donor_id FROM gold.donor_cycle ORDER BY donor_id LIMIT 1")
+    execute(
+        conninfo,
+        "INSERT INTO gold.donor_cycle VALUES (%s, 'XX', 2024, 5, 1)",
+        (donor["donor_id"],),
+    )
+    [payee] = rows(
+        conninfo,
+        "SELECT payee_id, cycle, total, committee_count FROM gold.payee_cycle"
+        " ORDER BY payee_id, cycle LIMIT 1",
+    )
+    execute(
+        conninfo,
+        "INSERT INTO gold.payee_cycle VALUES (%s, 'XX', %s, 5, 1)",
+        (payee["payee_id"], payee["cycle"]),
+    )
+
+    cycles = client.get(f"/v1/donors/{donor['donor_id']}").json()["cycles"]
+    paid = client.get(f"/v1/payees/{payee['payee_id']}").json()["cycles"]
+
+    assert [row["jurisdiction"] for row in cycles if row["cycle"] == 2024] == ["US", "XX"]
+    [merged] = [row for row in paid if row["cycle"] == payee["cycle"]]
+    assert merged == {
+        "cycle": payee["cycle"],
+        "total": float(payee["total"] + 5),
+        "committee_count": payee["committee_count"] + 1,
+    }
+
+
+def test_states_lists_what_each_live_state_holds(state_client: TestClient) -> None:
+    assert state_client.get("/v1/states").json() == [
+        {
+            "code": "XX",
+            "name": "Examplia",
+            "cycles": [2024],
+            "loaded": ["contribution", "organization_receipt"],
+            "not_loaded": [
+                "committee_transfer",
+                "operating_expenditure",
+                "independent_expenditure",
+                "electioneering_communication",
+            ],
+            "source_date": None,
+        }
+    ]
+
+
+def test_a_kind_is_loaded_only_when_every_cycle_holds_it(
+    live_state: tuple[str, TestClient],
+) -> None:
+    conninfo, client = live_state
+    held = {
+        "2022": {
+            "build_id": STATE_BUILD,
+            "source_dates": {"reports": "2026-11-01"},
+            "tables": ["contribution"],
+        },
+        "2024": {
+            "build_id": STATE_BUILD,
+            "source_dates": {"reports": "2026-12-01", "filers": "2026-12-03"},
+            "tables": ["contribution", "operating_expenditure"],
+        },
+    }
+    execute(conninfo, "UPDATE gold.meta SET jurisdictions = %s", (Jsonb({"XX": held}),))
+
+    [state] = client.get("/v1/states").json()
+
+    assert state["cycles"] == [2024, 2022]
+    assert state["loaded"] == ["contribution"]
+    assert state["source_date"] == "2026-12-03"

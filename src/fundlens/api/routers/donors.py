@@ -68,8 +68,9 @@ def get_donor(conn: Conn, request: Request, donor_id: DonorId) -> Donor | Respon
     cycles = (
         conn.cursor(row_factory=class_row(DonorCycle))
         .execute(
-            "SELECT cycle, amount, contribution_count"
-            " FROM gold.donor_cycle WHERE donor_id = %s ORDER BY cycle DESC",
+            "SELECT jurisdiction, cycle, amount, contribution_count"
+            " FROM gold.donor_cycle WHERE donor_id = %s"
+            " ORDER BY cycle DESC, jurisdiction <> 'US', jurisdiction",
             (donor_id,),
         )
         .fetchall()

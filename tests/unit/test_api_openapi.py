@@ -27,6 +27,7 @@ ROUTES = {
     "/v1/payees/{payee_id}",
     "/v1/reconciliation",
     "/v1/search",
+    "/v1/states",
     "/v1/dataset",
 }
 

@@ -39,7 +39,7 @@ import io
 import logging
 import shutil
 import time
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -424,9 +424,11 @@ def _meta_cycles(
     builds: Mapping[str, Mapping[int, str]],
     live: Mapping[str, Mapping[int, Mapping[str, Any]]],
     *,
+    held: Sequence[tuple[SilverTable, str, int]],
     loaded: tuple[str, int],
 ) -> dict[str, dict[str, dict[str, Any]]]:
-    """`meta`'s entry for each jurisdiction's cycles: its build and source download dates.
+    """`meta`'s entry for each jurisdiction's cycles: its build and source download dates, and,
+    for a state, the silver `tables` its build holds, which `/v1/states` reads.
 
     A cycle carried over keeps the download dates its live build was transformed from: a newer
     zip, downloaded since and not yet transformed, is not what it serves.
@@ -442,7 +444,12 @@ def _meta_cycles(
                 dates = _source_dates(store, cycle)
             else:
                 dates = _state_source_dates(store, cycle, jurisdiction)
-            entries[jurisdiction][str(cycle)] = {"build_id": build, "source_dates": dates}
+            entry: dict[str, Any] = {"build_id": build, "source_dates": dates}
+            if jurisdiction != paths.FEDERAL:
+                entry["tables"] = sorted(
+                    table for table, whose, each in held if (whose, each) == (jurisdiction, cycle)
+                )
+            entries[jurisdiction][str(cycle)] = entry
     return entries
 
 
@@ -650,7 +657,7 @@ def load(
                 [(rows,)] = con.execute(f"SELECT count(*) FROM {table}").fetchall()
                 row_counts[table] = rows
         aggregate_s = time.monotonic() - aggregate_started
-        entries = _meta_cycles(store, builds, live, loaded=(jurisdiction, cycle))
+        entries = _meta_cycles(store, builds, live, held=held, loaded=(jurisdiction, cycle))
         # DIME scores federal resolution.
         quality = _quality(conn, store, builds.get(paths.FEDERAL, {}), model.live_version(store))
         copy_started = time.monotonic()

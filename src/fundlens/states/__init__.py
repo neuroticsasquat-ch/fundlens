@@ -11,11 +11,23 @@ The commands that take `--jurisdiction` find a state here, and refuse one that i
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 import duckdb
 
 from fundlens import paths
 from fundlens.r2 import R2
+
+# The kinds of money a state's regulator may publish, each named for the silver table that holds
+# it: what `/v1/states` says is loaded and not loaded (state foundation spec §3.4, §5).
+type MoneyKind = Literal[
+    "contribution",
+    "committee_transfer",
+    "organization_receipt",
+    "operating_expenditure",
+    "independent_expenditure",
+    "electioneering_communication",
+]
 
 
 @dataclass(frozen=True)
@@ -35,9 +47,13 @@ class State:
 
     # Its postal code, `MA`: its jurisdiction, and its folders under `sql/` in lower case.
     code: str
+    # `Massachusetts`.
+    name: str
     # Creates what its silver models read, views or tables over its bronze, on the transform's
     # connection.
     register: Callable[[duckdb.DuckDBPyConnection, Inputs], None]
+    # The kinds its regulator publishes: one it does not is absent, not "not loaded" (spec §9).
+    kinds: frozenset[MoneyKind]
 
     def __post_init__(self) -> None:
         paths.check_jurisdiction(self.code)
