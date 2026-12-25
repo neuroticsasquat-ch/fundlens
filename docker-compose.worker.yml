@@ -59,6 +59,9 @@ services:
       DUCKDB_MEMORY_LIMIT: "${DUCKDB_MEMORY_LIMIT:-32GB}"
       # The box has 8 cores (`nproc`, 2026-10-29); two stay with the API and the other apps.
       DUCKDB_THREADS: "${DUCKDB_THREADS:-6}"
+      # Spill under `scratch/`. A load of every cycle reached about 55 GiB (2026-12-25, NEU-3121),
+      # and one at the settings default, 60 GB, ran out.
+      DUCKDB_MAX_TEMP_DIRECTORY_SIZE: "${DUCKDB_MAX_TEMP_DIRECTORY_SIZE:-120GB}"
       # Objects a dataset snapshot copies at once (NEU-2067): set by the prod re-time.
       DATASET_COPY_WORKERS: "${DATASET_COPY_WORKERS:-16}"
       SENTRY_DSN: "${SENTRY_DSN}"

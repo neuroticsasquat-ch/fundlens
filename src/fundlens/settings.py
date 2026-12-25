@@ -47,7 +47,8 @@ class Settings(BaseSettings):
 
     # DuckDB's limits in transform (spec §3.2, §3.4). The memory limit and thread count are set
     # on the worker alone (docker-compose.worker.yml), so the API's in-process DuckDB
-    # never inherits them; unset, DuckDB picks its own. Spill under `scratch/` stops at 60 GB.
+    # never inherits them; unset, DuckDB picks its own. Spill under `scratch/` stops at 60 GB
+    # unless set; the worker sets its own.
     duckdb_memory_limit: str | None = Field(default=None, alias="DUCKDB_MEMORY_LIMIT")
     duckdb_max_temp_directory_size: str = Field(
         default="60GB", alias="DUCKDB_MAX_TEMP_DIRECTORY_SIZE"
