@@ -1,0 +1,11 @@
+[
+  {
+    "cpfId": 90002,
+    "filerName": "Sample, Sam",
+    "officeSought": "Mayoral, Exampleton",
+    "districtCodeSought": 4001,
+    "districtCodeHeld": 101,
+    "partyAffiliation": "Democratic",
+    "isWinner": false
+  }
+]

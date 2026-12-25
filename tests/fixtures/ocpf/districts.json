@@ -1,0 +1,16 @@
+[
+  {
+    "office": "House",
+    "code": 101,
+    "description": "1st Examplia",
+    "incumbentName": "",
+    "officeTypeGroupId": 1
+  },
+  {
+    "office": "Mayoral",
+    "code": 4001,
+    "description": "Exampleton",
+    "incumbentName": "",
+    "officeTypeGroupId": 3
+  }
+]

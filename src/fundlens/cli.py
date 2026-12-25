@@ -7,7 +7,8 @@ before any subcommand runs, the `step` wrapper itself, `run` (every step, in ord
 
 `extract`, `seats`, `transform`, `resolve`, `load`, `publish` and `run` take `--jurisdiction`,
 `US` unless named (state foundation spec §3.1). A state with no package (`fundlens.states`) is a
-usage error, raised while the options are parsed: ahead of `step`, so it pushes no monitor.
+usage error, raised while the options are parsed: ahead of `step`, so it pushes no monitor; so is
+one whose package has no such step yet.
 """
 
 import functools
@@ -73,16 +74,34 @@ def _known_jurisdiction(value: str) -> str:
     return value
 
 
-def _federal_only(ctx: typer.Context, value: str) -> str:
-    """`_known_jurisdiction` for a command whose step no state has yet."""
-    if _known_jurisdiction(value) != paths.FEDERAL:
-        raise typer.BadParameter(f"`{ctx.info_name}` does not run for {value} yet")
-    return value
+def _state_step(
+    step_of: Callable[[states.State], object],
+) -> Callable[[typer.Context, str], str]:
+    """`_known_jurisdiction` for a command that runs for a state only where `step_of` its package
+    is not None."""
+
+    def check(ctx: typer.Context, value: str) -> str:
+        known = _known_jurisdiction(value)
+        if known != paths.FEDERAL and step_of(states.STATES[known]) is None:
+            raise typer.BadParameter(f"`{ctx.info_name}` does not run for {value} yet")
+        return value
+
+    return check
 
 
 _JURISDICTION_HELP = "Whose data: US (the FEC) or a state with a package."
 Jurisdiction = Annotated[str, typer.Option(help=_JURISDICTION_HELP, callback=_known_jurisdiction)]
-FederalOnly = Annotated[str, typer.Option(help=_JURISDICTION_HELP, callback=_federal_only)]
+Extracting = Annotated[
+    str, typer.Option(help=_JURISDICTION_HELP, callback=_state_step(lambda state: state.extract))
+]
+# `transform`, and `load` and `publish` of what it built.
+Transforming = Annotated[
+    str, typer.Option(help=_JURISDICTION_HELP, callback=_state_step(lambda state: state.register))
+]
+# No state has this command's step yet.
+FederalOnly = Annotated[
+    str, typer.Option(help=_JURISDICTION_HELP, callback=_state_step(lambda state: None))
+]
 
 
 def _print_version(value: bool) -> None:
@@ -326,10 +345,15 @@ def extract(
         str | None,
         typer.Option(help="The build the `extracted` marker is for. Default: one starting now."),
     ] = None,
-    jurisdiction: FederalOnly = paths.FEDERAL,
+    jurisdiction: Extracting = paths.FEDERAL,
 ) -> None:
     """Download the cycle's FEC bulk zips into R2 bronze, skipping any unchanged since the
-    last download (spec §5.1)."""
+    last download (spec §5.1). A state's files come from its own regulator."""
+    if jurisdiction != paths.FEDERAL:
+        if file is not None:
+            raise typer.BadParameter("names one of FEC's files", param_hint="--file")
+        _extract_state(states.STATES[jurisdiction], cycle, build_id or _new_build_id())
+        return
     if file is not None and file not in CATALOGUE:
         raise typer.BadParameter(f"not one of {', '.join(CATALOGUE)}", param_hint="--file")
     if file is not None and CATALOGUE[file].first_cycle > cycle:
@@ -352,6 +376,39 @@ def extract(
     for result in results:
         outcome = "downloaded" if result.downloaded else "unchanged"
         typer.echo(f"{result.file}: {outcome} {result.key}")
+
+
+def _extract_state(state: states.State, cycle: int, build_id: str) -> None:
+    """`extract` for a state: every file of its catalogue, and what became of each."""
+    assert state.extract is not None  # `Extracting` refused it otherwise.
+    settings = get_settings()
+    try:
+        results = state.extract(
+            cycle,
+            R2.from_settings(settings),
+            build_id=build_id,
+            data_dir=settings.data_dir,
+            settings=settings,
+        )
+    except states.BadCycle as exc:
+        raise typer.BadParameter(str(exc), param_hint="--cycle") from exc
+    for result in results:
+        typer.echo(f"{result.file}: {_outcome(result)}")
+
+
+def _outcome(result: states.Extracted) -> str:
+    """One state file's line of `extract`, after its name."""
+    if result.problem is not None:
+        earlier = f"the newest good copy is {result.key}" if result.key else "no earlier copy"
+        return f"failed ({result.problem}); {earlier}"
+    if not result.downloaded:
+        return f"unchanged {result.key}"
+    # A zip's counts are by member; a response's one count is the file's own.
+    rows = ", ".join(
+        f"{count} rows" if name == result.file else f"{name} {count} rows"
+        for name, count in result.rows.items()
+    )
+    return f"downloaded {result.key} ({rows})"
 
 
 def _extract_paper(cycle: int, settings: Settings) -> None:
@@ -447,7 +504,7 @@ def transform(
         str | None,
         typer.Option(help="The build the silver partitions are for. Default: one starting now."),
     ] = None,
-    jurisdiction: Jurisdiction = paths.FEDERAL,
+    jurisdiction: Transforming = paths.FEDERAL,
 ) -> None:
     """Build the cycle's silver tables from its bronze zips, check them, and upload them
     (spec §5.3). Run `fundlens seats --report` first: a check reads its unmatched filings.
@@ -999,7 +1056,7 @@ def load(
         str | None,
         typer.Option(help="The transformed build to load. Default: the newest one."),
     ] = None,
-    jurisdiction: Jurisdiction = paths.FEDERAL,
+    jurisdiction: Transforming = paths.FEDERAL,
 ) -> None:
     """Build the Postgres schema `gold_build` from the cycle's silver partitions, check it, and
     write the `loaded` marker (spec §5.5); `fundlens publish` swaps it in."""
@@ -1061,7 +1118,7 @@ def publish(
         str | None,
         typer.Option(help="Publish only this build: refuse if the loaded one is another."),
     ] = None,
-    jurisdiction: Jurisdiction = paths.FEDERAL,
+    jurisdiction: Transforming = paths.FEDERAL,
 ) -> None:
     """Swap the loaded gold build in atomically, purge the Cloudflare zone, write the
     `published` marker and prune old silver builds, in R2 and on disk (spec §5.5). `--rollback`

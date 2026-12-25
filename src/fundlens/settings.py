@@ -101,6 +101,13 @@ class Settings(BaseSettings):
     # (`fec.paper`, NEU-3157). A fake server's address in the tests.
     fec_docquery_url: str = Field(default="https://docquery.fec.gov", alias="FEC_DOCQUERY_URL")
 
+    # Where Massachusetts' regulator publishes its bulk zips, and its website's own API (state
+    # foundation spec §4). A fake server's address in the tests.
+    ocpf_bulk_url: str = Field(
+        default="https://ocpf2.blob.core.windows.net/downloads/data2", alias="OCPF_BULK_URL"
+    )
+    ocpf_api_url: str = Field(default="https://api.ocpf.us", alias="OCPF_API_URL")
+
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
 
     # Zone purge at publish (spec §5.5, §10.2). Both unset in dev and CI, where there is no zone

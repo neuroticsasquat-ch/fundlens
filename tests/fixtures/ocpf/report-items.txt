@@ -1,0 +1,8 @@
+Item_ID	Report_ID	Record_Type_ID	Date	Amount	Name	First_Name	Street_Address	City	State	Zip	Description	Related_CPF_ID	Occupation	Employer	Principal_Officer	Tender_Type_ID	Clarified_Name	Clarified_Purpose	Is_Supported	Is_Previous_Year_Receipt	
+700001	800001	201	1/15/2024	100.0000	"Sample"	"Sam"	"1 Example Street"	"Exampleton"	"MA"	"02199"	""		"Teacher"	"Example School"	""	1	""	""	False	False	
+700002	800001	201	1/15/2024	50.0000	"Specimen"	"Alex"	""	"Exampleton"	"MA"	"02199"	"Fundraiser at the hall,
+second night"		""	""	""		""	""	False	False	
+700003	800001	202	1/15/2024	200.0000	"Examplia Teachers PAC"	""	""	"Exampleton"	"MA"	"02199"	""	90100	""	""	""		""	""	False	False	
+700004	800001	211	1/15/2024	25.0000	"Example Widgets LLC"	""	""	"Exampleton"	"MA"	"02199"	""		""	""	""		""	""	False	False	
+700005	800002	311	1/15/2024	75.0000	"CHECK 101"	""	""	"Exampleton"	"MA"	"02199"	""		""	""	""		"Example Print Shop"	"Yard signs"	False	False	
+700006	800004	315	1/15/2024	40.0000	"Example Mail House"	""	""	"Exampleton"	"MA"	"02199"	""	90001	""	""	""		""	""	True	False	

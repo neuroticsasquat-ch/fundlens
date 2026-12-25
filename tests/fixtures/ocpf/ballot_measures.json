@@ -1,0 +1,26 @@
+[
+  {
+    "id": 1,
+    "ballotYear": 2024,
+    "description": "Question 1: An Example Measure",
+    "summaryUrl": "",
+    "supportingCommittees": [
+      {
+        "cpfId": 90300,
+        "committeeName": "Yes on One Example",
+        "ballotQuestionId": 1,
+        "isSupporting": true,
+        "reports": []
+      }
+    ],
+    "opposingCommittees": [
+      {
+        "cpfId": 90301,
+        "committeeName": "No on One Example",
+        "ballotQuestionId": 1,
+        "isSupporting": false,
+        "reports": []
+      }
+    ]
+  }
+]

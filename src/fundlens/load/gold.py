@@ -381,7 +381,7 @@ def _state_source_dates(store: R2, cycle: int, jurisdiction: str) -> dict[str, s
     dates: dict[str, str] = {}
     # Keys end in an ISO download date, so key order is download order.
     for key in sorted(store.list_keys(directory)):
-        if key.endswith((".zip", ".csv")):
+        if key.endswith((".zip", ".csv", ".json")):
             dates[key.removeprefix(directory).partition("/")[0]] = paths.download_date_of(key)
     return dates
 
