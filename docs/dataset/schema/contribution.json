@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://data.fundlens.org/v1/schema/contribution.json",
   "title": "contribution",
-  "description": "One itemized contribution from an individual (or a candidate) to a committee, as reported to the FEC, counted once: an earmark through a conduit is its recipient's row, and memo lines are left out but for orphaned attributions. A candidate's loans to their own campaign and their repayments are rows too, marked self-funding. Partitioned by cycle; a cycle's rows are split over many files.",
+  "description": "One itemized contribution from an individual (or a candidate) to a committee, as reported to the FEC (or, in a state's files, to its regulator), counted once: an earmark through a conduit is its recipient's row, and memo lines are left out but for orphaned attributions. A candidate's loans to their own campaign and their repayments are rows too, marked self-funding. Partitioned by cycle; a cycle's rows are split over many files.",
   "x-key": [
     "cycle",
     "source",
@@ -19,7 +19,7 @@
       "x-duckdb-type": "INTEGER"
     },
     "source": {
-      "description": "Where the row comes from. `fec` for every row of v1.",
+      "description": "Where the row comes from, `fec` for a federal row; a state's rows name its regulator.",
       "type": [
         "string",
         "null"
@@ -27,7 +27,7 @@
       "x-duckdb-type": "VARCHAR"
     },
     "source_record_id": {
-      "description": "The FEC's id of the row (`SUB_ID`), unique within a source.",
+      "description": "The regulator's id of the row (the FEC's `SUB_ID`), unique within a source.",
       "type": [
         "integer",
         "null"
@@ -35,7 +35,7 @@
       "x-duckdb-type": "UBIGINT"
     },
     "jurisdiction": {
-      "description": "The regulator whose rules and ids the row follows. `US` (the FEC) for every row of v1.",
+      "description": "The regulator whose rules and ids the row follows, `US` (the FEC) or a state's two letters.",
       "type": [
         "string",
         "null"
@@ -99,7 +99,7 @@
       "x-duckdb-type": "VARCHAR"
     },
     "donor_id": {
-      "description": "The resolved donor the contribution is from, the `donor` table's key. Stable from snapshot to snapshot (the crosswalk), except where a donor is merged or split.",
+      "description": "The resolved donor the contribution is from, the `donor` table's key. Stable from snapshot to snapshot (the crosswalk), except where a donor is merged or split. Null on a state's row until fundlens joins that state's contributors to donors.",
       "type": [
         "integer",
         "null"
@@ -107,7 +107,7 @@
       "x-duckdb-type": "BIGINT"
     },
     "recipient_committee_id": {
-      "description": "The FEC id of the committee that received the contribution.",
+      "description": "The id of the committee that received the contribution.",
       "type": [
         "string",
         "null"
@@ -115,7 +115,7 @@
       "x-duckdb-type": "VARCHAR"
     },
     "candidate_id": {
-      "description": "The FEC id of the candidate the recipient committee raises for, when it is their principal or authorized committee; else null.",
+      "description": "The id of the candidate the recipient committee raises for, when it is their principal or authorized committee; else null.",
       "type": [
         "string",
         "null"
@@ -180,7 +180,7 @@
       "x-duckdb-type": "VARCHAR"
     },
     "conduit_committee_id": {
-      "description": "The FEC id of the conduit (ActBlue, WinRed …) an earmarked contribution came through; null for one that came direct.",
+      "description": "The id of the conduit (ActBlue, WinRed …) an earmarked contribution came through; null for one that came direct.",
       "type": [
         "string",
         "null"

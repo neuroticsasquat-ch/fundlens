@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://data.fundlens.org/v1/schema/committee.json",
   "title": "committee",
-  "description": "One committee registered with the FEC, as the FEC's committee master file lists it for the cycle. Partitioned by cycle.",
+  "description": "One committee registered with the FEC, as the FEC's committee master file lists it for the cycle, or, in a state's files, one filing committee of its regulator. Partitioned by cycle.",
   "x-key": [
     "cycle",
     "committee_id"
@@ -18,7 +18,7 @@
       "x-duckdb-type": "INTEGER"
     },
     "committee_id": {
-      "description": "The committee's FEC id.",
+      "description": "The committee's id, the FEC's or a state's `<ST>-<the regulator's id>`.",
       "type": [
         "string",
         "null"
@@ -26,7 +26,7 @@
       "x-duckdb-type": "VARCHAR"
     },
     "source": {
-      "description": "Where the row comes from. `fec` for every row of v1.",
+      "description": "Where the row comes from, `fec` for a federal row; a state's rows name its regulator.",
       "type": [
         "string",
         "null"
@@ -34,7 +34,7 @@
       "x-duckdb-type": "VARCHAR"
     },
     "jurisdiction": {
-      "description": "The regulator whose rules and ids the row follows. `US` (the FEC) for every row of v1.",
+      "description": "The regulator whose rules and ids the row follows, `US` (the FEC) or a state's two letters.",
       "type": [
         "string",
         "null"
@@ -138,7 +138,7 @@
       "x-duckdb-type": "VARCHAR"
     },
     "candidate_id": {
-      "description": "The FEC id of the candidate the committee master file names for it.",
+      "description": "The id of the candidate the committee master file names for it.",
       "type": [
         "string",
         "null"

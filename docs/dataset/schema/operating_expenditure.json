@@ -19,7 +19,7 @@
       "x-duckdb-type": "INTEGER"
     },
     "source": {
-      "description": "Where the row comes from. `fec` for every row of v1.",
+      "description": "Where the row comes from, `fec` for a federal row; a state's rows name its regulator.",
       "type": [
         "string",
         "null"
@@ -27,7 +27,7 @@
       "x-duckdb-type": "VARCHAR"
     },
     "source_record_id": {
-      "description": "The FEC's id of the row (`SUB_ID`), unique within a source.",
+      "description": "The regulator's id of the row (the FEC's `SUB_ID`), unique within a source.",
       "type": [
         "integer",
         "null"
@@ -35,7 +35,7 @@
       "x-duckdb-type": "UBIGINT"
     },
     "jurisdiction": {
-      "description": "The regulator whose rules and ids the row follows. `US` (the FEC) for every row of v1.",
+      "description": "The regulator whose rules and ids the row follows, `US` (the FEC) or a state's two letters.",
       "type": [
         "string",
         "null"
@@ -43,7 +43,7 @@
       "x-duckdb-type": "VARCHAR"
     },
     "committee_id": {
-      "description": "The FEC id of the committee that paid.",
+      "description": "The id of the committee that paid.",
       "type": [
         "string",
         "null"
@@ -51,7 +51,7 @@
       "x-duckdb-type": "VARCHAR"
     },
     "candidate_id": {
-      "description": "The FEC id of the candidate the paying committee raises for, by the rule that credits a contribution: a principal or authorized committee's candidate, or the one whose filing names it principal; null for any other committee. A committee handed from one candidate to another (Biden's 2024 campaign, Harris's from 2024-07-21) credits the first before the handoff date and the second on and after it, and an undated row the second.",
+      "description": "The id of the candidate the paying committee raises for, by the rule that credits a contribution: a principal or authorized committee's candidate, or the one whose filing names it principal; null for any other committee. A committee handed from one candidate to another (Biden's 2024 campaign, Harris's from 2024-07-21) credits the first before the handoff date and the second on and after it, and an undated row the second.",
       "type": [
         "string",
         "null"

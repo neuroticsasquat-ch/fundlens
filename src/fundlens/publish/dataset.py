@@ -9,7 +9,12 @@ A snapshot is a directory of the public bucket named for its date, `v1/<YYYY-MM-
   backfill-pending table (`paths.BACKFILL_PENDING`, CONTEXT.md) may be missing from a live build
   transformed before it existed: that cycle has no files of it, and the manifest lists the table
   with the cycles that have it;
-- `donor.parquet`, `gold.donor` (spec §7.1): the one dataset table with no cycle, since a donor
+- `<table>/jurisdiction=<ST>/cycle=<c>/*.parquet` for each table a state's live build holds
+  (`gold.meta.jurisdictions`), laid out the same way. It is beside the federal cycles, never in
+  them, so `<table>/cycle=*/` reads federal rows alone (ADR-0015). The manifest lists a state's
+  files under `jurisdictions`, apart from `tables`, for the same reason;
+- `donor.parquet`, `gold.donor` (spec §7.1) with `total_federal`, the donor's federal part of
+  `total_all_cycles`, from `gold.donor_cycle`: the one dataset table with no cycle, since a donor
   spans every cycle they gave in, so it sits beside the crosswalk rather than under `cycle=`;
 - `crosswalk.parquet`, the crosswalk as of the live build's publish
   (`resolution/build=<build_id>/crosswalk.parquet`, spec §5.5), not as `app.crosswalk` stands
@@ -49,7 +54,7 @@ import duckdb
 import psycopg
 from psycopg import Connection
 from psycopg.rows import TupleRow
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from fundlens import paths
 from fundlens.paths import SilverTable
@@ -104,7 +109,8 @@ _SCHEMA_TYPE = "application/json"
 # `manifest.json`'s, which the copy into `latest/` keeps.
 _MANIFEST_TYPE = "application/json"
 
-# `gold.donor` (sql/gold/ddl/donor.sql) as Postgres writes it in CSV, typed for DuckDB.
+# `donor.parquet`'s columns: `gold.donor`'s (sql/gold/ddl/donor.sql) and `total_federal`, as
+# Postgres writes them in CSV, typed for DuckDB.
 _DONOR_COLUMNS = (
     "donor_id",
     "display_name",
@@ -114,6 +120,7 @@ _DONOR_COLUMNS = (
     "state",
     "zip5",
     "total_all_cycles",
+    "total_federal",
     "first_cycle",
     "last_cycle",
     "contributor_key_count",
@@ -121,9 +128,27 @@ _DONOR_COLUMNS = (
 _DONOR_TYPES = (
     "{'donor_id': 'BIGINT', 'display_name': 'VARCHAR', 'employer': 'VARCHAR',"
     " 'occupation': 'VARCHAR', 'city': 'VARCHAR', 'state': 'VARCHAR', 'zip5': 'VARCHAR',"
-    " 'total_all_cycles': 'DECIMAL(16,2)', 'first_cycle': 'INTEGER', 'last_cycle': 'INTEGER',"
+    " 'total_all_cycles': 'DECIMAL(16,2)', 'total_federal': 'DECIMAL(16,2)',"
+    " 'first_cycle': 'INTEGER', 'last_cycle': 'INTEGER',"
     " 'contributor_key_count': 'INTEGER'}"
 )
+# A donor with no federal row (a state's alone) has 0, not NULL.
+_DONOR_QUERY = f"""
+    SELECT {
+    ", ".join(
+        "coalesce(federal.amount, 0)::numeric(16, 2)" if column == "total_federal" else column
+        for column in _DONOR_COLUMNS
+    )
+}
+    FROM gold.donor
+    LEFT JOIN (
+        SELECT donor_id, sum(amount) AS amount
+        FROM gold.donor_cycle
+        WHERE jurisdiction = '{paths.FEDERAL}'
+        GROUP BY donor_id
+    ) AS federal USING (donor_id)
+    ORDER BY donor_id
+"""
 _CSV = """header = false, delim = ',', quote = '"', escape = '"', auto_detect = false"""
 
 
@@ -152,14 +177,26 @@ class ManifestTable(BaseModel):
     files: list[ManifestFile]
 
 
+class ManifestJurisdiction(BaseModel):
+    """One state's part of a snapshot: each cycle's live build and the tables those hold."""
+
+    cycles: dict[int, str]
+    tables: dict[str, ManifestTable]
+
+
 class Manifest(BaseModel):
     """`manifest.json`, the M6 shared contract: what a snapshot holds and how to check it."""
 
     snapshot_date: date
-    # The build `gold` was last published from; `cycles` is each cycle's live build.
+    # The build `gold` was last published from; `cycles` is each federal cycle's live build.
     build_id: str
     cycles: dict[int, str]
+    # The federal tables, and `donor` and `crosswalk`, which every jurisdiction shares.
     tables: dict[str, ManifestTable]
+    # Each state's files, by its code. Empty with no state live, and absent before states.
+    jurisdictions: dict[str, ManifestJurisdiction] = Field(
+        default_factory=dict[str, ManifestJurisdiction]
+    )
     overrides: ManifestFile
     # Resolution quality against DIME (spec §6.9), None when the live model is unvalidated.
     precision: float | None
@@ -185,9 +222,19 @@ class Snapshot:
 
 
 @dataclass(frozen=True)
+class _StateBuild:
+    build_id: str
+    # The silver tables `load` read from it.
+    tables: frozenset[str]
+
+
+@dataclass(frozen=True)
 class _Live:
     build_id: str
+    # Each federal cycle's live build.
     cycles: dict[int, str]
+    # Each state's live builds, by its code and cycle.
+    states: dict[str, dict[int, _StateBuild]]
     precision: float | None
     recall: float | None
 
@@ -204,6 +251,7 @@ class _SilverCopy:
     snapshot's directory, hashed from `local` when that is R2's copy byte for byte."""
 
     table: SilverTable
+    jurisdiction: str
     obj: Listed
     path: str
     local: Path
@@ -228,15 +276,24 @@ def _pooled[T, R](fn: Callable[[T], R], items: Sequence[T], *, workers: int) -> 
 def _live(conn: Connection[TupleRow]) -> _Live:
     """The live build, from `gold.meta`. Raises `NothingPublished` when there is none."""
     try:
-        row = conn.execute("SELECT build_id, cycles, precision, recall FROM gold.meta").fetchone()
+        row = conn.execute(
+            "SELECT build_id, cycles, jurisdictions, precision, recall FROM gold.meta"
+        ).fetchone()
     except psycopg.errors.UndefinedTable as exc:
         raise NothingPublished("no live gold build: run `fundlens publish` first") from exc
     if row is None:
         raise NothingPublished("gold.meta holds no build: run `fundlens publish` first")
-    build_id, cycles, precision, recall = row
+    build_id, cycles, jurisdictions, precision, recall = row
     return _Live(
         build_id=str(build_id),
         cycles={int(cycle): entry["build_id"] for cycle, entry in sorted(cycles.items())},
+        states={
+            code: {
+                int(cycle): _StateBuild(entry["build_id"], frozenset(entry["tables"]))
+                for cycle, entry in sorted(held.items())
+            }
+            for code, held in sorted(jurisdictions.items())
+        },
         precision=None if precision is None else float(precision),
         recall=None if recall is None else float(recall),
     )
@@ -294,44 +351,85 @@ def _flat(relative: str) -> str:
     return relative.replace("=", "-").replace("/", "-")
 
 
+def _partition_copies(
+    store: R2,
+    table: SilverTable,
+    cycle: int,
+    build_id: str,
+    *,
+    jurisdiction: str,
+    may_lack: bool,
+    data_dir: Path,
+) -> list[_SilverCopy]:
+    """Every object of one jurisdiction's partition of `table` for `cycle`; none when the build
+    lacks it and `may_lack`. Raises `BuildNotReady` when the partition is having its donor ids
+    rewritten or holds no Parquet."""
+    of = f"{cycle}" if jurisdiction == paths.FEDERAL else f"{jurisdiction} {cycle}"
+    partition = paths.silver_partition(table, cycle, build_id, jurisdiction) + "/"
+    objects = store.list_objects(partition)
+    if not objects and may_lack:
+        log.info(
+            "the live build %s of %s has no %s: backfill-pending, not in the snapshot",
+            build_id,
+            of,
+            table,
+        )
+        return []
+    if table == "contribution" and any(
+        obj.key == paths.rewrite_sentinel(cycle, build_id, jurisdiction) for obj in objects
+    ):
+        raise BuildNotReady(
+            f"build {build_id} of {of} is having its donor ids rewritten: snapshot it"
+            " once `fundlens resolve` has finished"
+        )
+    parts = [obj for obj in objects if obj.key.endswith(".parquet")]
+    if not parts:
+        raise BuildNotReady(f"the live build {build_id} of {of} has no {table}")
+    directory = paths.dataset_partition(table, cycle, jurisdiction)
+    return [
+        _SilverCopy(
+            table=table,
+            jurisdiction=jurisdiction,
+            obj=obj,
+            path=directory + _flat(obj.key.removeprefix(partition)),
+            local=paths.local_path(data_dir, obj.key),
+        )
+        for obj in parts
+    ]
+
+
 def _silver_copies(live: _Live, store: R2, *, data_dir: Path) -> list[_SilverCopy]:
-    """Every object of every cycle's live partition of each table of `DATASET_TABLES`, in the
-    manifest's order; none for a backfill-pending table a cycle's live build lacks, R2 holding
-    nothing under its partition. Raises `BuildNotReady`, before the snapshot copies anything, when
-    a partition is having its donor ids rewritten or holds no Parquet, or a table that is not
-    backfill-pending is missing."""
+    """Every object of every live partition of each table of `DATASET_TABLES`, in the manifest's
+    order: federal cycles, then each state's. None for a backfill-pending table a federal cycle's
+    live build lacks, R2 holding nothing under its partition, nor for a table a state's build does
+    not hold. Raises `BuildNotReady`, before the snapshot copies anything, when a partition is
+    having its donor ids rewritten or holds no Parquet, or a table that should be there is
+    missing."""
     copies: list[_SilverCopy] = []
     for table in DATASET_TABLES:
         for cycle, build_id in live.cycles.items():
-            partition = paths.silver_partition(table, cycle, build_id) + "/"
-            objects = store.list_objects(partition)
-            if not objects and table in paths.BACKFILL_PENDING:
-                log.info(
-                    "the live build %s of %s has no %s: backfill-pending, not in the snapshot",
-                    build_id,
-                    cycle,
-                    table,
-                )
-                continue
-            if table == "contribution" and any(
-                obj.key == paths.rewrite_sentinel(cycle, build_id) for obj in objects
-            ):
-                raise BuildNotReady(
-                    f"build {build_id} of {cycle} is having its donor ids rewritten: snapshot it"
-                    " once `fundlens resolve` has finished"
-                )
-            parts = [obj for obj in objects if obj.key.endswith(".parquet")]
-            if not parts:
-                raise BuildNotReady(f"the live build {build_id} of {cycle} has no {table}")
-            copies.extend(
-                _SilverCopy(
-                    table=table,
-                    obj=obj,
-                    path=f"{table}/cycle={cycle}/{_flat(obj.key.removeprefix(partition))}",
-                    local=paths.local_path(data_dir, obj.key),
-                )
-                for obj in parts
+            copies += _partition_copies(
+                store,
+                table,
+                cycle,
+                build_id,
+                jurisdiction=paths.FEDERAL,
+                may_lack=table in paths.BACKFILL_PENDING,
+                data_dir=data_dir,
             )
+        for code, builds in live.states.items():
+            for cycle, build in builds.items():
+                if table not in build.tables:
+                    continue
+                copies += _partition_copies(
+                    store,
+                    table,
+                    cycle,
+                    build.build_id,
+                    jurisdiction=code,
+                    may_lack=False,
+                    data_dir=data_dir,
+                )
     return copies
 
 
@@ -344,9 +442,9 @@ def _silver_tables(
     data_dir: Path,
     work: Path,
     workers: int,
-) -> dict[str, ManifestTable]:
-    """Hash and copy every table's live partitions under `root`, `workers` objects at a time;
-    their manifest entries, by table."""
+) -> tuple[dict[str, ManifestTable], dict[str, ManifestJurisdiction]]:
+    """Hash and copy every live partition under `root`, `workers` objects at a time; the federal
+    tables' manifest entries, by table, and each state's."""
     copies = _silver_copies(live, store, data_dir=data_dir)
 
     def copy(job: _SilverCopy) -> _Digest:
@@ -364,14 +462,35 @@ def _silver_tables(
         time.monotonic() - started,
         workers,
     )
-    files: dict[str, list[ManifestFile]] = {table: [] for table in DATASET_TABLES}
-    rows = dict.fromkeys(DATASET_TABLES, 0)
-    for job, digest in zip(copies, digests, strict=True):
-        files[job.table].append(
-            ManifestFile(path=job.path, sha256=digest.sha256, bytes=job.obj.size)
+    done = list(zip(copies, digests, strict=True))
+
+    def entry(jurisdiction: str, table: str) -> ManifestTable:
+        of = [
+            (job, digest)
+            for job, digest in done
+            if (job.jurisdiction, job.table) == (jurisdiction, table)
+        ]
+        return ManifestTable(
+            rows=sum(digest.rows for _, digest in of),
+            files=[
+                ManifestFile(path=job.path, sha256=digest.sha256, bytes=job.obj.size)
+                for job, digest in of
+            ],
         )
-        rows[job.table] += digest.rows
-    return {table: ManifestTable(rows=rows[table], files=files[table]) for table in DATASET_TABLES}
+
+    federal = {table: entry(paths.FEDERAL, table) for table in DATASET_TABLES}
+    states = {
+        code: ManifestJurisdiction(
+            cycles={cycle: build.build_id for cycle, build in builds.items()},
+            tables={
+                table: entry(code, table)
+                for table in DATASET_TABLES
+                if any(table in build.tables for build in builds.values())
+            },
+        )
+        for code, builds in live.states.items()
+    }
+    return federal, states
 
 
 def _put(public: R2, root: str, name: str, local: Path, *, rows: int) -> ManifestTable:
@@ -383,14 +502,11 @@ def _put(public: R2, root: str, name: str, local: Path, *, rows: int) -> Manifes
 
 
 def _donor(conn: Connection[TupleRow], work: Path) -> Path:
-    """`gold.donor` as Parquet in `work`."""
+    """`gold.donor` with `total_federal` as Parquet in `work`."""
     csv, parquet = work / "donor.csv", work / DONOR
-    columns = ", ".join(_DONOR_COLUMNS)
     with (
         conn.cursor() as cur,
-        cur.copy(
-            f"COPY (SELECT {columns} FROM gold.donor ORDER BY donor_id) TO STDOUT (FORMAT csv)"
-        ) as copy,
+        cur.copy(f"COPY ({_DONOR_QUERY}) TO STDOUT (FORMAT csv)".encode()) as copy,
         csv.open("wb") as out,
     ):
         for chunk in copy:
@@ -440,7 +556,7 @@ def _take(
     work = paths.scratch_dir(data_dir) / f"dataset-{snapshot_date.isoformat()}"
     work.mkdir(parents=True, exist_ok=True)
     try:
-        tables = _silver_tables(
+        tables, jurisdictions = _silver_tables(
             live, store, public, root=root, data_dir=data_dir, work=work, workers=workers
         )
         donor = _donor(conn, work)
@@ -454,6 +570,7 @@ def _take(
         build_id=live.build_id,
         cycles=live.cycles,
         tables=tables,
+        jurisdictions=jurisdictions,
         overrides=overrides,
         precision=live.precision,
         recall=live.recall,

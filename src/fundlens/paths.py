@@ -327,6 +327,12 @@ DATASET_LATEST = f"{DATASET_PREFIX}latest/"
 _SNAPSHOT_DIR = re.compile(rf"{DATASET_PREFIX}(\d{{4}}-\d{{2}}-\d{{2}})/")
 
 
+def dataset_partition(table: SilverTable, cycle: int, jurisdiction: str = FEDERAL) -> str:
+    """One silver table's cycle below a snapshot's directory: `<table>/cycle=<c>/`, after
+    `jurisdiction=<ST>/` for a state, so `<table>/cycle=*/` is federal only (ADR-0015)."""
+    return f"{table}/{_cycle_segment(cycle, jurisdiction)}"
+
+
 def dataset_snapshot(snapshot_date: date) -> str:
     """One dataset snapshot's directory in the public bucket: `v1/<YYYY-MM-DD>/`."""
     return f"{DATASET_PREFIX}{snapshot_date.isoformat()}/"

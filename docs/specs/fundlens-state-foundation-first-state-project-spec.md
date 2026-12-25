@@ -72,7 +72,7 @@ All made by Tom on 2026-12-17.
 
 ### 3.6 Dataset
 
-State files join the dataset with their first production build; `donor_id` is null until §8's check passes. They go to `v1/<snapshot>/<table>/jurisdiction=MA/cycle=<c>/`. `contribution/cycle=*/` therefore reads the rows it always did. `donor.parquet` and `crosswalk.parquet` stay shared; the CHANGELOG says that `donor` totals now include state giving, and adds a `total_federal` column. A new table (§7) follows EFD §8.
+State files join the dataset with their first production build; `donor_id` is null until §8's check passes. They go to `v1/<snapshot>/<table>/jurisdiction=MA/cycle=<c>/`, and `manifest.json` lists them under `jurisdictions.MA` (its cycles' builds and tables), leaving `cycles` and `tables` federal. `contribution/cycle=*/` therefore reads the rows it always did. `donor.parquet` and `crosswalk.parquet` stay shared; the CHANGELOG says that `donor` totals now include state giving, and adds a `total_federal` column. A new table (§7) follows EFD §8.
 
 ## 4. Massachusetts: sources
 

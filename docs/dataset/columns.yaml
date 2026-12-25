@@ -10,16 +10,16 @@
 contribution:
   description: >-
     One itemized contribution from an individual (or a candidate) to a committee, as reported to
-    the FEC, counted once: an earmark through a conduit is its recipient's row, and memo lines are
+    the FEC (or, in a state's files, to its regulator), counted once: an earmark through a conduit is its recipient's row, and memo lines are
     left out but for orphaned attributions. A candidate's loans to their own campaign and their
     repayments are rows too, marked self-funding. Partitioned by cycle; a cycle's rows are split
     over many files.
   key: [cycle, source, source_record_id]
   columns:
     cycle: The two-year election cycle, named by its even year.
-    source: Where the row comes from. `fec` for every row of v1.
-    source_record_id: The FEC's id of the row (`SUB_ID`), unique within a source.
-    jurisdiction: The regulator whose rules and ids the row follows. `US` (the FEC) for every row of v1.
+    source: Where the row comes from, `fec` for a federal row; a state's rows name its regulator.
+    source_record_id: The regulator's id of the row (the FEC's `SUB_ID`), unique within a source.
+    jurisdiction: The regulator whose rules and ids the row follows, `US` (the FEC) or a state's two letters.
     contributor_name: The contributor's name as reported.
     contributor_city: The contributor's city as reported.
     contributor_state: The contributor's state as reported.
@@ -31,10 +31,11 @@ contribution:
       `contributor` table's key.
     donor_id: >-
       The resolved donor the contribution is from, the `donor` table's key. Stable from snapshot
-      to snapshot (the crosswalk), except where a donor is merged or split.
-    recipient_committee_id: The FEC id of the committee that received the contribution.
+      to snapshot (the crosswalk), except where a donor is merged or split. Null on a state's row
+      until fundlens joins that state's contributors to donors.
+    recipient_committee_id: The id of the committee that received the contribution.
     candidate_id: >-
-      The FEC id of the candidate the recipient committee raises for, when it is their principal
+      The id of the candidate the recipient committee raises for, when it is their principal
       or authorized committee; else null.
     amount: >-
       The amount in dollars. A refund (types 2nY, 4nY) is negative whatever sign it was filed
@@ -47,7 +48,7 @@ contribution:
     amendment_indicator: The FEC amendment indicator of the filing (`N` new, `A` amendment, `T` termination).
     memo_text: The filer's memo text, as reported.
     conduit_committee_id: >-
-      The FEC id of the conduit (ActBlue, WinRed …) an earmarked contribution came through; null
+      The id of the conduit (ActBlue, WinRed …) an earmarked contribution came through; null
       for one that came direct.
     is_self_funding: >-
       True for the candidate's own money to their own campaign, loans and loan repayments
@@ -110,13 +111,13 @@ contributor:
 committee:
   description: >-
     One committee registered with the FEC, as the FEC's committee master file lists it for the
-    cycle. Partitioned by cycle.
+    cycle, or, in a state's files, one filing committee of its regulator. Partitioned by cycle.
   key: [cycle, committee_id]
   columns:
     cycle: The two-year election cycle, named by its even year.
-    committee_id: The committee's FEC id.
-    source: Where the row comes from. `fec` for every row of v1.
-    jurisdiction: The regulator whose rules and ids the row follows. `US` (the FEC) for every row of v1.
+    committee_id: The committee's id, the FEC's or a state's `<ST>-<the regulator's id>`.
+    source: Where the row comes from, `fec` for a federal row; a state's rows name its regulator.
+    jurisdiction: The regulator whose rules and ids the row follows, `US` (the FEC) or a state's two letters.
     name: The committee's name.
     treasurer: Its treasurer's name.
     street: Its street address.
@@ -129,19 +130,19 @@ committee:
     filing_frequency: The FEC filing frequency (`Q` quarterly, `M` monthly, `T` terminated …).
     org_type: The FEC interest group category of a connected organization (`C` corporation, `L` labor …).
     connected_org: The name of its connected organization.
-    candidate_id: The FEC id of the candidate the committee master file names for it.
+    candidate_id: The id of the candidate the committee master file names for it.
     is_conduit: True for a conduit (ActBlue, WinRed …), which forwards earmarked contributions.
 
 candidate:
   description: >-
     One candidate registered with the FEC, as the FEC's candidate master file lists them for the
-    cycle. Partitioned by cycle.
+    cycle, or, in a state's files, one of its regulator's candidates. Partitioned by cycle.
   key: [cycle, candidate_id]
   columns:
     cycle: The two-year election cycle, named by its even year.
-    candidate_id: The candidate's FEC id.
-    source: Where the row comes from. `fec` for every row of v1.
-    jurisdiction: The regulator whose rules and ids the row follows. `US` (the FEC) for every row of v1.
+    candidate_id: The candidate's id, the FEC's or a state's `<ST>-<the regulator's id>`.
+    source: Where the row comes from, `fec` for a federal row; a state's rows name its regulator.
+    jurisdiction: The regulator whose rules and ids the row follows, `US` (the FEC) or a state's two letters.
     name: The candidate's name, as the FEC lists it.
     party: The FEC party code.
     election_year: The election year of the candidate's filing.
@@ -150,7 +151,7 @@ candidate:
     district: The House district, two digits; `00` for an at-large seat, the Senate and President.
     incumbent_challenger_open: The FEC incumbent/challenger status (`I`, `C`, `O`).
     status: The FEC candidate status (`C` statutory candidate, `N` not yet, `P` prior cycle …).
-    principal_committee_id: The FEC id of the candidate's principal campaign committee.
+    principal_committee_id: The id of the candidate's principal campaign committee.
     race_id: >-
       The race the candidate stands in this cycle, the `race` table's key; null for a filing that
       stands in no race of the cycle.
@@ -165,10 +166,10 @@ candidate_committee_link:
   key: [cycle, candidate_id, committee_id]
   columns:
     cycle: The two-year election cycle, named by its even year.
-    candidate_id: The candidate's FEC id.
-    committee_id: The committee's FEC id.
-    source: Where the row comes from. `fec` for every row of v1.
-    jurisdiction: The regulator whose rules and ids the row follows. `US` (the FEC) for every row of v1.
+    candidate_id: The candidate's id, the FEC's or a state's `<ST>-<the regulator's id>`.
+    committee_id: The committee's id, the FEC's or a state's `<ST>-<the regulator's id>`.
+    source: Where the row comes from, `fec` for a federal row; a state's rows name its regulator.
+    jurisdiction: The regulator whose rules and ids the row follows, `US` (the FEC) or a state's two letters.
     committee_type: The FEC committee type of the committee.
     designation: The FEC committee designation of the link (`P` principal, `A` authorized …).
     linkage_id: The FEC's id of the link; null for a link read from the master files.
@@ -176,12 +177,13 @@ candidate_committee_link:
 race:
   description: >-
     One contest for one seat in one cycle: every House district, the Senate seats up and their
-    specials, and President every fourth year. Partitioned by cycle.
+    specials, and President every fourth year. Partitioned by cycle. The `race_id`, `office`, `district` and `slug` formats below are the
+    FEC's: a state's files hold its own offices and district codes, their ids starting `<ST>-`.
   key: [race_id]
   columns:
     race_id: The race's id, `{cycle}-{office}-{state}-{district}`, then `-special` for a special election.
     cycle: The two-year election cycle, named by its even year.
-    jurisdiction: The regulator whose rules and ids the row follows. `US` (the FEC) for every row of v1.
+    jurisdiction: The regulator whose rules and ids the row follows, `US` (the FEC) or a state's two letters.
     office: The office, `H` House, `S` Senate or `P` President.
     state: The state, two letters; `US` for President.
     district: The House district, two digits; `00` for an at-large seat, the Senate and President.
@@ -201,18 +203,18 @@ independent_expenditure:
   key: [cycle, source, source_record_id]
   columns:
     cycle: The two-year election cycle, named by its even year.
-    source: Where the row comes from. `fec` for every row of v1.
+    source: Where the row comes from, `fec` for a federal row; a state's rows name its regulator.
     source_record_id: >-
       The row's id, unique within a source, as text: the FEC's `SUB_ID` for a `pas2` row, and
       `<file_num>:<tran_id>` (the filing and the spender's transaction id) for a 24/48-hour row.
       A 24/48-hour row leaves the table when a periodic report restates it, so its id is not stable
       from one snapshot to the next.
-    jurisdiction: The regulator whose rules and ids the row follows. `US` (the FEC) for every row of v1.
+    jurisdiction: The regulator whose rules and ids the row follows, `US` (the FEC) or a state's two letters.
     committee_id: >-
-      The FEC id of the spender: a committee, or a person or group filing as one (a non-committee
+      The id of the spender: a committee, or a person or group filing as one (a non-committee
       spender, told by `committee.type`).
     candidate_id: >-
-      The FEC id of the candidate the filing names, when they are a candidate of the cycle, else
+      The id of the candidate the filing names, when they are a candidate of the cycle, else
       null. Where the FEC coded another candidate's id, a hand-curated list restores the filed one;
       a second id the same person holds for the race is replaced by the one holding their money;
       and spending naming a candidate whose committee was handed to another (Biden's 2024
@@ -262,13 +264,13 @@ committee_transfer:
   key: [cycle, source, source_record_id]
   columns:
     cycle: The two-year election cycle, named by its even year.
-    source: Where the row comes from. `fec` for every row of v1.
-    source_record_id: The FEC's id of the row (`SUB_ID`), unique within a source.
-    jurisdiction: The regulator whose rules and ids the row follows. `US` (the FEC) for every row of v1.
-    from_committee_id: The FEC id of the committee the money came from.
-    to_committee_id: The FEC id of the committee it went to.
+    source: Where the row comes from, `fec` for a federal row; a state's rows name its regulator.
+    source_record_id: The regulator's id of the row (the FEC's `SUB_ID`), unique within a source.
+    jurisdiction: The regulator whose rules and ids the row follows, `US` (the FEC) or a state's two letters.
+    from_committee_id: The id of the committee the money came from.
+    to_committee_id: The id of the committee it went to.
     candidate_id: >-
-      The FEC id of the candidate the receiving committee raises for, when it is their principal
+      The id of the candidate the receiving committee raises for, when it is their principal
       or authorized committee. For a 24K to a committee linked to no candidate, the candidate the
       giver names, when that is a candidate of the cycle. Else null.
     amount: The amount in dollars, as filed. A void or refund is negative and nets out in any sum.
@@ -286,9 +288,9 @@ organization_receipt:
   key: [cycle, source, source_record_id]
   columns:
     cycle: The two-year election cycle, named by its even year.
-    source: Where the row comes from. `fec` for every row of v1.
-    source_record_id: The FEC's id of the row (`SUB_ID`), unique within a source.
-    jurisdiction: The regulator whose rules and ids the row follows. `US` (the FEC) for every row of v1.
+    source: Where the row comes from, `fec` for a federal row; a state's rows name its regulator.
+    source_record_id: The regulator's id of the row (the FEC's `SUB_ID`), unique within a source.
+    jurisdiction: The regulator whose rules and ids the row follows, `US` (the FEC) or a state's two letters.
     organization_name: The organization's name as reported.
     organization_key: >-
       The name normalized, its legal form (`INC`, `LLC` …) stripped and its alias applied: rows
@@ -296,7 +298,7 @@ organization_receipt:
     city: The organization's city as reported.
     state: Its state as reported.
     zip: Its ZIP code as reported.
-    recipient_committee_id: The FEC id of the committee that received the gift.
+    recipient_committee_id: The id of the committee that received the gift.
     amount: >-
       The amount in dollars. A refund (types 2nY, 4nY) is negative whatever sign it was filed
       with, unless it reverses an earlier refund; any other amount is as filed. Refunds and
@@ -351,7 +353,12 @@ donor:
     city: The city the donor's contributions report with the most money.
     state: The state the donor's contributions report with the most money.
     zip5: The five-digit ZIP code the donor's contributions report with the most money.
-    total_all_cycles: The donor's contributions in dollars in every cycle, refunds netted.
+    total_all_cycles: >-
+      The donor's contributions in dollars in every cycle and jurisdiction, refunds netted. State
+      giving is in it once fundlens joins a state's contributors to donors.
+    total_federal: >-
+      The federal part of `total_all_cycles`: the donor's contributions reported to the FEC, in
+      every cycle, refunds netted.
     first_cycle: The first cycle the donor appears in.
     last_cycle: The last cycle the donor appears in.
     contributor_key_count: The number of contributor keys resolved to the donor.
@@ -376,15 +383,16 @@ reported_total:
     `committee_summary`, a Form 5 or Form 7 filer's blank figures from `webk`; 1996–2006 from
     `webk`, which holds no House or Senate campaign committee; none before 1996. A column a
     cycle's file lacks is null. Partitioned by cycle.
+    In a state's files, the totals its regulator's reports carry.
   key: [cycle, committee_id]
   columns:
     cycle: The two-year election cycle, named by its even year.
-    source: Where the row comes from. `fec` for every row of v1.
-    jurisdiction: The regulator whose rules and ids the row follows. `US` (the FEC) for every row of v1.
+    source: Where the row comes from, `fec` for a federal row; a state's rows name its regulator.
+    jurisdiction: The regulator whose rules and ids the row follows, `US` (the FEC) or a state's two letters.
     source_file: >-
       The FEC summary file the figures are from: `committee_summary`, `committee_summary+webk`
       (a figure `committee_summary` left blank is `webk`'s) or `webk`.
-    committee_id: The committee's FEC id.
+    committee_id: The committee's id, the FEC's or a state's `<ST>-<the regulator's id>`.
     period_start: The start of the committee's first report of the cycle; null before 2008. As FEC files it, so it can fall after `period_end` (C00807263, 2024).
     period_end: The end of its latest report of the cycle, which says how current the figures are. As FEC files it, so it can fall before `period_start`.
     receipts: Total receipts.
@@ -426,10 +434,10 @@ candidate_reported_total:
   key: [cycle, candidate_id]
   columns:
     cycle: The two-year election cycle, named by its even year.
-    source: Where the row comes from. `fec` for every row of v1.
-    jurisdiction: The regulator whose rules and ids the row follows. `US` (the FEC) for every row of v1.
+    source: Where the row comes from, `fec` for a federal row; a state's rows name its regulator.
+    jurisdiction: The regulator whose rules and ids the row follows, `US` (the FEC) or a state's two letters.
     source_file: The FEC summary file the figures are from, `weball`.
-    candidate_id: The candidate's FEC id.
+    candidate_id: The candidate's id, the FEC's or a state's `<ST>-<the regulator's id>`.
     period_start: Null; `weball` gives no start date.
     period_end: The end of the latest report of the cycle, which says how current the figures are.
     receipts: Total receipts.
@@ -467,12 +475,12 @@ operating_expenditure:
   key: [cycle, source, source_record_id]
   columns:
     cycle: The two-year election cycle, named by its even year.
-    source: Where the row comes from. `fec` for every row of v1.
-    source_record_id: The FEC's id of the row (`SUB_ID`), unique within a source.
-    jurisdiction: The regulator whose rules and ids the row follows. `US` (the FEC) for every row of v1.
-    committee_id: The FEC id of the committee that paid.
+    source: Where the row comes from, `fec` for a federal row; a state's rows name its regulator.
+    source_record_id: The regulator's id of the row (the FEC's `SUB_ID`), unique within a source.
+    jurisdiction: The regulator whose rules and ids the row follows, `US` (the FEC) or a state's two letters.
+    committee_id: The id of the committee that paid.
     candidate_id: >-
-      The FEC id of the candidate the paying committee raises for, by the rule that credits a
+      The id of the candidate the paying committee raises for, by the rule that credits a
       contribution: a principal or authorized committee's candidate, or the one whose filing names
       it principal; null for any other committee. A committee handed from one candidate to another
       (Biden's 2024 campaign, Harris's from 2024-07-21) credits the first before the handoff date
@@ -546,16 +554,16 @@ electioneering_communication:
   key: [cycle, source, source_record_id]
   columns:
     cycle: The two-year election cycle, named by its even year.
-    source: Where the row comes from. `fec` for every row of v1.
+    source: Where the row comes from, `fec` for a federal row; a state's rows name its regulator.
     source_record_id: >-
       The row's id, unique within a source: `<image_num>:<n>`, n the row's place among its image
       number's rows in this table, ordered by every column as filed. The file has no id of its own.
-    jurisdiction: The regulator whose rules and ids the row follows. `US` (the FEC) for every row of v1.
+    jurisdiction: The regulator whose rules and ids the row follows, `US` (the FEC) or a state's two letters.
     committee_id: >-
-      The FEC id of the spender: a person or group filing as a committee (a non-committee spender,
+      The id of the spender: a person or group filing as a committee (a non-committee spender,
       told by `committee.type`), or a committee.
     candidate_id: >-
-      The FEC id of the candidate the row names, when they are a candidate of the cycle, else
+      The id of the candidate the row names, when they are a candidate of the cycle, else
       null: an ad about an issue may name none. A second id the same person holds for the race is
       replaced by the one holding their money, and a row naming a candidate whose committee was
       handed to another (Biden's 2024 campaign, Harris's from 2024-07-21), dated on or after the
@@ -584,8 +592,8 @@ leadership_pac:
   columns:
     cycle: The two-year election cycle, named by its even year.
     committee_id: The leadership PAC's FEC id.
-    source: Where the row comes from. `fec` for every row of v1.
-    jurisdiction: The regulator whose rules and ids the row follows. `US` (the FEC) for every row of v1.
+    source: Where the row comes from, `fec` for a federal row; a state's rows name its regulator.
+    jurisdiction: The regulator whose rules and ids the row follows, `US` (the FEC) or a state's two letters.
     sponsor_name: >-
       The sponsor's name as the FEC's file gives it; where the file leaves it blank, the name
       fundlens's sponsor list gives; null when neither has one.
@@ -606,9 +614,9 @@ lobbyist_pac:
   key: [cycle, committee_id]
   columns:
     cycle: The two-year election cycle, named by its even year.
-    committee_id: The committee's FEC id.
-    source: Where the row comes from. `fec` for every row of v1.
-    jurisdiction: The regulator whose rules and ids the row follows. `US` (the FEC) for every row of v1.
+    committee_id: The committee's id, the FEC's or a state's `<ST>-<the regulator's id>`.
+    source: Where the row comes from, `fec` for a federal row; a state's rows name its regulator.
+    jurisdiction: The regulator whose rules and ids the row follows, `US` (the FEC) or a state's two letters.
     filed_date: The date the deciding Form 1 was filed.
     image_num: The FEC image number of the deciding Form 1.
 bundling_report:
@@ -624,10 +632,10 @@ bundling_report:
     cycle: >-
       The two-year election cycle, named by its even year: the coverage end's year, rounded up to
       even; with no coverage end, the receipt date's.
-    source: Where the row comes from. `fec` for every row of v1.
+    source: Where the row comes from, `fec` for a federal row; a state's rows name its regulator.
     source_record_id: The report's FEC image number.
-    jurisdiction: The regulator whose rules and ids the row follows. `US` (the FEC) for every row of v1.
-    committee_id: The FEC id of the committee the contributions were bundled to.
+    jurisdiction: The regulator whose rules and ids the row follows, `US` (the FEC) or a state's two letters.
+    committee_id: The id of the committee the contributions were bundled to.
     report_type: The report's type, as filed.
     receipt_date: The date the FEC received the report.
     coverage_start: The first day the report covers; null when the filer gave none.
@@ -663,10 +671,10 @@ raw_filing:
     cycle: >-
       The two-year election cycle, named by its even year: the coverage end's year, rounded up to
       even; with no coverage end, the date signed's, then the archive day's.
-    source: Where the row comes from. `fec` for every row of v1.
+    source: Where the row comes from, `fec` for a federal row; a state's rows name its regulator.
     source_record_id: The filing's FEC filing number.
-    jurisdiction: The regulator whose rules and ids the row follows. `US` (the FEC) for every row of v1.
-    committee_id: The FEC id of the committee that filed; null where the filing names none.
+    jurisdiction: The regulator whose rules and ids the row follows, `US` (the FEC) or a state's two letters.
+    committee_id: The id of the committee that filed; null where the filing names none.
     form: The form type as filed, amendments included (`F3XA`, `F3N`, ...).
     report_code: The report's code as filed (`Q1`, `M7`, `12P`, ...); null where the form has none.
     coverage_start: The first day the report covers; null when the filing gave none.
@@ -701,20 +709,20 @@ loan:
   columns:
     cycle: >-
       The two-year election cycle, named by its even year: that of the reports that list the loan.
-    source: Where the row comes from. `fec` for every row of v1.
+    source: Where the row comes from, `fec` for a federal row; a state's rows name its regulator.
     source_record_id: >-
       A number made from the loan's committee, lender, date incurred and original amount (an MD5 of
       them), the same on every build; not an FEC id.
-    jurisdiction: The regulator whose rules and ids the row follows. `US` (the FEC) for every row of v1.
-    committee_id: The FEC id of the committee that borrowed.
+    jurisdiction: The regulator whose rules and ids the row follows, `US` (the FEC) or a state's two letters.
+    committee_id: The id of the committee that borrowed.
     lender_name: >-
       The lender as the filing names it, in capitals: the organization's name, else `LAST, FIRST`.
       Null when the filing names none.
     lender_entity_type: >-
       The lender's entity type as filed (`ORG`, `IND`, `CAN`, `COM`, `PAC`, `PTY` …), on the latest
       report that lists the loan.
-    lender_committee_id: The FEC id of the lender, when it is a committee and the filing gives it.
-    lender_candidate_id: The FEC id of the lender, when it is a candidate and the filing gives it.
+    lender_committee_id: The id of the lender, when it is a committee and the filing gives it.
+    lender_candidate_id: The id of the lender, when it is a candidate and the filing gives it.
     is_candidate_loan: >-
       True when the loan is a candidate's own money: the filing gives the lender's entity type as a
       candidate, or ticks the personal-funds box, on any report that lists it.
@@ -753,12 +761,12 @@ debt:
   columns:
     cycle: >-
       The two-year election cycle, named by its even year: that of the reports that list the debt.
-    source: Where the row comes from. `fec` for every row of v1.
+    source: Where the row comes from, `fec` for a federal row; a state's rows name its regulator.
     source_record_id: >-
       A number made from the debt's committee, creditor and purpose (an MD5 of them), the same on
       every build; not an FEC id.
-    jurisdiction: The regulator whose rules and ids the row follows. `US` (the FEC) for every row of v1.
-    committee_id: The FEC id of the committee that owes the debt.
+    jurisdiction: The regulator whose rules and ids the row follows, `US` (the FEC) or a state's two letters.
+    committee_id: The id of the committee that owes the debt.
     creditor_name: >-
       The creditor as the filing names it, in capitals: the organization's name, else `LAST, FIRST`.
       Null when the filing names none.
@@ -788,12 +796,12 @@ bundler:
     cycle: >-
       The two-year election cycle, named by its even year: that of the report that names the
       bundler.
-    source: Where the row comes from. `fec` for every row of v1.
+    source: Where the row comes from, `fec` for a federal row; a state's rows name its regulator.
     source_record_id: >-
       A number made from the line's filing, its transaction id and its place among the filing's
       lines with that transaction id (an MD5 of them), the same on every build; not an FEC id.
-    jurisdiction: The regulator whose rules and ids the row follows. `US` (the FEC) for every row of v1.
-    committee_id: The FEC id of the committee whose Form 3L names the bundler.
+    jurisdiction: The regulator whose rules and ids the row follows, `US` (the FEC) or a state's two letters.
+    committee_id: The id of the committee whose Form 3L names the bundler.
     bundler_name: >-
       The bundler as the filing names them, in capitals: the organization's name, else
       `LAST, FIRST`. Null when the filing names none.

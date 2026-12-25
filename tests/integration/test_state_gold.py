@@ -6,10 +6,12 @@
 import shutil
 from collections.abc import Generator, Iterator, Mapping, Sequence
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, get_args
+from urllib.parse import urlsplit
 
 import duckdb
 import httpx2
@@ -24,15 +26,20 @@ from fundlens import cli, markers, paths, states
 from fundlens.api.app import create_app
 from fundlens.api.routers import search
 from fundlens.paths import SilverTable
+from fundlens.publish import dataset
 from fundlens.publish import gold as gold_publish
-from fundlens.r2 import R2
+from fundlens.r2 import R2, Listed
 from fundlens.settings import get_settings
+from fundlens.transform.runner import literal
 from fundlens.transform.state import canonical_columns
 from tests import fec_fixture
 from tests.integration.conftest import (
     REPO_ROOT,
     Snapshot,
+    bucket_name,
     build_snapshot,
+    copy_files,
+    empty_store,
     point_cli_at,
     restore,
     scratch_database,
@@ -565,3 +572,198 @@ def test_a_kind_is_loaded_only_when_every_cycle_holds_it(
     assert state["cycles"] == [2024, 2022]
     assert state["loaded"] == ["contribution"]
     assert state["source_date"] == "2026-12-03"
+
+
+DOCS = REPO_ROOT / "docs" / "dataset"
+BEFORE, AFTER = date(2026, 12, 20), date(2026, 12, 27)
+STATE_GIFT = Decimal("5.00")
+
+
+def take_snapshot(
+    conninfo: str, store: R2, public: R2, *, day: date, data_dir: Path
+) -> dataset.Snapshot:
+    with psycopg.connect(conninfo, autocommit=True) as conn:
+        return dataset.snapshot(
+            conn,
+            store,
+            public,
+            snapshot_date=day,
+            data_dir=data_dir,
+            overrides_path=REPO_ROOT / "resolution" / "overrides.yaml",
+            docs_dir=DOCS,
+            workers=4,
+        )
+
+
+@dataclass(frozen=True)
+class StateSnapshots:
+    """The public bucket holding two snapshots of one database: `BEFORE`, of the federal fixture
+    alone, and `AFTER`, once `XX` is live. One donor of the second also gave `STATE_GIFT` in `XX`,
+    as a donor will once state and federal giving are joined (spec §8)."""
+
+    public: R2
+    store: R2
+    conninfo: str
+    data_dir: Path
+    joined_donor: int
+
+
+@pytest.fixture(scope="module")
+def state_snapshots(
+    staged_state: Snapshot, tmp_path_factory: pytest.TempPathFactory
+) -> Iterator[StateSnapshots]:
+    data_dir = tmp_path_factory.mktemp("state-dataset")
+    store = empty_store(bucket_name("state-dataset"))
+    public = empty_store(bucket_name("state-public"))
+    try:
+        copy_files(staged_state, store=store, data_dir=data_dir)
+        with (
+            scratch_database(template=staged_state.database) as conninfo,
+            pytest.MonkeyPatch.context() as env,
+        ):
+            register_state(env)
+            point_cli_at(env, conninfo=conninfo, data_dir=data_dir)
+            env.setenv("R2_BUCKET", store.bucket)
+            env.setenv("DUCKDB_MEMORY_LIMIT", MEMORY_LIMIT)
+            env.delenv("CLOUDFLARE_ZONE_ID", raising=False)
+            get_settings.cache_clear()
+            take_snapshot(conninfo, store, public, day=BEFORE, data_dir=data_dir)
+            publish("--jurisdiction", "XX", "--cycle", "2024")
+            [donor] = rows(conninfo, "SELECT min(donor_id) AS donor_id FROM gold.donor")
+            execute(
+                conninfo,
+                "INSERT INTO gold.donor_cycle VALUES (%s, 'XX', 2024, %s, 1)",
+                (donor["donor_id"], STATE_GIFT),
+            )
+            execute(
+                conninfo,
+                "UPDATE gold.donor SET total_all_cycles = total_all_cycles + %s"
+                " WHERE donor_id = %s",
+                (STATE_GIFT, donor["donor_id"]),
+            )
+            take_snapshot(conninfo, store, public, day=AFTER, data_dir=data_dir)
+            yield StateSnapshots(public, store, conninfo, data_dir, donor["donor_id"])
+    finally:
+        get_settings.cache_clear()
+        store.delete_prefix("")
+        public.delete_prefix("")
+
+
+def snapshot_manifest(public: R2, day: date) -> dataset.Manifest:
+    return dataset.Manifest.model_validate_json(
+        public.get(paths.dataset_snapshot(day) + dataset.MANIFEST)
+    )
+
+
+def test_a_states_files_sit_beside_the_federal_ones_which_do_not_change(
+    state_snapshots: StateSnapshots,
+) -> None:
+    public = state_snapshots.public
+    before, after = (snapshot_manifest(public, day) for day in (BEFORE, AFTER))
+
+    assert before.jurisdictions == {}
+    assert after.cycles == before.cycles
+    # `donor` is shared, and its total does change.
+    shared = {"donor"}
+    assert {name: entry for name, entry in after.tables.items() if name not in shared} == {
+        name: entry for name, entry in before.tables.items() if name not in shared
+    }
+    assert after.tables["donor"].rows == before.tables["donor"].rows
+
+    assert list(after.jurisdictions) == ["XX"]
+    state = after.jurisdictions["XX"]
+    assert state.cycles == {2024: STATE_BUILD}
+    assert {name: entry.rows for name, entry in state.tables.items()} == {
+        "committee": 1,
+        "candidate": 1,
+        "race": 1,
+        "contribution": 2,
+        "organization_receipt": 1,
+    }
+    for name, entry in state.tables.items():
+        assert [file.path for file in entry.files] == [
+            f"{name}/jurisdiction=XX/cycle=2024/part-0000.parquet"
+        ]
+    root = paths.dataset_snapshot(AFTER)
+    listed = [
+        file.path
+        for tables in (after.tables, state.tables)
+        for entry in tables.values()
+        for file in entry.files
+    ]
+    assert set(public.list_keys(root)) == {
+        root + path for path in [*listed, after.overrides.path, dataset.MANIFEST]
+    }
+    assert f"{paths.DATASET_LATEST}contribution/jurisdiction=XX/cycle=2024/part-0000.parquet" in (
+        public.list_keys(paths.DATASET_LATEST)
+    )
+
+
+def test_the_federal_cycle_glob_reads_federal_rows_only(state_snapshots: StateSnapshots) -> None:
+    settings = get_settings()
+    with duckdb.connect() as con:
+        con.execute("LOAD httpfs")
+        con.execute(
+            f"CREATE SECRET minio (TYPE s3, KEY_ID {literal(settings.r2_access_key_id)},"
+            f" SECRET {literal(settings.r2_secret_access_key.get_secret_value())},"
+            f" ENDPOINT {literal(urlsplit(settings.r2_endpoint).netloc)}, URL_STYLE 'path',"
+            " USE_SSL false, REGION 'auto')"
+        )
+        root = f"s3://{state_snapshots.public.bucket}/{paths.DATASET_LATEST}contribution"
+
+        def counted(glob: str) -> list[tuple[Any, ...]]:
+            return con.execute(
+                "SELECT jurisdiction, count(*) FROM"
+                " read_parquet(?, hive_partitioning = false, union_by_name = true)"
+                " GROUP BY 1 ORDER BY 1",
+                [f"{root}/{glob}"],
+            ).fetchall()
+
+        federal = fec_fixture.expected()["silver"]["contribution"]
+        assert counted("cycle=*/*.parquet") == [("US", federal)]
+        # And the recursive one the README gives for every jurisdiction.
+        assert counted("**/*.parquet") == [("US", federal), ("XX", 2)]
+
+
+def test_a_donors_total_federal_leaves_state_giving_out(state_snapshots: StateSnapshots) -> None:
+    def totals(day: date) -> dict[int, tuple[Decimal, Decimal]]:
+        local = state_snapshots.data_dir / f"donor-{day}.parquet"
+        state_snapshots.public.download_to(paths.dataset_snapshot(day) + dataset.DONOR, local)
+        with duckdb.connect() as con:
+            found = con.execute(
+                f"SELECT donor_id, total_all_cycles, total_federal FROM {literal(local)}"
+            ).fetchall()
+        return {donor_id: (every, federal) for donor_id, every, federal in found}
+
+    before, after = totals(BEFORE), totals(AFTER)
+
+    joined = state_snapshots.joined_donor
+    every, federal = before[joined]
+    assert after[joined] == (every + STATE_GIFT, federal)
+    assert {donor: total for donor, total in after.items() if donor != joined} == {
+        donor: total for donor, total in before.items() if donor != joined
+    }
+
+
+def test_a_state_table_the_load_held_but_r2_lacks_is_not_snapshotted(
+    state_snapshots: StateSnapshots, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    partition = paths.silver_partition("contribution", 2024, STATE_BUILD, "XX") + "/"
+    list_objects = R2.list_objects
+
+    def without(store: R2, prefix: str) -> list[Listed]:
+        return [] if prefix == partition else list_objects(store, prefix)
+
+    monkeypatch.setattr(R2, "list_objects", without)
+    day = date(2027, 1, 3)
+
+    with pytest.raises(dataset.BuildNotReady, match="of XX 2024 has no contribution"):
+        take_snapshot(
+            state_snapshots.conninfo,
+            state_snapshots.store,
+            state_snapshots.public,
+            day=day,
+            data_dir=state_snapshots.data_dir,
+        )
+
+    assert not state_snapshots.public.list_keys(paths.dataset_snapshot(day))

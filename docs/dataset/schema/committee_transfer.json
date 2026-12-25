@@ -19,7 +19,7 @@
       "x-duckdb-type": "INTEGER"
     },
     "source": {
-      "description": "Where the row comes from. `fec` for every row of v1.",
+      "description": "Where the row comes from, `fec` for a federal row; a state's rows name its regulator.",
       "type": [
         "string",
         "null"
@@ -27,7 +27,7 @@
       "x-duckdb-type": "VARCHAR"
     },
     "source_record_id": {
-      "description": "The FEC's id of the row (`SUB_ID`), unique within a source.",
+      "description": "The regulator's id of the row (the FEC's `SUB_ID`), unique within a source.",
       "type": [
         "integer",
         "null"
@@ -35,7 +35,7 @@
       "x-duckdb-type": "UBIGINT"
     },
     "jurisdiction": {
-      "description": "The regulator whose rules and ids the row follows. `US` (the FEC) for every row of v1.",
+      "description": "The regulator whose rules and ids the row follows, `US` (the FEC) or a state's two letters.",
       "type": [
         "string",
         "null"
@@ -43,7 +43,7 @@
       "x-duckdb-type": "VARCHAR"
     },
     "from_committee_id": {
-      "description": "The FEC id of the committee the money came from.",
+      "description": "The id of the committee the money came from.",
       "type": [
         "string",
         "null"
@@ -51,7 +51,7 @@
       "x-duckdb-type": "VARCHAR"
     },
     "to_committee_id": {
-      "description": "The FEC id of the committee it went to.",
+      "description": "The id of the committee it went to.",
       "type": [
         "string",
         "null"
@@ -59,7 +59,7 @@
       "x-duckdb-type": "VARCHAR"
     },
     "candidate_id": {
-      "description": "The FEC id of the candidate the receiving committee raises for, when it is their principal or authorized committee. For a 24K to a committee linked to no candidate, the candidate the giver names, when that is a candidate of the cycle. Else null.",
+      "description": "The id of the candidate the receiving committee raises for, when it is their principal or authorized committee. For a 24K to a committee linked to no candidate, the candidate the giver names, when that is a candidate of the cycle. Else null.",
       "type": [
         "string",
         "null"

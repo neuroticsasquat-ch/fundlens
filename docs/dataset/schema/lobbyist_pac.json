@@ -18,7 +18,7 @@
       "x-duckdb-type": "INTEGER"
     },
     "committee_id": {
-      "description": "The committee's FEC id.",
+      "description": "The committee's id, the FEC's or a state's `<ST>-<the regulator's id>`.",
       "type": [
         "string",
         "null"
@@ -26,7 +26,7 @@
       "x-duckdb-type": "VARCHAR"
     },
     "source": {
-      "description": "Where the row comes from. `fec` for every row of v1.",
+      "description": "Where the row comes from, `fec` for a federal row; a state's rows name its regulator.",
       "type": [
         "string",
         "null"
@@ -34,7 +34,7 @@
       "x-duckdb-type": "VARCHAR"
     },
     "jurisdiction": {
-      "description": "The regulator whose rules and ids the row follows. `US` (the FEC) for every row of v1.",
+      "description": "The regulator whose rules and ids the row follows, `US` (the FEC) or a state's two letters.",
       "type": [
         "string",
         "null"
