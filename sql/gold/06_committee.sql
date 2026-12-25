@@ -18,6 +18,7 @@ WITH filed AS (
 )
 SELECT
     newest.committee_id,
+    newest.jurisdiction,
     newest.name,
     newest.type,
     newest.designation,

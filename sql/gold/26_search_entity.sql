@@ -8,6 +8,8 @@
 -- (every-FEC-dollar spec §5.5) is one with a page (payee, 22_payee.sql), by its display_name, its
 -- aliases the key's other reported spellings, most payee dollars first, weighed by its payee
 -- dollars over every cycle; a person's key and a name that names nobody have no page, so no row.
+-- jurisdiction is the candidate's, committee's or race's; NULL for a donor or a payee, the two
+-- every jurisdiction shares (state foundation spec §3.4).
 -- A committee `cm` names in no cycle, only ever a skeleton row (its id and a filing frequency of
 -- `T`, every other column blank: 06_committee.sql, NEU-2296), and a candidate `cn` names in no
 -- cycle (05_candidate.sql, NEU-2323), have no name to match on, so they are left out, as a donor
@@ -17,6 +19,7 @@ CREATE TABLE search_entity AS
 SELECT
     'candidate' AS kind,
     candidate.candidate_id AS id,
+    candidate.jurisdiction,
     candidate.name,
     principal.name AS aliases,
     money.weight
@@ -40,6 +43,7 @@ UNION ALL
 SELECT
     'committee' AS kind,
     committee.committee_id AS id,
+    committee.jurisdiction,
     committee.name,
     committee.connected_org AS aliases,
     money.weight
@@ -56,6 +60,7 @@ UNION ALL
 SELECT
     'race' AS kind,
     race_id AS id,
+    jurisdiction,
     -- A readable label: '2024 President', '2024 Senate MD', '2024 House MD-05', '… special'.
     CAST(cycle AS VARCHAR)
         || CASE office
@@ -71,6 +76,7 @@ UNION ALL
 SELECT
     'donor' AS kind,
     CAST(donor.donor_id AS VARCHAR) AS id,
+    CAST(NULL AS VARCHAR) AS jurisdiction,
     donor.display_name AS name,
     spellings.aliases,
     donor.total_all_cycles AS weight
@@ -87,6 +93,7 @@ UNION ALL
 SELECT
     'payee' AS kind,
     payee.payee_id AS id,
+    CAST(NULL AS VARCHAR) AS jurisdiction,
     payee.display_name AS name,
     spellings.aliases,
     payee.total_all_cycles AS weight

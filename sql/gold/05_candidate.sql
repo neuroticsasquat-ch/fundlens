@@ -21,6 +21,7 @@ WITH stood AS (
 )
 SELECT
     newest.candidate_id,
+    newest.jurisdiction,
     newest.name,
     newest.party,
     newest.office,

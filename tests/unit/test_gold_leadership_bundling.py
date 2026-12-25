@@ -20,9 +20,15 @@ def test_the_bundled_total_check_fails_where_gold_and_silver_differ() -> None:
         con.execute("CREATE SCHEMA silver")
         # 2024's and 2008's builds hold the table, 2022's predates it.
         con.execute(
-            "CREATE TABLE silver_held AS SELECT * FROM (VALUES"
+            "CREATE TABLE silver_held AS SELECT 'US' AS jurisdiction, * FROM (VALUES"
             " ('bundling_report', 2024), ('bundling_report', 2008), ('committee', 2022)"
             ") AS t(silver_table, cycle)"
+        )
+        con.execute(
+            "CREATE TABLE silver.committee AS SELECT 'US' AS jurisdiction, * FROM (VALUES"
+            " (2024, 'C1'), (2024, 'C2'), (2024, 'C3'), (2024, 'C4'), (2024, 'C5'), (2024, 'C9'),"
+            " (2022, 'C4'), (2022, 'C7'), (2008, 'C4'), (2008, 'C6')"
+            ") AS t(cycle, committee_id)"
         )
         con.execute(
             "CREATE TABLE silver.bundling_report AS"

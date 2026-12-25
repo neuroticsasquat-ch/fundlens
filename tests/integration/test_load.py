@@ -977,7 +977,8 @@ def test_a_spending_category_of_rows_filed_with_no_amount_is_0() -> None:
 
 
 OPERATING_EXPENDITURES = (
-    "CREATE TABLE silver.operating_expenditure AS SELECT * FROM (VALUES {rows})"
+    "CREATE TABLE silver.operating_expenditure AS"
+    " SELECT 'US' AS jurisdiction, * FROM (VALUES {rows})"
     " AS t(cycle, committee_id, payee_key, payee_name, payee_is_person, is_in_kind, counted,"
     " amount)"
 )
@@ -1020,7 +1021,8 @@ def test_the_top_payee_amount_check_fails_on_a_row_silver_does_not_add_up_to() -
 
 PAYEE_MODELS = ("22_payee", "23_committee_top_payee", "24_payee_cycle", "25_payee_top_payer")
 PAYEES = (
-    "CREATE TABLE silver.operating_expenditure AS SELECT * FROM (VALUES {rows})"
+    "CREATE TABLE silver.operating_expenditure AS"
+    " SELECT 'US' AS jurisdiction, * FROM (VALUES {rows})"
     " AS t(cycle, committee_id, candidate_id, payee_key, payee_name, payee_city, payee_state,"
     " payee_is_person, is_in_kind, counted, amount)"
 )
@@ -1168,10 +1170,10 @@ def test_a_payee_page_holds_its_payee_rows_over_every_cycle_and_its_top_payers()
     ]
     assert sorted(cycles) == sorted(
         [
-            (acme, 2022, Decimal("600.00"), 1),
-            (acme, 2024, Decimal("1400.00"), 2),
-            (bolt, 2024, Decimal("1050.00"), 2),
-            (refunds, 2024, Decimal("-400.00"), 1),
+            (acme, "US", 2022, Decimal("600.00"), 1),
+            (acme, "US", 2024, Decimal("1400.00"), 2),
+            (bolt, "US", 2024, Decimal("1050.00"), 2),
+            (refunds, "US", 2024, Decimal("-400.00"), 1),
         ]
     )
     assert sorted(payers) == sorted(
@@ -1364,7 +1366,7 @@ def test_reconciliation_lists_a_committee_over_by_more_than_1pct_or_over_a_repor
     with duckdb.connect() as con:
         con.execute("CREATE SCHEMA silver")
         con.execute(
-            "CREATE TABLE silver.committee AS SELECT * FROM (VALUES"
+            "CREATE TABLE silver.committee AS SELECT 'US' AS jurisdiction, * FROM (VALUES"
             " (2024, 'C1', false), (2024, 'C2', false), (2024, 'C3', false), (2024, 'C4', false),"
             " (2024, 'C5', false), (2024, 'C6', true), (2024, 'C7', false)"
             ") AS t(cycle, committee_id, is_conduit)"
@@ -1432,7 +1434,7 @@ def test_a_committee_cm_lists_as_a_skeleton_keeps_the_name_an_earlier_cycle_gave
         con.execute("CREATE MACRO pg_array(l) AS '{' || array_to_string(l, ',') || '}'")
         con.execute("CREATE SCHEMA silver")
         con.execute(
-            "CREATE TABLE silver.committee AS SELECT * FROM (VALUES"
+            "CREATE TABLE silver.committee AS SELECT 'US' AS jurisdiction, * FROM (VALUES"
             " (2016, 'C1', 'FRIENDS OF ROE', 'H', 'P', 'DEM', NULL, false),"
             " (2018, 'C1', NULL, NULL, NULL, NULL, NULL, false),"
             " (2016, 'C2', NULL, NULL, NULL, NULL, NULL, false),"
@@ -1446,7 +1448,9 @@ def test_a_committee_cm_lists_as_a_skeleton_keeps_the_name_an_earlier_cycle_gave
             ") AS t(committee_id, total_individual, total_from_committees)"
         )
         # Every other kind search_entity lists, empty.
-        con.execute("CREATE TABLE candidate (candidate_id VARCHAR, name VARCHAR)")
+        con.execute(
+            "CREATE TABLE candidate (candidate_id VARCHAR, jurisdiction VARCHAR, name VARCHAR)"
+        )
         con.execute(
             "CREATE TABLE candidate_cycle (candidate_id VARCHAR,"
             " total_individual DECIMAL(16, 2), total_committee DECIMAL(16, 2))"
@@ -1456,7 +1460,8 @@ def test_a_committee_cm_lists_as_a_skeleton_keeps_the_name_an_earlier_cycle_gave
             " principal_committee_id VARCHAR, alias_of VARCHAR)"
         )
         con.execute(
-            "CREATE TABLE race (race_id VARCHAR, cycle INTEGER, office VARCHAR, state VARCHAR,"
+            "CREATE TABLE race (race_id VARCHAR, jurisdiction VARCHAR, cycle INTEGER,"
+            " office VARCHAR, state VARCHAR,"
             " district VARCHAR, is_special BOOLEAN, slug VARCHAR, total_individual DECIMAL(16, 2))"
         )
         con.execute(
@@ -1504,7 +1509,7 @@ def test_a_candidate_cn_lists_as_a_skeleton_keeps_an_earlier_name_or_is_not_sear
         con.execute("CREATE MACRO pg_array(l) AS '{' || array_to_string(l, ',') || '}'")
         con.execute("CREATE SCHEMA silver")
         con.execute(
-            "CREATE TABLE silver.candidate AS SELECT * FROM (VALUES"
+            "CREATE TABLE silver.candidate AS SELECT 'US' AS jurisdiction, * FROM (VALUES"
             " (2024, 'H1', 'ROE, JANE', 'DEM', 'H', 'AZ', '08', 'C1', CAST(NULL AS VARCHAR)),"
             " (2026, 'H1', NULL, NULL, 'H', 'AZ', NULL, 'C1', NULL),"
             " (2026, 'H2', NULL, NULL, 'H', 'AZ', NULL, 'C2', NULL),"
@@ -1519,7 +1524,7 @@ def test_a_candidate_cn_lists_as_a_skeleton_keeps_an_earlier_name_or_is_not_sear
             ") AS t(candidate_id, total_individual, total_committee)"
         )
         con.execute(
-            "CREATE TABLE committee AS SELECT * FROM (VALUES"
+            "CREATE TABLE committee AS SELECT 'US' AS jurisdiction, * FROM (VALUES"
             " ('C2', 'ROE FOR AZ', CAST(NULL AS VARCHAR))"
             ") AS t(committee_id, name, connected_org)"
         )
@@ -1529,7 +1534,8 @@ def test_a_candidate_cn_lists_as_a_skeleton_keeps_an_earlier_name_or_is_not_sear
             " total_individual DECIMAL(16, 2), total_from_committees DECIMAL(16, 2))"
         )
         con.execute(
-            "CREATE TABLE race (race_id VARCHAR, cycle INTEGER, office VARCHAR, state VARCHAR,"
+            "CREATE TABLE race (race_id VARCHAR, jurisdiction VARCHAR, cycle INTEGER,"
+            " office VARCHAR, state VARCHAR,"
             " district VARCHAR, is_special BOOLEAN, slug VARCHAR, total_individual DECIMAL(16, 2))"
         )
         con.execute(

@@ -3,7 +3,8 @@
 One transaction renames `gold_build` to `gold` and the old `gold` to `gold_prev`, so a reader
 sees the old build or the new one and never a half-loaded state. Then the manifest of each
 cycle's live build (`markers/live.json`, which the next `load` reads) is rewritten from the new
-`gold.meta.cycles`, and, once the API's build-id cache has surely expired, the Cloudflare zone is
+`gold.meta`'s `cycles` and `jurisdictions`, and, once the API's build-id cache has surely
+expired, the Cloudflare zone is
 purged, `app.crosswalk` snapshotted to R2, the `published` marker written and silver builds of
 the cycle older than its previous live one pruned from R2, and every local copy of the cycle's
 silver but the live build's deleted (R2 holds the rest, ADR-0002; NEU-3160). `--rollback` downloads
@@ -92,60 +93,84 @@ def _schema_exists(conn: Connection[TupleRow], schema: str) -> bool:
     return row is not None
 
 
-def _meta(conn: Connection[TupleRow], schema: str) -> tuple[str, dict[str, dict[str, str]]] | None:
-    """`(build_id, cycles)` from `<schema>.meta`, or None when there is no such row."""
+# Each jurisdiction's cycles as `meta` holds them: {"<cycle>": {"build_id": …}}.
+MetaCycles = dict[str, dict[str, dict[str, str]]]
+
+
+def _meta(conn: Connection[TupleRow], schema: str) -> tuple[str, MetaCycles] | None:
+    """`<schema>.meta`'s build_id and its cycles by jurisdiction, or None when there is no such
+    row."""
     if not _schema_exists(conn, schema):
         return None
     try:
+        # Read whole: a gold loaded before states has no `jurisdictions` column.
         row = conn.execute(
-            sql.SQL("SELECT build_id, cycles FROM {}.meta").format(sql.Identifier(schema))
+            sql.SQL("SELECT to_jsonb(meta) FROM {}.meta AS meta").format(sql.Identifier(schema))
         ).fetchone()
     except psycopg.errors.UndefinedTable:
         return None
     if row is None:
         return None
-    build_id, cycles = row
-    return str(build_id), cycles
+    meta = row[0]
+    return str(meta["build_id"]), {paths.FEDERAL: meta["cycles"]} | meta.get("jurisdictions", {})
 
 
-def _live_builds(conn: Connection[TupleRow], schema: str) -> dict[int, str]:
-    """Each cycle's build in `<schema>.meta.cycles`; empty when there is no such row."""
+def _live_builds(conn: Connection[TupleRow], schema: str) -> dict[str, dict[int, str]]:
+    """Each cycle's build in `<schema>.meta`, by jurisdiction; empty when there is no such row."""
     meta = _meta(conn, schema)
     if meta is None:
         return {}
-    return {int(cycle): entry["build_id"] for cycle, entry in meta[1].items()}
+    return {
+        jurisdiction: {int(cycle): entry["build_id"] for cycle, entry in cycles.items()}
+        for jurisdiction, cycles in meta[1].items()
+    }
 
 
-def _live_build(conn: Connection[TupleRow], schema: str, cycle: int) -> str | None:
-    """The build `<schema>.meta.cycles` names for `cycle`, or None."""
-    return _live_builds(conn, schema).get(cycle)
+def _live_build(
+    conn: Connection[TupleRow], schema: str, cycle: int, jurisdiction: str
+) -> str | None:
+    """The build `<schema>.meta` names for the jurisdiction's `cycle`, or None."""
+    return _live_builds(conn, schema).get(jurisdiction, {}).get(cycle)
 
 
-def _staged_build(conn: Connection[TupleRow], cycle: int) -> str | None:
-    """The build of `cycle` that `gold_build` was loaded from, or None when there is no
-    `gold_build`.
+def _of(cycle: int, jurisdiction: str) -> str:
+    return f"{cycle}" if jurisdiction == paths.FEDERAL else f"{jurisdiction} {cycle}"
 
-    Every `gold_build` names every cycle in `meta.cycles` (NEU-2059), so the cycle a load was for
+
+def _args(cycle: int, jurisdiction: str) -> str:
+    state = "" if jurisdiction == paths.FEDERAL else f"--jurisdiction {jurisdiction} "
+    return f"{state}--cycle {cycle}"
+
+
+def _staged_build(conn: Connection[TupleRow], cycle: int, jurisdiction: str) -> str | None:
+    """The build of the jurisdiction's `cycle` that `gold_build` was loaded from, or None when
+    there is no `gold_build`.
+
+    Every `gold_build` names every cycle it holds in `meta` (NEU-2059), so the one a load was for
     is the one whose build is `meta.build_id`. Raises `NothingToPublish` when `gold_build` holds
-    a load of another cycle, before anything is swapped.
+    another load, before anything is swapped.
     """
     meta = _meta(conn, "gold_build")
     if meta is None:
         return None
     build_id, cycles = meta
-    entry = cycles.get(str(cycle))
+    entry = cycles.get(jurisdiction, {}).get(str(cycle))
     if entry is None or entry["build_id"] != build_id:
         raise NothingToPublish(
-            f"gold_build holds build {build_id}, loaded for another cycle than {cycle}:"
-            f" publish that cycle, or run `fundlens load --cycle {cycle}`"
+            f"gold_build holds build {build_id}, loaded for another cycle than"
+            f" {_of(cycle, jurisdiction)}: publish that cycle, or run"
+            f" `fundlens load {_args(cycle, jurisdiction)}`"
         )
     return build_id
 
 
 def _record_live(conn: Connection[TupleRow], store: R2) -> None:
-    """Rewrite `markers/live.json` from the live `gold.meta.cycles`, so the next `load` rebuilds
-    each other cycle from the build that is live now."""
-    markers.write_live(store, _live_builds(conn, "gold"))
+    """Rewrite `markers/live.json` from the live `gold.meta`, so the next `load` rebuilds each
+    other cycle from the build that is live now. A jurisdiction the live gold holds nothing of,
+    after a rollback, loses its entry."""
+    builds = _live_builds(conn, "gold")
+    for jurisdiction in builds.keys() | markers.read_all_live(store).keys():
+        markers.write_live(store, builds.get(jurisdiction, {}), jurisdiction)
 
 
 def _with_lock_timeout(conn: Connection[TupleRow], statements: list[str], *, sleep: Sleep) -> None:
@@ -197,7 +222,9 @@ def _purge(purge: Purge | None, *, sleep: Sleep) -> bool:
     return True
 
 
-def _trim_local(data_dir: Path, live: Mapping[int, str], *, keep_newer: bool) -> int:
+def _trim_local(
+    data_dir: Path, live: Mapping[int, str], *, keep_newer: bool, jurisdiction: str = paths.FEDERAL
+) -> int:
     """Delete from the local silver every build of each cycle in `live` but its live one; with
     `keep_newer`, builds newer than the live one stay (a transform of the next build may be
     writing them). Returns how many (cycle, build) pairs it deleted.
@@ -207,7 +234,9 @@ def _trim_local(data_dir: Path, live: Mapping[int, str], *, keep_newer: bool) ->
     deleted: set[tuple[int, str]] = set()
     for table in get_args(SilverTable):
         for cycle, build in live.items():
-            cycle_dir = paths.local_path(data_dir, paths.silver_cycle_dir(table, cycle))
+            cycle_dir = paths.local_path(
+                data_dir, paths.silver_cycle_dir(table, cycle, jurisdiction)
+            )
             if not cycle_dir.is_dir():
                 continue
             for entry in cycle_dir.iterdir():
@@ -221,7 +250,15 @@ def _trim_local(data_dir: Path, live: Mapping[int, str], *, keep_newer: bool) ->
     return len(deleted)
 
 
-def prune(store: R2, *, data_dir: Path, cycle: int, live: str, prev: str | None) -> Pruned:
+def prune(
+    store: R2,
+    *,
+    data_dir: Path,
+    cycle: int,
+    live: str,
+    prev: str | None,
+    jurisdiction: str = paths.FEDERAL,
+) -> Pruned:
     """Delete every silver build of `cycle` older than the previous live one from R2, and every
     local copy of the cycle's silver but the live build's.
 
@@ -233,29 +270,32 @@ def prune(store: R2, *, data_dir: Path, cycle: int, live: str, prev: str | None)
     builds: set[str] = set()
     objects = 0
     for table in get_args(SilverTable):
-        prefix = paths.silver_cycle_dir(table, cycle)
+        prefix = paths.silver_cycle_dir(table, cycle, jurisdiction)
         stale = {
             build
             for key in store.list_keys(prefix)
             if (build := paths.build_of(key)) is not None and build < cutoff
         }
         for build in sorted(stale):
-            partition = paths.silver_partition(table, cycle, build)
+            partition = paths.silver_partition(table, cycle, build, jurisdiction)
             objects += store.delete_prefix(partition + "/")
             builds.add(build)
     if builds:
         log.info("pruned %d silver builds of %d (%d objects)", len(builds), cycle, objects)
-    local = _trim_local(data_dir, {cycle: live}, keep_newer=False)
+    local = _trim_local(data_dir, {cycle: live}, keep_newer=False, jurisdiction=jurisdiction)
     if local:
         log.info("deleted %d local silver builds of %d: R2 holds them", local, cycle)
     return Pruned(len(builds), objects)
 
 
-def _download_silver(store: R2, data_dir: Path, *, cycle: int, build_id: str) -> int:
+def _download_silver(
+    store: R2, data_dir: Path, *, cycle: int, build_id: str, jurisdiction: str
+) -> int:
     """Download the Parquet of every silver table of one build that the disk lacks; how many."""
     downloaded = 0
     for table in get_args(SilverTable):
-        for key in store.list_keys(paths.silver_partition(table, cycle, build_id) + "/"):
+        partition = paths.silver_partition(table, cycle, build_id, jurisdiction)
+        for key in store.list_keys(partition + "/"):
             local = paths.local_path(data_dir, key)
             if key.endswith(".parquet") and not local.exists():
                 store.download_to(key, local)
@@ -272,9 +312,10 @@ def publish(
     purge: Purge | None,
     build_id: str | None = None,
     sleep: Sleep = time.sleep,
+    jurisdiction: str = paths.FEDERAL,
 ) -> Published:
-    """Swap the loaded build of `cycle` in, purge the edge, snapshot the crosswalk, write
-    `published`, prune silver.
+    """Swap the loaded build of the jurisdiction's `cycle` in, purge the edge, snapshot the
+    crosswalk, write `published`, prune silver.
 
     Resumes a publish that swapped but did not finish (a `PurgeFailed`, a crash): with no
     `gold_build`, `gold` naming a build for `cycle` and no `published` marker for it, only the
@@ -286,31 +327,32 @@ def publish(
     """
     expected = build_id
     started_at = datetime.now(UTC)
-    staged = _staged_build(conn, cycle)
+    of, args = _of(cycle, jurisdiction), _args(cycle, jurisdiction)
+    staged = _staged_build(conn, cycle, jurisdiction)
     if expected is not None and staged is not None and staged != expected:
         raise NothingToPublish(
-            f"gold_build holds build {staged} of {cycle}, not {expected}:"
-            f" run `fundlens load --cycle {cycle} --build-id {expected}`"
+            f"gold_build holds build {staged} of {of}, not {expected}:"
+            f" run `fundlens load {args} --build-id {expected}`"
         )
     if staged is not None:
-        previous = _live_build(conn, "gold", cycle)
+        previous = _live_build(conn, "gold", cycle, jurisdiction)
         swap(conn, sleep=sleep)
         build_id, swapped = staged, True
-        log.info("published build %s of %d (previous: %s)", build_id, cycle, previous or "none")
+        log.info("published build %s of %s (previous: %s)", build_id, of, previous or "none")
     else:
-        live = _live_build(conn, "gold", cycle)
-        if live is None or markers.exists("published", store, cycle=cycle, build_id=live):
-            raise NothingToPublish(
-                f"no loaded build for {cycle}: run `fundlens load --cycle {cycle}`"
-            )
+        live = _live_build(conn, "gold", cycle, jurisdiction)
+        if live is None or markers.exists(
+            "published", store, cycle=cycle, build_id=live, jurisdiction=jurisdiction
+        ):
+            raise NothingToPublish(f"no loaded build for {of}: run `fundlens load {args}`")
         if expected is not None and live != expected:
             raise NothingToPublish(
-                f"no loaded build {expected} of {cycle}:"
-                f" run `fundlens load --cycle {cycle} --build-id {expected}`"
+                f"no loaded build {expected} of {of}:"
+                f" run `fundlens load {args} --build-id {expected}`"
             )
-        previous = _live_build(conn, "gold_prev", cycle)
+        previous = _live_build(conn, "gold_prev", cycle, jurisdiction)
         build_id, swapped = live, False
-        log.info("resuming the publish of build %s of %d after its swap", build_id, cycle)
+        log.info("resuming the publish of build %s of %s after its swap", build_id, of)
     # Before anything that can fail after the swap: a resumed publish writes it again.
     _record_live(conn, store)
     purged = _purge(purge, sleep=sleep)
@@ -318,7 +360,9 @@ def publish(
     crosswalk_key = crosswalk.snapshot(
         conn, store, build_id=build_id, scratch=paths.scratch_dir(data_dir)
     )
-    loaded = markers.read("loaded", store, cycle=cycle, build_id=build_id)
+    loaded = markers.read(
+        "loaded", store, cycle=cycle, build_id=build_id, jurisdiction=jurisdiction
+    )
     marker = markers.write(
         "published",
         store,
@@ -327,13 +371,23 @@ def publish(
         started_at=started_at,
         finished_at=datetime.now(UTC),
         row_counts=loaded.row_counts if loaded else {},
+        jurisdiction=jurisdiction,
     )
-    pruned = prune(store, data_dir=data_dir, cycle=cycle, live=build_id, prev=previous)
+    pruned = prune(
+        store,
+        data_dir=data_dir,
+        cycle=cycle,
+        live=build_id,
+        prev=previous,
+        jurisdiction=jurisdiction,
+    )
     # Every other cycle's local silver older than its live build: what this prune did not reach
     # before it deleted local copies, and what a hand transform left. A cycle's newer builds stay
     # until that cycle's own publish.
-    others = {c: b for c, b in _live_builds(conn, "gold").items() if c != cycle}
-    swept = _trim_local(data_dir, others, keep_newer=True)
+    swept = 0
+    for each, cycles in _live_builds(conn, "gold").items():
+        others = {c: b for c, b in cycles.items() if (each, c) != (jurisdiction, cycle)}
+        swept += _trim_local(data_dir, others, keep_newer=True, jurisdiction=each)
     if swept:
         log.info("deleted %d older local silver builds of other cycles: R2 holds them", swept)
     return Published(build_id, previous, swapped, purged, crosswalk_key, marker, pruned)
@@ -362,17 +416,24 @@ def rollback(
     live = _meta(conn, "gold")
     if live is None:
         raise NothingToRollBack("nothing to roll back from: gold holds no build")
-    for cycle, entry in previous[1].items():
-        if live[1].get(cycle, {}).get("build_id") != entry["build_id"]:
+    for jurisdiction, cycles in previous[1].items():
+        for cycle, entry in cycles.items():
+            current = live[1].get(jurisdiction, {}).get(cycle, {})
+            if current.get("build_id") == entry["build_id"]:
+                continue
             restored = _download_silver(
-                store, data_dir, cycle=int(cycle), build_id=entry["build_id"]
+                store,
+                data_dir,
+                cycle=int(cycle),
+                build_id=entry["build_id"],
+                jurisdiction=jurisdiction,
             )
             if restored:
                 log.info(
                     "downloaded %d silver files of build %s of %s for the rollback",
                     restored,
                     entry["build_id"],
-                    cycle,
+                    _of(int(cycle), jurisdiction),
                 )
     _with_lock_timeout(
         conn,

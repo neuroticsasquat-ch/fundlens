@@ -112,9 +112,10 @@ WITH money AS (
     GROUP BY cycle, candidate_id
 ),
 resolved AS (
-    SELECT cycle, count(donor_id) = count(*) AS resolved
+    -- By jurisdiction: a state's gifts have no donor_id until its donor joins pass their check.
+    SELECT jurisdiction, cycle, count(donor_id) = count(*) AS resolved
     FROM silver.contribution
-    GROUP BY cycle
+    GROUP BY jurisdiction, cycle
 ),
 from_committees AS (
     SELECT cycle, candidate_id, sum(amount) AS total_committee
@@ -307,7 +308,7 @@ SELECT
     reported.coverage,
     coalesce(reported.includes_converted_committee, false) AS reported_includes_converted_committee
 FROM silver.candidate AS candidate
-LEFT JOIN resolved USING (cycle)
+LEFT JOIN resolved USING (jurisdiction, cycle)
 LEFT JOIN money USING (cycle, candidate_id)
 LEFT JOIN from_committees USING (cycle, candidate_id)
 LEFT JOIN jfc_transfers USING (cycle, candidate_id)

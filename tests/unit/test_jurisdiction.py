@@ -57,12 +57,25 @@ def test_a_jurisdiction_with_no_package_is_refused_by_name(command: str, fake_st
     assert "'ZZ' has no package; known: US, XX" in result.output
 
 
-@pytest.mark.parametrize("command", [name for name in COMMANDS if name != "transform"])
+# The commands with a state step: the rest still refuse one.
+STATE_COMMANDS = {"transform", "load", "publish"}
+
+
+@pytest.mark.parametrize("command", [name for name in COMMANDS if name not in STATE_COMMANDS])
 def test_a_command_with_no_state_step_refuses_a_state(command: str, fake_state: None) -> None:
     result = invoke(command, "XX")
 
     assert result.exit_code == 2, result.output
     assert f"`{command}` does not run for XX yet" in result.output
+
+
+def test_a_rollback_takes_no_state(fake_state: None) -> None:
+    result = CliRunner().invoke(
+        cli.app, ["publish", "--rollback", "--jurisdiction", "XX"], env={"COLUMNS": "200"}
+    )
+
+    assert result.exit_code == 2, result.output
+    assert "--rollback takes no --jurisdiction" in result.output
 
 
 def test_a_state_is_two_capital_letters_other_than_us() -> None:

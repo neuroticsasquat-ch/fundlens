@@ -8,7 +8,7 @@ WITH bundled AS (
     GROUP BY cycle, committee_id
 ),
 held AS (
-    SELECT DISTINCT cycle, true AS is_held
+    SELECT DISTINCT jurisdiction, cycle, true AS is_held
     FROM silver_held
     WHERE silver_table = 'bundling_report' AND cycle >= 2010
 )
@@ -19,7 +19,8 @@ SELECT
     bundled.amount AS silver_amount
 FROM committee_cycle
 FULL JOIN bundled USING (cycle, committee_id)
-LEFT JOIN held USING (cycle)
+LEFT JOIN silver.committee AS committee USING (cycle, committee_id)
+LEFT JOIN held USING (jurisdiction, cycle)
 WHERE committee_cycle.bundled_total IS DISTINCT FROM CASE
         WHEN held.is_held THEN coalesce(bundled.amount, 0)
     END

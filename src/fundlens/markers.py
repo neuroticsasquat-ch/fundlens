@@ -8,9 +8,9 @@ The manifest, `markers/live.json`, is `{"cycles": {"<cycle>": "<build_id>", …}
 {"<ST>": {"<cycle>": "<build_id>", …}}}`: the build of each cycle that the live `gold` was loaded
 from (NEU-2059), federal under `cycles` and each state's under `jurisdictions` (ADR-0015). A
 manifest without the second key, written before states, is federal only. `publish` and
-`--rollback` rewrite the federal map from `gold.meta.cycles` after every swap; `load` reads it to
-rebuild gold from every cycle, the cycle being loaded from its new build and the others from their
-live ones.
+`--rollback` rewrite it from `gold.meta` (`cycles` and `jurisdictions`) after every swap; `load`
+reads it to rebuild gold from every cycle of every jurisdiction, the cycle being loaded from its
+new build and the others from their live ones.
 
 A marker's key says whose build it is (`paths`); its JSON does not.
 """
@@ -118,3 +118,10 @@ def write_live(store: R2, builds: Mapping[int, str], jurisdiction: str = FEDERAL
     else:
         manifest.jurisdictions.pop(jurisdiction, None)
     store.put(paths.LIVE_BUILDS, manifest.model_dump_json().encode())
+
+
+def read_all_live(store: R2) -> dict[str, dict[int, str]]:
+    """Each cycle's live build of every jurisdiction that has one, `US` among them."""
+    manifest = _read_manifest(store)
+    every = {paths.FEDERAL: manifest.cycles} | manifest.jurisdictions
+    return {each: dict(sorted(builds.items())) for each, builds in every.items() if builds}

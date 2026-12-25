@@ -176,7 +176,7 @@ bundled AS (
     GROUP BY cycle, committee_id
 ),
 bundling_cycle AS (
-    SELECT DISTINCT cycle, true AS has_bundling
+    SELECT DISTINCT jurisdiction, cycle, true AS has_bundling
     FROM silver_held
     WHERE silver_table = 'bundling_report' AND cycle >= 2010
 ),
@@ -239,7 +239,7 @@ totals AS (
     LEFT JOIN leadership USING (cycle, committee_id)
     LEFT JOIN lobbyist USING (cycle, committee_id)
     LEFT JOIN bundled USING (cycle, committee_id)
-    LEFT JOIN bundling_cycle USING (cycle)
+    LEFT JOIN bundling_cycle USING (jurisdiction, cycle)
 ),
 itemized AS (
     SELECT
