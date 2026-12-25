@@ -12,6 +12,7 @@
 CREATE TABLE race AS
 SELECT
     race.race_id,
+    race.jurisdiction,
     race.cycle,
     race.office,
     race.state,

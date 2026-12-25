@@ -35,10 +35,12 @@ WITH measured AS (
 )
 SELECT
     committee_id,
+    committee.jurisdiction,
     cycle,
     measure,
     fundlens,
     reported,
     CAST(fundlens AS DOUBLE) / CAST(nullif(reported, 0) AS DOUBLE) AS ratio
 FROM measured
+JOIN silver.committee AS committee USING (cycle, committee_id)
 WHERE reported IS NOT NULL AND fundlens IS NOT NULL AND fundlens - reported > 0.01 * reported;

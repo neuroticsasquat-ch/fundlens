@@ -10,23 +10,25 @@
 --
 -- name is the key's reported spelling with the most money across the cycle's receipts (refunds
 -- net out), then the one the most receipts report, then the first in order, as donor.display_name
--- is chosen (spec §6.7): one name per key, whichever committee lists it.
+-- is chosen (spec §6.7): one name per key and jurisdiction, whichever committee lists it, so a
+-- state's spelling never renames a federal row (state foundation spec §3.4).
 CREATE TABLE committee_top_organization AS
 WITH spelling AS (
-    SELECT cycle, organization_key, organization_name AS name
+    SELECT jurisdiction, cycle, organization_key, organization_name AS name
     FROM silver.organization_receipt
     WHERE organization_key IS NOT NULL AND is_returned_cost IS NOT TRUE
-    GROUP BY cycle, organization_key, organization_name
+    GROUP BY jurisdiction, cycle, organization_key, organization_name
     QUALIFY row_number() OVER (
-        PARTITION BY cycle, organization_key
+        PARTITION BY jurisdiction, cycle, organization_key
         ORDER BY sum(amount) DESC, count(*) DESC, organization_name
     ) = 1
 ),
 given AS (
-    SELECT cycle, recipient_committee_id AS committee_id, organization_key, sum(amount) AS amount
+    SELECT jurisdiction, cycle, recipient_committee_id AS committee_id, organization_key,
+        sum(amount) AS amount
     FROM silver.organization_receipt
     WHERE organization_key IS NOT NULL AND is_returned_cost IS NOT TRUE
-    GROUP BY cycle, recipient_committee_id, organization_key
+    GROUP BY jurisdiction, cycle, recipient_committee_id, organization_key
     HAVING sum(amount) > 0
 ),
 ranked AS (
@@ -45,5 +47,5 @@ SELECT
     spelling.name,
     CAST(ranked.amount AS DECIMAL(16, 2)) AS amount
 FROM ranked
-JOIN spelling USING (cycle, organization_key)
+JOIN spelling USING (jurisdiction, cycle, organization_key)
 WHERE ranked.rank <= 100;

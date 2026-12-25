@@ -999,7 +999,7 @@ def load(
         str | None,
         typer.Option(help="The transformed build to load. Default: the newest one."),
     ] = None,
-    jurisdiction: FederalOnly = paths.FEDERAL,
+    jurisdiction: Jurisdiction = paths.FEDERAL,
 ) -> None:
     """Build the Postgres schema `gold_build` from the cycle's silver partitions, check it, and
     write the `loaded` marker (spec §5.5); `fundlens publish` swaps it in."""
@@ -1019,6 +1019,7 @@ def load(
                 docs_dir=settings.dataset_docs_dir,
                 limits=runner.Limits.from_settings(settings),
                 conn=conn,
+                jurisdiction=jurisdiction,
             )
         except FileNotFoundError as exc:
             typer.echo(str(exc), err=True)
@@ -1060,7 +1061,7 @@ def publish(
         str | None,
         typer.Option(help="Publish only this build: refuse if the loaded one is another."),
     ] = None,
-    jurisdiction: FederalOnly = paths.FEDERAL,
+    jurisdiction: Jurisdiction = paths.FEDERAL,
 ) -> None:
     """Swap the loaded gold build in atomically, purge the Cloudflare zone, write the
     `published` marker and prune old silver builds, in R2 and on disk (spec §5.5). `--rollback`
@@ -1068,6 +1069,9 @@ def publish(
     again."""
     if rollback and (cycle is not None or build_id is not None):
         raise typer.BadParameter("--rollback takes no --cycle or --build-id", param_hint="--cycle")
+    if rollback and jurisdiction != paths.FEDERAL:
+        # It swaps the whole of gold back, every jurisdiction's rows with it.
+        raise typer.BadParameter("--rollback takes no --jurisdiction", param_hint="--jurisdiction")
     if not rollback and cycle is None:
         raise typer.BadParameter("--cycle is required", param_hint="--cycle")
     settings = get_settings()
@@ -1097,12 +1101,14 @@ def publish(
                 data_dir=settings.data_dir,
                 purge=purge,
                 build_id=build_id,
+                jurisdiction=jurisdiction,
             )
         except gold_publish.NothingToPublish as exc:
             typer.echo(str(exc), err=True)
             raise typer.Exit(1) from exc
     swapped = "published" if result.swapped else "finished publishing"
-    typer.echo(f"{swapped} build {result.build_id} of {cycle}")
+    whose = "" if jurisdiction == paths.FEDERAL else f"{jurisdiction} "
+    typer.echo(f"{swapped} build {result.build_id} of {whose}{cycle}")
     typer.echo(f"previous build: {result.previous_build_id or 'none'}")
     typer.echo(f"cloudflare purge: {'done' if result.purged else 'skipped (not configured)'}")
     typer.echo(f"wrote {result.crosswalk_key}")

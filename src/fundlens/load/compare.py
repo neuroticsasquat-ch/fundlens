@@ -2,9 +2,12 @@
 foundation spec §3.4), for a change that must not move one.
 
 For each table either schema has, the rows each side holds that the other lacks, one count per
-direction of `EXCEPT ALL` over the columns both have. A row is left out only when its
-`jurisdiction` column names another jurisdiction than `US`. `meta` is left out: it is a build's
-own record, of its id, its date and what it was loaded from.
+direction of `EXCEPT ALL` over the columns both have. A row is left out only when it is a state's:
+its `jurisdiction` column names another than `US`, or one of its race, candidate or committee ids
+is a state's (`<ST>-…`, the tables keyed by those ids having no such column). `donor`, `payee` and
+the other rows every jurisdiction shares are compared whole, so a state that adds to them shows
+there. `meta` is left out: it is a build's own record, of its id, its date and what it was loaded
+from.
 
 A hand tool, not to be run across a publish or a rollback: each query commits on its own, so no
 lock outlives it, and a swap between two queries changes which builds the names mean. A publish
@@ -19,6 +22,10 @@ from psycopg.rows import TupleRow
 from fundlens import paths
 
 NOT_COMPARED = frozenset({"meta"})
+# The id columns that name one jurisdiction's race, candidate or committee, and a state's such id
+# (state foundation spec §3.2). No federal id has a hyphen after two leading letters.
+ENTITY_IDS = ("race_id", "candidate_id", "old_candidate_id", "committee_id")
+STATE_ID = "^[A-Z]{2}-"
 
 
 class NoTables(Exception):
@@ -63,12 +70,20 @@ def _rows(schema: str, table: str, columns: list[str], shared: list[str]) -> sql
     query = sql.SQL("SELECT {} FROM {}").format(
         sql.SQL(", ").join(map(sql.Identifier, shared)), sql.Identifier(schema, table)
     )
-    if "jurisdiction" not in columns:
+    # A row of no jurisdiction, or with no id, is nobody's state row, so it is compared, not
+    # dropped unseen.
+    federal: list[sql.Composable] = [
+        sql.SQL("coalesce({} !~ {}, true)").format(sql.Identifier(column), sql.Literal(STATE_ID))
+        for column in ENTITY_IDS
+        if column in columns
+    ]
+    if "jurisdiction" in columns:
+        federal.append(
+            sql.SQL("coalesce(jurisdiction, {us}) = {us}").format(us=sql.Literal(paths.FEDERAL))
+        )
+    if not federal:
         return query
-    # A row of no jurisdiction is nobody's state row, so it is compared, not dropped unseen.
-    return sql.SQL("{} WHERE coalesce(jurisdiction, {federal}) = {federal}").format(
-        query, federal=sql.Literal(paths.FEDERAL)
-    )
+    return sql.SQL("{} WHERE {}").format(query, sql.SQL(" AND ").join(federal))
 
 
 def _missing(conn: Connection[TupleRow], rows: sql.Composable, other: sql.Composable) -> int:

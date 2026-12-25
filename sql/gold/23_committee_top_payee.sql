@@ -5,22 +5,24 @@
 --
 -- name is the key's reported spelling with the most payee dollars across the cycle's payee rows,
 -- then the one the most rows report, then the first in order, as committee_top_organization.name
--- is chosen: one name per key, whichever committee lists it.
+-- is chosen: one name per key and jurisdiction, whichever committee lists it, so a state's
+-- spelling never renames a federal row (state foundation spec §3.4).
 --
 -- payee_id is the key's payee page's (payee_page, 22_payee.sql), NULL for a key with no page: a
 -- person's, or one `fec/payee_no_page.csv` names. Its rows are listed here all the same.
 CREATE TABLE committee_top_payee AS
 WITH spelling AS (
-    SELECT cycle, payee_key, payee_name AS name
+    SELECT jurisdiction, cycle, payee_key, payee_name AS name
     FROM payee_row
-    GROUP BY cycle, payee_key, payee_name
+    GROUP BY jurisdiction, cycle, payee_key, payee_name
     QUALIFY row_number() OVER (
-        PARTITION BY cycle, payee_key
+        PARTITION BY jurisdiction, cycle, payee_key
         ORDER BY sum(amount) DESC, count(*) DESC, payee_name
     ) = 1
 ),
 ranked AS (
     SELECT
+        jurisdiction,
         cycle,
         committee_id,
         payee_key,
@@ -29,7 +31,7 @@ ranked AS (
             PARTITION BY cycle, committee_id ORDER BY sum(amount) DESC, payee_key
         ) AS rank
     FROM payee_row
-    GROUP BY cycle, committee_id, payee_key
+    GROUP BY jurisdiction, cycle, committee_id, payee_key
     HAVING sum(amount) > 0
 )
 SELECT
@@ -41,6 +43,6 @@ SELECT
     spelling.name,
     CAST(ranked.amount AS DECIMAL(16, 2)) AS amount
 FROM ranked
-JOIN spelling USING (cycle, payee_key)
+JOIN spelling USING (jurisdiction, cycle, payee_key)
 LEFT JOIN payee_page USING (payee_key)
 WHERE ranked.rank <= 100;

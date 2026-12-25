@@ -1,9 +1,11 @@
 """`fundlens load`: every cycle's silver partitions into the Postgres schema `gold_build`
 (spec §5.5, NEU-2039 §4.1, NEU-2059, ADR-0007).
 
-Gold holds every cycle, so a load of one cycle's build rebuilds all of gold: the loaded cycle
-from that build, every other cycle from the build it is live from (`markers/live.json`, which
-`publish` rewrites, or, before any publish has written it, the live `gold.meta.cycles`). DuckDB
+Gold holds every cycle of every jurisdiction, so a load of one build rebuilds all of gold: the
+loaded cycle of its jurisdiction from that build, every other from the build it is live from
+(`markers/live.json`, which `publish` rewrites, or, before any publish has written it, the live
+`gold.meta.cycles`, federal alone). A state's build sits beside the federal ones, never in place of
+one, so a state loads only where a federal build is live. DuckDB
 computes every gold table from those silver partitions (`sql/gold/NN_<table>.sql`, in filename
 order, reading the views `silver.<table>`, each over every cycle's partition, `handoff`, the
 vendored handoffs, and `payee_no_page`, the payee keys with no page), runs
@@ -14,7 +16,8 @@ recreated, each table gets its hand-written DDL (`sql/gold/ddl/`), its CSV strea
 (`sql/gold/index/`) and an `ANALYZE`, `donor_redirect` a copy of `app.donor_redirect`, and `meta`
 its one row, with the live model's version, its run's record (`resolve.runner.RunRecord`) and
 its DIME figures for the newest cycle validated under it from `app.resolution_quality`, and
-`cycles` the build and source download dates of each cycle. A
+`cycles` the build and source download dates of each federal cycle, `jurisdictions` each state's
+the same way. A
 failed load leaves no `gold_build` at all, never a partial one; a successful one writes the
 `loaded` marker.
 `fundlens publish` swaps the schema in.
@@ -25,7 +28,10 @@ partitions of the builds that have it, or, when none has, an empty view typed fr
 committed dataset schema (`docs/dataset/schema/<table>.json`), so the gold SQL never asks which
 cycles have it, but for a figure that must tell "no rows" from "no table": `silver_held` lists
 each table each cycle's build holds, and `bundled_total` reads it (every-FEC-dollar spec §7.7).
-Any other table a build lacks fails the load.
+Any other table a federal build lacks fails the load.
+
+A state's build may lack any table it has no model for, which its `transformed` marker does not
+name; it reads as having no rows, as a backfill-pending one does.
 """
 
 import csv
@@ -171,11 +177,11 @@ class Loaded:
     copy_s: float
 
 
-def newest_transformed(store: R2, cycle: int) -> str | None:
+def newest_transformed(store: R2, cycle: int, jurisdiction: str = paths.FEDERAL) -> str | None:
     """The newest build of `cycle` with a `transformed` marker, or None if there is none."""
     builds = {
         build
-        for key in store.list_keys(paths.markers_dir(cycle))
+        for key in store.list_keys(paths.markers_dir(cycle, jurisdiction))
         if key.endswith("/transformed.json") and (build := paths.build_of(key)) is not None
     }
     return max(builds) if builds else None
@@ -195,51 +201,61 @@ def _models(sql_dir: Path) -> list[tuple[GoldTable, Path]]:
     return models
 
 
+def _command(command: str, cycle: int, build_id: str, jurisdiction: str) -> str:
+    """The `fundlens` command that writes what a load found missing."""
+    state = "" if jurisdiction == paths.FEDERAL else f" --jurisdiction {jurisdiction}"
+    return f"`fundlens {command}{state} --cycle {cycle} --build-id {build_id}`"
+
+
 def _require_inputs(
-    store: R2, cycle: int, build_id: str, *, data_dir: Path
+    store: R2, cycle: int, build_id: str, *, data_dir: Path, jurisdiction: str = paths.FEDERAL
 ) -> dict[SilverTable, Path]:
     """Every silver partition of the build the gold SQL reads, on local disk; its directory
     per table.
 
     A partition absent from the local cache is downloaded from R2 first (ADR-0002). R2 decides
-    what the build holds, never the cache: a backfill-pending table (`paths.BACKFILL_PENDING`)
-    with nothing under its prefix in R2 is left out, and the cycle reads as having no rows of it.
+    what the build holds, never the cache: a backfill-pending table (`paths.BACKFILL_PENDING`),
+    or one a state's `transformed` marker does not name, with nothing under its prefix in R2 is
+    left out, and the cycle reads as having no rows of it.
     Raises `FileNotFoundError` naming the table and the command that writes it when R2 lacks any
     other table's partition, when a partition holds no Parquet, or when its donor_id rewrite died
     part way.
     """
-    if not markers.exists("transformed", store, cycle=cycle, build_id=build_id):
+    federal = jurisdiction == paths.FEDERAL
+    of = f"{cycle}" if federal else f"{jurisdiction} {cycle}"
+    transformed = markers.read(
+        "transformed", store, cycle=cycle, build_id=build_id, jurisdiction=jurisdiction
+    )
+    if transformed is None:
         raise FileNotFoundError(
-            f"no transformed marker for build {build_id} of {cycle}:"
-            f" run `fundlens transform --cycle {cycle} --build-id {build_id}`"
+            f"no transformed marker for build {build_id} of {of}:"
+            f" run {_command('transform', cycle, build_id, jurisdiction)}"
         )
     local_dirs: dict[SilverTable, Path] = {}
     for table, command in INPUTS.items():
-        prefix = paths.silver_partition(table, cycle, build_id)
+        prefix = paths.silver_partition(table, cycle, build_id, jurisdiction)
         keys = store.list_keys(prefix + "/")
-        if not keys and table in paths.BACKFILL_PENDING:
-            log.info(
-                "build %s of %s has no silver %s: backfill-pending, read as no rows",
-                build_id,
-                cycle,
-                table,
-            )
+        optional = (
+            table in paths.BACKFILL_PENDING if federal else table not in transformed.row_counts
+        )
+        if not keys and optional:
+            log.info("build %s of %s has no silver %s: read as no rows", build_id, of, table)
             continue
         if not keys:
             raise FileNotFoundError(
-                f"no silver {table} partition for build {build_id} of {cycle}:"
-                f" run `fundlens {command} --cycle {cycle} --build-id {build_id}`"
+                f"no silver {table} partition for build {build_id} of {of}:"
+                f" run {_command(command, cycle, build_id, jurisdiction)}"
             )
-        if paths.rewrite_sentinel(cycle, build_id) in keys:
+        if paths.rewrite_sentinel(cycle, build_id, jurisdiction) in keys:
             # Its parts are a mix of two layouts, which would count every row twice.
             raise FileNotFoundError(
-                f"the donor_id rewrite of silver {table} for build {build_id} of {cycle} died"
+                f"the donor_id rewrite of silver {table} for build {build_id} of {of} died"
                 " part way: run `fundlens resolve --full` again"
             )
         if not any(key.endswith(".parquet") for key in keys):
             raise FileNotFoundError(
-                f"the silver {table} partition of build {build_id} of {cycle} holds no Parquet:"
-                f" run `fundlens {command} --cycle {cycle} --build-id {build_id}`"
+                f"the silver {table} partition of build {build_id} of {of} holds no Parquet:"
+                f" run {_command(command, cycle, build_id, jurisdiction)}"
             )
         for key in keys:
             local = paths.local_path(data_dir, key)
@@ -312,15 +328,19 @@ def _register_silver(
     con.execute("CREATE MACRO pg_array(l) AS '{' || array_to_string(l, ',') || '}'")
 
 
-def _register_held(con: duckdb.DuckDBPyConnection, held: Iterable[tuple[SilverTable, int]]) -> None:
-    """`silver_held`: each silver table of `INPUTS` and each cycle whose build holds it, for a
-    figure that is NULL, not 0, where a build lacks a backfill-pending table (every-FEC-dollar
-    spec §2, older builds)."""
-    con.execute("CREATE TABLE silver_held (silver_table VARCHAR, cycle INTEGER)")
+def _register_held(
+    con: duckdb.DuckDBPyConnection, held: Iterable[tuple[SilverTable, str, int]]
+) -> None:
+    """`silver_held`: each silver table of `INPUTS` and each jurisdiction and cycle whose build
+    holds it, for a figure that is NULL, not 0, where a build lacks a backfill-pending table
+    (every-FEC-dollar spec §2, older builds)."""
+    con.execute(
+        "CREATE TABLE silver_held (silver_table VARCHAR, jurisdiction VARCHAR, cycle INTEGER)"
+    )
     rows = list(held)
     # DuckDB's executemany refuses an empty list.
     if rows:
-        con.executemany("INSERT INTO silver_held VALUES (?, ?)", rows)
+        con.executemany("INSERT INTO silver_held VALUES (?, ?, ?)", rows)
 
 
 def _register_handoffs(con: duckdb.DuckDBPyConnection) -> None:
@@ -354,6 +374,18 @@ def _register_payee_no_page(con: duckdb.DuckDBPyConnection) -> None:
     con.executemany("INSERT INTO payee_no_page VALUES (?)", [(key,) for key in payee_no_page()])
 
 
+def _state_source_dates(store: R2, cycle: int, jurisdiction: str) -> dict[str, str]:
+    """The download date of the newest bronze file of each of a state's files for the cycle:
+    bronze is its catalogue, so no list of its file names is needed."""
+    directory = paths.bronze_cycle_dir(cycle, jurisdiction)
+    dates: dict[str, str] = {}
+    # Keys end in an ISO download date, so key order is download order.
+    for key in sorted(store.list_keys(directory)):
+        if key.endswith((".zip", ".csv")):
+            dates[key.removeprefix(directory).partition("/")[0]] = paths.download_date_of(key)
+    return dates
+
+
 def _source_dates(store: R2, cycle: int) -> dict[str, str]:
     """The download date of the newest bronze file of each of the cycle's files.
 
@@ -370,14 +402,48 @@ def _source_dates(store: R2, cycle: int) -> dict[str, str]:
     return dates
 
 
-def _live_cycles(conn: Connection[TupleRow]) -> dict[int, dict[str, Any]]:
-    """The live `gold.meta.cycles` by cycle: each one's build and source download dates; empty
-    before the first publish."""
+def _live_meta(conn: Connection[TupleRow]) -> dict[str, dict[int, dict[str, Any]]]:
+    """The live `gold.meta`'s cycles by jurisdiction and cycle: each one's build and source
+    download dates; empty before the first publish."""
     [(meta,)] = conn.execute("SELECT to_regclass('gold.meta')").fetchall()
     if meta is None:
         return {}
-    row = conn.execute("SELECT cycles FROM gold.meta").fetchone()
-    return {} if row is None else {int(cycle): entry for cycle, entry in row[0].items()}
+    # Read whole: a gold loaded before states has no `jurisdictions` column.
+    row = conn.execute("SELECT to_jsonb(meta) FROM gold.meta AS meta").fetchone()
+    if row is None:
+        return {}
+    every = {paths.FEDERAL: row[0]["cycles"]} | row[0].get("jurisdictions", {})
+    return {
+        jurisdiction: {int(cycle): entry for cycle, entry in cycles.items()}
+        for jurisdiction, cycles in every.items()
+    }
+
+
+def _meta_cycles(
+    store: R2,
+    builds: Mapping[str, Mapping[int, str]],
+    live: Mapping[str, Mapping[int, Mapping[str, Any]]],
+    *,
+    loaded: tuple[str, int],
+) -> dict[str, dict[str, dict[str, Any]]]:
+    """`meta`'s entry for each jurisdiction's cycles: its build and source download dates.
+
+    A cycle carried over keeps the download dates its live build was transformed from: a newer
+    zip, downloaded since and not yet transformed, is not what it serves.
+    """
+    entries: dict[str, dict[str, dict[str, Any]]] = {}
+    for jurisdiction, cycles in builds.items():
+        entries[jurisdiction] = {}
+        for cycle, build in sorted(cycles.items()):
+            carried = live.get(jurisdiction, {}).get(cycle, {})
+            if (jurisdiction, cycle) != loaded and carried.get("build_id") == build:
+                dates = carried["source_dates"]
+            elif jurisdiction == paths.FEDERAL:
+                dates = _source_dates(store, cycle)
+            else:
+                dates = _state_source_dates(store, cycle, jurisdiction)
+            entries[jurisdiction][str(cycle)] = {"build_id": build, "source_dates": dates}
+    return entries
 
 
 def _sql(path: Path) -> Query:
@@ -448,6 +514,7 @@ def _load_postgres(
     work: Path,
     build_id: str,
     cycles: Mapping[str, object],
+    jurisdictions: Mapping[str, object],
     quality: Quality,
 ) -> int:
     """Rebuild `gold_build` from the CSVs under `work`, in one transaction; the rows of
@@ -475,8 +542,8 @@ def _load_postgres(
         conn.execute(
             "INSERT INTO gold_build.meta (build_id, published_at, resolver_version,"
             " model_version, overrides_count, adjudications_applied, precision, recall,"
-            " precision_top, recall_top, matched_rows, dime_version, cycles)"
-            " VALUES (%s, NULL, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            " precision_top, recall_top, matched_rows, dime_version, cycles, jurisdictions)"
+            " VALUES (%s, NULL, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
             (
                 build_id,
                 quality.resolver_version,
@@ -490,6 +557,7 @@ def _load_postgres(
                 quality.matched_rows,
                 quality.dime_version,
                 Jsonb(dict(cycles)),
+                Jsonb(dict(jurisdictions)),
             ),
         )
     return redirects
@@ -505,41 +573,60 @@ def load(
     docs_dir: Path,
     limits: Limits,
     conn: Connection[TupleRow],
+    jurisdiction: str = paths.FEDERAL,
 ) -> Loaded:
-    """Build `gold_build` from build `build_id` of `cycle` (the newest transformed one when
-    None) and every other cycle's live build; write the `loaded` marker for `build_id`.
+    """Build `gold_build` from build `build_id` of `jurisdiction`'s `cycle` (the newest
+    transformed one when None) and every other live build of every jurisdiction; write the
+    `loaded` marker for `build_id`.
 
     A build lacking a backfill-pending table reads as having no rows of it, the loaded build
-    like every other; when none has it, its view is typed from its schema in `docs_dir`
-    (`DATASET_DOCS_DIR`).
+    like every other, as a state's does any table it has no model for; when no build has one,
+    its view is typed from its schema in `docs_dir` (`DATASET_DOCS_DIR`).
 
-    Raises `FileNotFoundError` when the build, another cycle's live build, or one of their
-    silver partitions is missing (a backfill-pending table aside) or holds no Parquet; and
-    `ChecksFailed` when a gold check returns rows; in both cases Postgres is untouched and no
-    marker is written. Re-running for the same build rebuilds `gold_build` from scratch.
+    Raises `FileNotFoundError` when the build, another live build, or one of their silver
+    partitions is missing (as above aside) or holds no Parquet, and when a state is loaded with
+    no federal build live; and `ChecksFailed` when a gold check returns rows; in each case
+    Postgres is untouched and no marker is written. Re-running for the same build rebuilds
+    `gold_build` from scratch.
     """
     started_at = datetime.now(UTC)
+    state = "" if jurisdiction == paths.FEDERAL else f" --jurisdiction {jurisdiction}"
     if build_id is None:
-        build_id = newest_transformed(store, cycle)
+        build_id = newest_transformed(store, cycle, jurisdiction)
         if build_id is None:
             raise FileNotFoundError(
-                f"no transformed build for {cycle}: run `fundlens transform --cycle {cycle}`"
+                f"no transformed build for {cycle}: run `fundlens transform{state} --cycle {cycle}`"
             )
     models = _models(sql_dir)
-    live = _live_cycles(conn)
+    live = _live_meta(conn)
+    builds = markers.read_all_live(store)
     # Gold published before the manifest existed has none: its own record of each cycle stands in,
     # so the first load after this change keeps every cycle already live.
-    live_builds = markers.read_live(store) or {
-        each: entry["build_id"] for each, entry in live.items()
-    }
-    builds = live_builds | {cycle: build_id}
+    if paths.FEDERAL not in builds and live.get(paths.FEDERAL):
+        builds[paths.FEDERAL] = {
+            each: entry["build_id"] for each, entry in live[paths.FEDERAL].items()
+        }
+    if jurisdiction != paths.FEDERAL and paths.FEDERAL not in builds:
+        raise FileNotFoundError(
+            f"no federal build is live: load and publish one before {jurisdiction}'s"
+        )
+    builds[jurisdiction] = builds.get(jurisdiction, {}) | {cycle: build_id}
+    # Federal first, so its columns lead each view.
+    builds = dict(sorted(builds.items(), key=lambda item: (item[0] != paths.FEDERAL, item[0])))
     # Every table of `INPUTS`, with no partitions when no build has it.
     local_dirs: dict[SilverTable, list[Path]] = {table: [] for table in INPUTS}
-    held: list[tuple[SilverTable, int]] = []
-    for each, each_build in sorted(builds.items()):
-        for table, local in _require_inputs(store, each, each_build, data_dir=data_dir).items():
-            local_dirs[table].append(local)
-            held.append((table, each))
+    held: list[tuple[SilverTable, str, int]] = []
+    for whose, cycles in builds.items():
+        for each, each_build in sorted(cycles.items()):
+            inputs = _require_inputs(store, each, each_build, data_dir=data_dir, jurisdiction=whose)
+            for table, local in inputs.items():
+                local_dirs[table].append(local)
+                held.append((table, whose, each))
+    named = ", ".join(
+        f"{whose} {each}" if whose != paths.FEDERAL else f"{each}"
+        for whose, cycles in builds.items()
+        for each in sorted(cycles)
+    )
     scratch = paths.scratch_dir(data_dir)
     work = scratch / f"load-{cycle}-{build_id}"
     work.mkdir(parents=True, exist_ok=True)
@@ -553,7 +640,7 @@ def load(
             _register_handoffs(con)
             _register_payee_no_page(con)
             for table, path in models:
-                log.info("gold %s (%s): %s", table, ", ".join(map(str, sorted(builds))), path.name)
+                log.info("gold %s (%s): %s", table, named, path.name)
                 con.execute(render(path, params))
             check(con, sql_dir, params, tier="gold", consequence="nothing loaded")
             for table, _ in models:
@@ -563,18 +650,9 @@ def load(
                 [(rows,)] = con.execute(f"SELECT count(*) FROM {table}").fetchall()
                 row_counts[table] = rows
         aggregate_s = time.monotonic() - aggregate_started
-        # A cycle carried over keeps the download dates its live build was transformed from: a
-        # newer zip, downloaded since and not yet transformed, is not what it serves.
-        cycles = {
-            str(each): {
-                "build_id": each_build,
-                "source_dates": live[each]["source_dates"]
-                if each != cycle and live.get(each, {}).get("build_id") == each_build
-                else _source_dates(store, each),
-            }
-            for each, each_build in sorted(builds.items())
-        }
-        quality = _quality(conn, store, builds.keys(), model.live_version(store))
+        entries = _meta_cycles(store, builds, live, loaded=(jurisdiction, cycle))
+        # DIME scores federal resolution.
+        quality = _quality(conn, store, builds.get(paths.FEDERAL, {}), model.live_version(store))
         copy_started = time.monotonic()
         row_counts["donor_redirect"] = _load_postgres(
             conn,
@@ -582,7 +660,8 @@ def load(
             sql_dir=sql_dir,
             work=work,
             build_id=build_id,
-            cycles=cycles,
+            cycles=entries.pop(paths.FEDERAL, {}),
+            jurisdictions=entries,
             quality=quality,
         )
         copy_s = time.monotonic() - copy_started
@@ -597,5 +676,6 @@ def load(
         started_at=started_at,
         finished_at=datetime.now(UTC),
         row_counts=row_counts,
+        jurisdiction=jurisdiction,
     )
     return Loaded(build_id, row_counts, quality, aggregate_s, copy_s)

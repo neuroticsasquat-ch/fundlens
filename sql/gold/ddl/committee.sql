@@ -1,5 +1,6 @@
 CREATE TABLE gold_build.committee (
     committee_id text PRIMARY KEY,
+    jurisdiction text NOT NULL,
     name text,
     type text,
     designation text,

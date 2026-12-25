@@ -10,6 +10,7 @@
 -- filed with no amount is $0, so a key of such rows alone totals $0, never NULL (NEU-2569).
 CREATE TEMP VIEW payee_row AS
 SELECT
+    jurisdiction,
     cycle,
     committee_id,
     candidate_id,

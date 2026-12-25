@@ -97,8 +97,8 @@ def test_a_changed_amount_names_its_table_and_fails(schemas: str) -> None:
 def test_an_added_column_and_a_states_row_are_not_differences(schemas: str) -> None:
     execute(
         schemas,
-        "ALTER TABLE gold_build.cycle ADD COLUMN jurisdiction text NOT NULL DEFAULT 'US'",
-        "ALTER TABLE gold_build.cycle DROP CONSTRAINT cycle_pkey",
+        # `gold` as one loaded before the column existed.
+        "ALTER TABLE gold.cycle DROP COLUMN jurisdiction",
         "INSERT INTO gold_build.cycle (cycle, race_count, contribution_count, total_amount,"
         " jurisdiction) VALUES (2024, 1, 1, 1.00, 'MA')",
     )
@@ -109,13 +109,31 @@ def test_an_added_column_and_a_states_row_are_not_differences(schemas: str) -> N
     assert lines(result)["cycle"] == "equal (not compared: jurisdiction, only in gold_build)"
 
 
-def test_a_row_of_no_jurisdiction_is_still_compared(schemas: str) -> None:
+def test_a_row_of_a_states_id_is_not_a_difference(schemas: str) -> None:
+    # A table keyed by a race, candidate or committee id has no jurisdiction column: the id says.
     execute(
         schemas,
-        "ALTER TABLE gold.cycle ADD COLUMN jurisdiction text",
-        "ALTER TABLE gold_build.cycle ADD COLUMN jurisdiction text",
-        "UPDATE gold_build.cycle SET total_amount = total_amount + 1",
+        "INSERT INTO gold_build.race_candidate (race_id, candidate_id, total_individual,"
+        " total_committee, total_jfc_transfers, self_funding, ie_support, ie_oppose,"
+        " communication_cost_support, communication_cost_oppose, party_coordinated)"
+        " VALUES ('MA-2024-H-01', 'MA-1', 1, 0, 0, 0, 0, 0, 0, 0, 0)",
     )
+
+    result = compare()
+
+    assert result.exit_code == 0, result.output
+    assert lines(result)["race_candidate"] == "equal"
+
+
+def test_a_row_of_no_jurisdiction_is_still_compared(schemas: str) -> None:
+    for schema in ("gold", "gold_build"):
+        execute(
+            schemas,
+            f"ALTER TABLE {schema}.cycle DROP CONSTRAINT cycle_pkey",
+            f"ALTER TABLE {schema}.cycle ALTER COLUMN jurisdiction DROP NOT NULL",
+            f"UPDATE {schema}.cycle SET jurisdiction = NULL",
+        )
+    execute(schemas, "UPDATE gold_build.cycle SET total_amount = total_amount + 1")
 
     result = compare()
 

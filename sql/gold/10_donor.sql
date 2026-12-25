@@ -14,6 +14,10 @@
 -- donor rows read them. A build loaded before `resolve` has no donor ids (the loader gives its
 -- partitions a NULL donor_id), so no donors.
 --
+-- donor_line holds every gift of every cycle, so its jurisdiction is a 2-byte code, the two
+-- letters' byte values, not a string: a string takes 16 bytes a row, and load's memory is close to
+-- its limit (docs/capacity.md). donor_cycle reads it back.
+--
 -- `contributor` holds a key once per cycle it is seen in, each with the key's ZIP5: key_zip5 is
 -- the one row per key the lines join.
 CREATE TEMP TABLE donor_line AS
@@ -23,6 +27,8 @@ WITH key_zip5 AS (
     GROUP BY contributor_key
 )
 SELECT
+    CAST(ascii(contribution.jurisdiction[1]) * 256 + ascii(contribution.jurisdiction[2]) AS USMALLINT)
+        AS jurisdiction_code,
     contribution.cycle,
     contribution.donor_id,
     contribution.contributor_key,
@@ -39,6 +45,7 @@ LEFT JOIN key_zip5 AS contributor USING (contributor_key)
 WHERE contribution.donor_id IS NOT NULL
 UNION ALL
 SELECT
+    CAST(ascii(attribution.jurisdiction[1]) * 256 + ascii(attribution.jurisdiction[2]) AS USMALLINT),
     attribution.cycle,
     attribution.donor_id,
     attribution.contributor_key,

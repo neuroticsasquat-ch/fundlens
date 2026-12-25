@@ -920,8 +920,9 @@ def planted_reconciliation(conninfo: str, rows: list[tuple[str, int, int]]) -> G
     with psycopg.connect(conninfo, autocommit=True) as conn:
         for committee_id, fundlens, reported in rows:
             conn.execute(
-                "INSERT INTO gold.reconciliation VALUES"
-                " (%s, %s, 'individual_itemized', %s, %s, %s::numeric / %s)",
+                "INSERT INTO gold.reconciliation"
+                " (committee_id, jurisdiction, cycle, measure, fundlens, reported, ratio)"
+                " VALUES (%s, 'US', %s, 'individual_itemized', %s, %s, %s::numeric / %s)",
                 (committee_id, CYCLE, fundlens, reported, fundlens, reported),
             )
         try:

@@ -1,5 +1,6 @@
 CREATE TABLE gold_build.race (
     race_id text PRIMARY KEY,
+    jurisdiction text NOT NULL,
     cycle integer NOT NULL,
     office text NOT NULL,
     state text NOT NULL,
