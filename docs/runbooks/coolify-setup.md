@@ -144,7 +144,7 @@ list none of the compose file's variables (it did not on 2026-10-30), so add eac
 | `KUMA_PUSH_PUBLISH` | The `fundlens/publish` push URL from step 5 |
 
 Do **not** add the non-secret variables: `R2_BUCKET`, `R2_PUBLIC_BUCKET`, `LOG_LEVEL`,
-`ADJUDICATE_MODEL`, `DUCKDB_MEMORY_LIMIT`, `DUCKDB_THREADS` and `OTEL_EXPORTER_OTLP_ENDPOINT`. The
+`ADJUDICATE_MODEL`, `DUCKDB_MEMORY_LIMIT`, `DUCKDB_THREADS`, `DUCKDB_MAX_TEMP_DIRECTORY_SIZE` and `OTEL_EXPORTER_OTLP_ENDPOINT`. The
 compose file's `${NAME:-default}` fallbacks supply them at deploy, and leaving them out of the UI keeps
 a later change to a fallback effective; a UI entry would shadow it. If Coolify lists them after the
 first deploy, leave those entries as they are. To take back an entry someone set, clear its value and *Save*.

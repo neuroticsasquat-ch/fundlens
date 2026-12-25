@@ -461,6 +461,19 @@ stops at load and publish, and the weekly run resolves incrementally. It must no
 (15 GB under ~300 GB). Guards set here, not by the handover: stop the run if `df` at its start shows under 60 GB free,
 or if a finished transform leaves a `transform-*` directory under `scratch/`.
 
+## Gold load with jurisdictions
+
+The first production load after gold took a jurisdiction (NEU-3121): every cycle's live build, 2026's
+`20261224T145314Z`, federal alone. Peak memory is the worker's, the highest `docker stats` sample at about 10 s.
+Free disk is the lowest `df` sample on `/` at 30 s, against the figure before the load.
+
+| Date | SHA | Spill limit | Load | Aggregates s | Copy s | Peak memory | Free disk, before → low | Notes |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-25 | `0cd8f6e` | 60 GB | failed at 19m32s | — | — | — | — | Out of spill (55.8 GiB) in `gold check gold_top_donor_not_self_funding.sql`, the last check. Nothing loaded. |
+| 2026-12-25 | `0cd8f6e` | 120 GB | 38m00s | 1,285.77 | 961.91 | 35.88 GiB | 200 → 138 GiB | Compared equal with live gold, then published. 36.76 GiB before (every-FEC-dollar backfill, 2008's load), against a 40 GiB `mem_limit`. |
+
+Whether the jurisdiction columns grew the spill is not established: no earlier load's spill was recorded.
+
 ## Gold comparison
 
 `fundlens compare-gold` against production's gold, timed with `time` (NEU-3120).
@@ -468,6 +481,7 @@ or if a finished transform leaves a `transform-*` directory under `scratch/`.
 | Date | SHA | `--schema` | `--against` | Time | Tables differing | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
 | 2026-12-24 | `0847543` | `gold_prev` (`20261224T130946Z`) | `gold` (`20261224T145314Z`) | 7m51s | 20 of 31 | Two builds of the same day with different data, so differences are expected. |
+| 2026-12-25 | `0cd8f6e` | `gold_build` (`20261224T145314Z`) | `gold` (`20261224T145314Z`) | 9m58s | 0 of 31 | NEU-3121's load against the live gold it was built to replace. |
 
 ## Triggers
 
