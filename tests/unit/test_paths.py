@@ -277,9 +277,20 @@ def test_a_csvs_bronze_key_ends_in_csv() -> None:
     )
 
 
+def test_a_json_responses_bronze_key_ends_in_json() -> None:
+    assert (
+        paths.bronze_json(2024, "districts", date(2026, 11, 2), "MA")
+        == "bronze/jurisdiction=MA/cycle=2024/districts/2026-11-02.json"
+    )
+
+
 @pytest.mark.parametrize(
     "key",
-    ["bronze/cycle=2026/indiv/2026-11-02.zip", "bronze/cycle=2026/lobbyist/2026-11-02.csv"],
+    [
+        "bronze/cycle=2026/indiv/2026-11-02.zip",
+        "bronze/cycle=2026/lobbyist/2026-11-02.csv",
+        "bronze/jurisdiction=MA/cycle=2026/districts/2026-11-02.json",
+    ],
 )
 def test_download_date_of_reads_a_bronze_keys_date(key: str) -> None:
     # What `load.gold` records as a file's source date: a bare ISO date, whatever the suffix.

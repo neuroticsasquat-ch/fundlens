@@ -58,7 +58,7 @@ def test_a_jurisdiction_with_no_package_is_refused_by_name(command: str, fake_st
     result = invoke(command, "ZZ")
 
     assert result.exit_code == 2, result.output
-    assert "'ZZ' has no package; known: US, XX" in result.output
+    assert "'ZZ' has no package; known: US, MA, XX" in result.output
 
 
 # The commands with a state step: the rest still refuse one.
@@ -71,6 +71,14 @@ def test_a_command_with_no_state_step_refuses_a_state(command: str, fake_state: 
 
     assert result.exit_code == 2, result.output
     assert f"`{command}` does not run for XX yet" in result.output
+
+
+@pytest.mark.parametrize("command", ["transform", "load", "publish"])
+def test_massachusetts_has_nothing_to_transform_load_or_publish_yet(command: str) -> None:
+    result = invoke(command, "MA")
+
+    assert result.exit_code == 2, result.output
+    assert f"`{command}` does not run for MA yet" in result.output
 
 
 def test_a_rollback_takes_no_state(fake_state: None) -> None:

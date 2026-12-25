@@ -40,6 +40,8 @@ OPTIONAL = (
     "OTEL_EXPORTER_OTLP_ENDPOINT",
     "KUMA_PUSH_WEEKLY",
     "KUMA_PUSH_PUBLISH",
+    "OCPF_BULK_URL",
+    "OCPF_API_URL",
 )
 
 
@@ -67,6 +69,8 @@ def test_reads_required_values_and_applies_defaults(env: pytest.MonkeyPatch) -> 
     assert settings.duckdb_max_temp_directory_size == "60GB"
     assert settings.duckdb_threads is None
     assert settings.dataset_copy_workers == 16
+    assert settings.ocpf_bulk_url == "https://ocpf2.blob.core.windows.net/downloads/data2"
+    assert settings.ocpf_api_url == "https://api.ocpf.us"
     assert settings.log_level == "INFO"
     # Spec §6.4's thresholds, until DIME tunes them.
     assert settings.resolve_match_threshold == 0.9

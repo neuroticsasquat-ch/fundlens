@@ -14,6 +14,7 @@ from datetime import UTC
 from email.utils import parsedate_to_datetime
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Self
 from urllib.parse import parse_qs, urlsplit
 
 # What FEC's bucket sent for a 2024 file on the day this was written.
@@ -40,6 +41,8 @@ class FakeFec:
         self.failures: dict[str, list[int]] = {}
         # (method, path) of every request, in arrival order.
         self.requests: list[tuple[str, str]] = []
+        # Every `User-Agent` a request has given.
+        self.agents: set[str] = set()
         # Keys a bucket listing answers with at most per page, FEC's own being 1,000.
         self.page_size = 1000
         self.url = ""
@@ -129,6 +132,7 @@ class FakeFec:
 
             def _answer(self, *, with_body: bool) -> None:
                 fake.requests.append((self.command, self.path))
+                fake.agents.add(self.headers.get("User-Agent", ""))
                 if "list-type" in self.path:
                     listing = fake._listing(urlsplit(self.path).query)  # pyright: ignore[reportPrivateUsage]
                     self.send_response(200)
@@ -160,7 +164,7 @@ class FakeFec:
         return Handler
 
     @contextmanager
-    def running(self) -> Generator["FakeFec"]:
+    def running(self) -> Generator[Self]:
         server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
         self.url = f"http://127.0.0.1:{server.server_address[1]}"
         thread = threading.Thread(target=server.serve_forever, daemon=True)

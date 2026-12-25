@@ -1,0 +1,19 @@
+{
+  "reports": [
+    {
+      "cpfId": 90001,
+      "filerName": "Example, Pat",
+      "officeSought": "House, 1st Examplia",
+      "districtCodeSought": 101,
+      "districtCodeHeld": 101,
+      "partyAffiliation": "Democratic",
+      "isWinner": false
+    }
+  ],
+  "summary": {
+    "count": 0,
+    "total": 0,
+    "totalDisplay": "$0.00",
+    "description": ""
+  }
+}

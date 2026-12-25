@@ -1,0 +1,19 @@
+[
+  {
+    "id": 1,
+    "generalElectionYear": 2024,
+    "reason": "A vacancy",
+    "office": "House",
+    "districtCode": 101,
+    "districtDescription": "1st Examplia",
+    "primaryElectionDate": "2/6/2024",
+    "generalElectionDate": "3/5/2024",
+    "candidates": [
+      {
+        "specialElectionId": 1,
+        "cpfId": 90001,
+        "isWinner": false
+      }
+    ]
+  }
+]

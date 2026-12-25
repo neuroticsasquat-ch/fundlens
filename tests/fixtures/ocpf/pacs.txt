@@ -1,0 +1,2 @@
+CPF ID	Account Type Code	Comm_Name	Treasurer First Name	Treasurer Last Name	Comm Street Address	Comm City	Comm State	Comm Zip Code	Chair First Name	Chair Last Name	Organization Date	Closed Date	
+90100	"P"	"Examplia Teachers PAC"	"Alex"	"Specimen"	""	"Exampleton"	"MA"	""	""	""	"3/4/2018"	""	

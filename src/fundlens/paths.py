@@ -65,7 +65,7 @@ _CYCLE_IN_KEY = re.compile(r"/cycle=(\d+)/")
 _JURISDICTION = re.compile(r"[A-Z]{2}")
 _JURISDICTION_IN_KEY = re.compile(r"/jurisdiction=([A-Z]{2})/")
 _MODEL_KEY = re.compile(r"resolution/model/(\d{8}T\d{6}Z)\.json")
-_DOWNLOAD_DATE = re.compile(r"/(\d{4}-\d{2}-\d{2})\.(?:zip|csv)\Z")
+_DOWNLOAD_DATE = re.compile(r"/(\d{4}-\d{2}-\d{2})\.(?:zip|csv|json)\Z")
 
 # Every completion marker of every cycle lives under here (`markers_dir`).
 MARKERS_PREFIX = "markers/"
@@ -147,6 +147,13 @@ def bronze_csv(cycle: int, file: str, download_date: date, jurisdiction: str = F
     return f"{bronze_dir(cycle, file, jurisdiction)}{download_date.isoformat()}.csv"
 
 
+def bronze_json(cycle: int, file: str, download_date: date, jurisdiction: str = FEDERAL) -> str:
+    """One API response, as downloaded on `download_date`: `bronze/cycle=<c>/<file>/<date>.json`.
+
+    Only a state has such files."""
+    return f"{bronze_dir(cycle, file, jurisdiction)}{download_date.isoformat()}.json"
+
+
 def bronze_archive_dir(archive: str, name: str) -> str:
     """Every download of one day of one FEC day archive: `bronze/<archive>/<name>/`.
 
@@ -203,7 +210,7 @@ def parsed_day(archive: str, name: str, download_date: date) -> str:
 
 
 def download_date_of(key: str) -> str:
-    """The ISO download date a bronze key ends in, zip or CSV: `2026-11-02` for
+    """The ISO download date a bronze key ends in, zip, CSV or JSON: `2026-11-02` for
     `bronze/cycle=2026/indiv/2026-11-02.zip`. Raises `ValueError` for any other key."""
     match = _DOWNLOAD_DATE.search(key)
     if match is None:

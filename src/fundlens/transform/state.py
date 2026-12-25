@@ -98,6 +98,9 @@ def transform(
     """Build, check and upload `state`'s silver tables of `cycle` for `build_id`; write
     `transformed`. Raises `ChecksFailed` when a check fails, before anything is written.
     """
+    register = state.register
+    if register is None:
+        raise ValueError(f"{state.code} has no transform yet")
     started_at = datetime.now(UTC)
     models = silver_models(sql_dir, state.code)
     scratch = paths.scratch_dir(data_dir)
@@ -114,7 +117,7 @@ def transform(
         with connect(limits, scratch) as con:
             normalize.register(con)
             spending.register(con)
-            state.register(con, states.Inputs(store, cycle, data_dir, work))
+            register(con, states.Inputs(store, cycle, data_dir, work))
             log_memory(f"views {cycle}", con)
             for table, path in models:
                 log.info("silver %s %s %d: %s", table, state.code, cycle, path.name)

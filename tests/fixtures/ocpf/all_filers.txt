@@ -1,0 +1,4 @@
+CPF ID	Account Type Code	Comm_Name	Is_Candidate_Only	Candidate First Name	Candidate Last Name	Candidate Street Address	Candidate City	Candidate State	Candidate Zip Code	Treasurer First Name	Treasurer Last Name	Comm Street Address	Comm City	Comm State	Comm Zip Code	Chair First Name	Chair Last Name	Organization Date	District Code Sought	Office Type Sought	District Name Sought	District Code Held	Office Type Held	District Name Held	Related Candidate CPF ID	Closed Date	Party Affiliation	
+90001	"D"	"Friends of Pat Example"	False	"Pat"	"Example"	""	"Exampleton"	"MA"	"02199"	"Sam"	"Sample"	""	""	""	""	""	""	"1/2/2020"	101	"House"	"1st Examplia"	101	"House"	"1st Examplia"		""	"Democratic"	
+90100	"P"	"Examplia Teachers PAC"		""	""	""	""	""	""	"Alex"	"Specimen"	""	"Exampleton"	"MA"	""	""	""	"3/4/2018"		""	""		""	""		""	""	
+90200	"L"	"Exampleton Democratic Town Committee"		""	""	""	""	""	""	"Alex"	"Specimen"	""	"Exampleton"	"MA"	""	""	""	"3/4/2018"		""	""		""	""		""	""	
