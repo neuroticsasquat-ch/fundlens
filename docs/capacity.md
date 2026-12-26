@@ -421,6 +421,8 @@ rows are written once a weekly run has published, from the same command, and say
 | 2026-12-17 | `bronze` | 3.02 | Before NEU-3160. The current cycle's bulk files, kept since extract. |
 | 2026-12-17 | `resolution` | 15.4 | Not touched by NEU-3160: the next resolve reads `resolve.duckdb`. |
 | 2026-12-17 | `fundlens-db` | 38.7 | Not touched by NEU-3160. |
+| 2026-12-21 | `silver` | 11.52 | After NEU-3160, the weekly run of 2026-12-20: every cycle holds its live build alone. The one exception is cycle 2008, where a hand run's build (`20261221T154537Z`, about 0.4 GB so far) sits beside the live one until that run publishes. |
+| 2026-12-21 | `bronze` | 0 | After NEU-3160, the same run: none of the bulk files stay. `bronze/paper` (43 MB, 10,723 filings) is the raw-filings working copy that the same 2008 hand run wrote, and none of it dates from the weekly run. |
 
 ## Raw-filing backfill, 2008–2022
 
