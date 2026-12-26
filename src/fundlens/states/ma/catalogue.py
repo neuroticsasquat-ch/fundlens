@@ -169,9 +169,12 @@ def _wrapped_flags(value: object) -> int:
 
 
 def _special_elections(value: object) -> int:
-    fields = ("id", "generalElectionYear", "office", "districtCode")
+    fields = ("id", "generalElectionYear", "office", "districtCode", "candidates")
     dates = ("primaryElectionDate", "generalElectionDate")
-    return len(_records(value, frozenset({*fields, *dates})))
+    specials = _records(value, frozenset({*fields, *dates}))
+    for special in specials:
+        _records(special["candidates"], frozenset({"cpfId"}))
+    return len(specials)
 
 
 def _districts(value: object) -> int:

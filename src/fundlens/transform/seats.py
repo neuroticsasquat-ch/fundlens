@@ -91,7 +91,8 @@ AT_LARGE = "00"
 # The first cycle the vendored apportionment covers: the 1970 census's.
 FIRST_CYCLE = 1972
 
-_RACE_COLUMNS = (
+# The silver `race` columns, which a state's races take too.
+RACE_COLUMNS = (
     "race_id VARCHAR, cycle INTEGER, jurisdiction VARCHAR, office VARCHAR, state VARCHAR,"
     " district VARCHAR, is_special BOOLEAN, slug VARCHAR"
 )
@@ -295,7 +296,7 @@ def load_races(con: duckdb.DuckDBPyConnection, races: Iterable[Race]) -> None:
         (r.race_id, r.cycle, JURISDICTION, r.office, r.state, r.district, r.is_special, r.slug)
         for r in races
     ]
-    con.execute(f"CREATE TABLE race ({_RACE_COLUMNS})")
+    con.execute(f"CREATE TABLE race ({RACE_COLUMNS})")
     con.executemany("INSERT INTO race VALUES (?, ?, ?, ?, ?, ?, ?, ?)", rows)
 
 
@@ -303,13 +304,27 @@ def write_partition(
     races: Iterable[Race], *, cycle: int, build_id: str, store: R2, data_dir: Path
 ) -> str:
     """Write the `race` silver partition for one build of `cycle`, locally and to R2; its key."""
-    prefix = paths.silver_partition("race", cycle, build_id)
+    with duckdb.connect() as con:
+        load_races(con, races)
+        return write_race_table(con, cycle=cycle, build_id=build_id, store=store, data_dir=data_dir)
+
+
+def write_race_table(
+    con: duckdb.DuckDBPyConnection,
+    *,
+    cycle: int,
+    build_id: str,
+    store: R2,
+    data_dir: Path,
+    jurisdiction: str = JURISDICTION,
+) -> str:
+    """Write `con`'s table `race` as the silver partition of `jurisdiction`'s build of `cycle`,
+    locally and to R2; its key."""
+    prefix = paths.silver_partition("race", cycle, build_id, jurisdiction)
     key = f"{prefix}/{paths.part(0)}"
     local = paths.local_path(data_dir, key)
     local.parent.mkdir(parents=True, exist_ok=True)
-    with duckdb.connect() as con:
-        load_races(con, races)
-        con.table("race").write_parquet(str(local), compression="zstd")
+    con.table("race").write_parquet(str(local), compression="zstd")
     store.put(key, local)
     return key
 
@@ -412,17 +427,25 @@ def unmatched(filings: Iterable[Filing], races: Iterable[Race]) -> list[Filing]:
 
 
 def record_unmatched(
-    conn: Connection[TupleRow], cycle: int, filings: list[Filing], *, seen_at: datetime
+    conn: Connection[TupleRow],
+    cycle: int,
+    filings: list[Filing],
+    *,
+    seen_at: datetime,
+    jurisdiction: str = JURISDICTION,
 ) -> None:
-    """Make `app.unmatched_filing` hold exactly `filings` for `cycle`.
+    """Make `app.unmatched_filing` hold exactly `filings` for `jurisdiction`'s `cycle`.
+
+    The table has no jurisdiction: a state's candidate ids start `<ST>-`, and no FEC id does.
 
     A filing already recorded keeps the `seen_at` it was first seen at; one that now matches a
     seat (a special added to the CSV, a district corrected) is removed.
     """
     with conn.transaction():
         conn.execute(
-            "DELETE FROM app.unmatched_filing WHERE cycle = %s AND NOT candidate_id = ANY(%s)",
-            (cycle, [filing.candidate_id for filing in filings]),
+            "DELETE FROM app.unmatched_filing WHERE cycle = %s AND NOT candidate_id = ANY(%s)"
+            " AND coalesce(substring(candidate_id FROM '^([A-Z]{2})-'), %s) = %s",
+            (cycle, [filing.candidate_id for filing in filings], JURISDICTION, jurisdiction),
         )
         with conn.cursor() as cur:
             cur.executemany(

@@ -1,4 +1,7 @@
 CPF ID	Account Type Code	Comm_Name	Is_Candidate_Only	Candidate First Name	Candidate Last Name	Candidate Street Address	Candidate City	Candidate State	Candidate Zip Code	Treasurer First Name	Treasurer Last Name	Comm Street Address	Comm City	Comm State	Comm Zip Code	Chair First Name	Chair Last Name	Organization Date	District Code Sought	Office Type Sought	District Name Sought	District Code Held	Office Type Held	District Name Held	Closed Date	Party Affiliation	
-90001	"D"	"Friends of Pat Example"	False	"Pat"	"Example"	""	"Exampleton"	"MA"	"02199"	"Sam"	"Sample"	""	""	""	""	""	""	"1/2/2020"	101	"House"	"1st Examplia"	101	"House"	"1st Examplia"	""	"Democratic"	
+90001	"D"	"Friends of Pat Example"	False	"Pat"	"Example"	""	"Exampleton"	"MA"	"02199"	"Sam"	"Sample"	""	""	""	""	""	""	"1/2/2020"	349	"House"	"6th Worcester"	349	"House"	"6th Worcester"	""	"Democratic"	
 90003	"U"	"Sample Committee"	False	"Robin"	"Sample"	""	"Exampleton"	""	""	"Sam"	"Specimen"	""	""	""	""	""	""	""	1113	"Statewide"	"Treasurer of the Commonwealth"		""	""	""	"Green-Rainbow Party"	
 90004	"D"	""	True	"Alex"	"Specimen, Jr."	""	"Boston"	""	""	""	""	""	""	""	""	""	""	""	5035	"City Councilor"	"Boston"		""	""	""	"United Independent Party"	
+90002	"D"	"Sample for Mayor"	False	"Sam"	"Sample"	""	"Amesbury"	""	""	""	""	""	""	""	""	""	""	""	4007	"Mayoral"	"Amesbury"		""	""	""	""	
+90005	"D"	"Placeholder for Mayor"	False	"Drew"	"Placeholder"	""	"Attleboro"	""	""	""	""	""	""	""	""	""	""	""	4016	"Mayoral"	"Attleboro"		""	""	""	""	
+90006	"D"	"Stand-In for Mayor"	False	"Lee"	"Stand-In"	""	"Amesbury"	""	""	""	""	""	""	""	""	""	""	""	4007	"Mayoral"	"Amesbury"		""	""	""	""	

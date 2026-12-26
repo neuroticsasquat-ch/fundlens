@@ -77,7 +77,7 @@ class State:
     # The kinds its regulator publishes: one it does not is absent, not "not loaded" (spec §9).
     kinds: frozenset[MoneyKind]
     # Creates what its silver models read, views or tables over its bronze, on the transform's
-    # connection.
+    # connection; and `race`, in its silver columns, which `seats` writes.
     register: Callable[[duckdb.DuckDBPyConnection, Inputs], None] | None = None
     extract: Extract | None = None
 

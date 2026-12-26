@@ -13,8 +13,9 @@ one whose package has no such step yet.
 
 import functools
 import logging
+from collections import Counter
 from collections.abc import Callable, Generator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated
@@ -94,7 +95,7 @@ Jurisdiction = Annotated[str, typer.Option(help=_JURISDICTION_HELP, callback=_kn
 Extracting = Annotated[
     str, typer.Option(help=_JURISDICTION_HELP, callback=_state_step(lambda state: state.extract))
 ]
-# `transform`, and `load` and `publish` of what it built.
+# `seats` and `transform`, and `load` and `publish` of what they built.
 Transforming = Annotated[
     str, typer.Option(help=_JURISDICTION_HELP, callback=_state_step(lambda state: state.register))
 ]
@@ -451,18 +452,22 @@ def seats(
         bool,
         typer.Option(
             "--report",
-            help="Also list the cycle's `cn` filings that match no seat, and record them in"
-            " app.unmatched_filing.",
+            help="Also list the cycle's `cn` filings (a state's candidates) that match no seat, and"
+            " record them in app.unmatched_filing.",
         ),
     ] = False,
     build_id: Annotated[
         str | None,
         typer.Option(help="The build the `race` partition is for. Default: one starting now."),
     ] = None,
-    jurisdiction: FederalOnly = paths.FEDERAL,
+    jurisdiction: Transforming = paths.FEDERAL,
 ) -> None:
     """Generate the cycle's seat calendar and write it as the `race` silver partition
-    (spec §5.2)."""
+    (spec §5.2). A state's races also come from its ballot flags and special elections, so
+    `extract` runs first."""
+    if jurisdiction != paths.FEDERAL:
+        _seats_state(states.STATES[jurisdiction], cycle, build_id or _new_build_id(), report=report)
+        return
     try:
         seat_calendar.check_cycle(cycle)
     except ValueError as exc:
@@ -488,12 +493,53 @@ def seats(
             typer.echo(f"{name}: {len(races)} races ({specials} special)")
     typer.echo(f"wrote {result.key}")
     if result.unmatched is not None:
-        for filing in result.unmatched:
-            typer.echo(
-                f"unmatched: {filing.candidate_id} {filing.office}"
-                f" {filing.state}-{filing.district or '(blank)'}"
+        _echo_unmatched(result.unmatched)
+
+
+def _echo_unmatched(filings: list[seat_calendar.Filing]) -> None:
+    for filing in filings:
+        typer.echo(
+            f"unmatched: {filing.candidate_id} {filing.office}"
+            f" {filing.state}-{filing.district or '(blank)'}"
+        )
+    typer.echo(f"{len(filings)} unmatched filings recorded")
+
+
+def _seats_state(state: states.State, cycle: int, build_id: str, *, report: bool) -> None:
+    """`seats` for a state: its races by office, and with `report` its candidates in none."""
+    _check_state_cycle(state, cycle)
+    settings = get_settings()
+    with psycopg.connect(settings.database_url) if report else nullcontext() as conn:
+        try:
+            result = state_transform.seats(
+                state,
+                cycle,
+                R2.from_settings(settings),
+                build_id=build_id,
+                data_dir=settings.data_dir,
+                sql_dir=settings.sql_dir,
+                docs_dir=settings.dataset_docs_dir,
+                limits=runner.Limits.from_settings(settings),
+                conn=conn,
             )
-        typer.echo(f"{len(result.unmatched)} unmatched filings recorded")
+        except FileNotFoundError as exc:
+            typer.echo(str(exc), err=True)
+            raise typer.Exit(1) from exc
+    for office, (races, specials) in result.races.items():
+        typer.echo(f"{office}: {races} races ({specials} special)")
+    typer.echo(f"wrote {result.key}")
+    if result.unmatched is not None:
+        _echo_unmatched(result.unmatched)
+        for office, count in Counter(filing.office for filing in result.unmatched).items():
+            typer.echo(f"unmatched {office or '(no office)'}: {count}")
+
+
+def _check_state_cycle(state: states.State, cycle: int) -> None:
+    """A usage error unless `cycle` is an even year: a state's cycles are any its bronze holds."""
+    try:
+        paths.bronze_cycle_dir(cycle, state.code)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc), param_hint="--cycle") from exc
 
 
 @app.command()
@@ -535,11 +581,8 @@ def transform(
 
 
 def _transform_state(state: states.State, cycle: int, build_id: str) -> None:
-    """`transform` for a state: its cycles are any even year its bronze holds."""
-    try:
-        paths.bronze_cycle_dir(cycle, state.code)
-    except ValueError as exc:
-        raise typer.BadParameter(str(exc), param_hint="--cycle") from exc
+    """`transform` for a state."""
+    _check_state_cycle(state, cycle)
     settings = get_settings()
     try:
         result = state_transform.transform(

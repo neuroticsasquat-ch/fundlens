@@ -62,7 +62,7 @@ def test_a_jurisdiction_with_no_package_is_refused_by_name(command: str, fake_st
 
 
 # The commands with a state step: the rest still refuse one.
-STATE_COMMANDS = {"transform", "load", "publish"}
+STATE_COMMANDS = {"seats", "transform", "load", "publish"}
 
 
 @pytest.mark.parametrize("command", [name for name in COMMANDS if name not in STATE_COMMANDS])

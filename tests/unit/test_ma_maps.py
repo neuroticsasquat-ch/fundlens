@@ -6,7 +6,7 @@ from importlib.resources import files
 
 import pytest
 
-from fundlens.states.ma.inputs import districts
+from fundlens.states.ma.maps import districts
 
 
 @pytest.mark.parametrize("cycle", [2020, 2022, 2026])
