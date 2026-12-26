@@ -408,7 +408,7 @@ reported_total:
     `committee_summary`, a Form 5 or Form 7 filer's blank figures from `webk`; 1996–2006 from
     `webk`, which holds no House or Senate campaign committee; none before 1996. A column a
     cycle's file lacks is null. Partitioned by cycle.
-    In a state's files, the totals its regulator's reports carry.
+    In a state's files, the totals of the committee's own reports, added up over the cycle.
   key: [cycle, committee_id]
   columns:
     cycle: The two-year election cycle, named by its even year.
@@ -416,7 +416,8 @@ reported_total:
     jurisdiction: The regulator whose rules and ids the row follows, `US` (the FEC) or a state's two letters.
     source_file: >-
       The FEC summary file the figures are from: `committee_summary`, `committee_summary+webk`
-      (a figure `committee_summary` left blank is `webk`'s) or `webk`.
+      (a figure `committee_summary` left blank is `webk`'s) or `webk`. In a state's files, the
+      kinds of report they are from, joined by `+`: `year_end`, `periodic` and `bank`.
     committee_id: The committee's id, the FEC's or a state's `<ST>-<the regulator's id>`.
     period_start: The start of the committee's first report of the cycle; null before 2008. As FEC files it, so it can fall after `period_end` (C00807263, 2024).
     period_end: The end of its latest report of the cycle, which says how current the figures are. As FEC files it, so it can fall before `period_start`.
@@ -424,12 +425,13 @@ reported_total:
     disbursements: Total disbursements.
     cash_on_hand_start: Cash on hand at the start of the reporting period.
     cash_on_hand_end: Cash on hand at its end.
-    debts_owed_by: Debts owed by the committee at the end of the reporting period.
+    debts_owed_by: Debts owed by the committee at the end of the reporting period; null in a state's files when its latest report does not say.
     debts_owed_to: Debts owed to it; null before 2008.
     individual_itemized: Contributions from individuals itemized on its reports; null before 2008.
     individual_unitemized: >-
       Contributions from individuals of $200 or less a year, reported as one lump and never
-      attributed to a donor; null before 2008.
+      attributed to a donor; null before 2008. In a state's files, all the money its reports
+      itemize no giver for.
     individual_total: >-
       Contributions from individuals, itemized and unitemized. Filers' arithmetic is kept: it
       need not equal the two figures added.

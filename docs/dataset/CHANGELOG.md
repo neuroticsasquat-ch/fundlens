@@ -4,6 +4,14 @@ Every change to the dataset's tables or columns, newest first: a table or column
 renamed or retyped, or a column whose meaning changed. Each entry is dated by the change's merge
 and reaches the bucket with the next snapshot. Each table's schema is at `schema/<table>.json`.
 
+## 2026-12-26 — a state's reported totals
+
+No column added or dropped, and no federal row changes. In a state's `reported_total` files,
+`source_file` is the kinds of report the figures are from (`year_end`, `bank`, `periodic`),
+`individual_unitemized` is all the money itemized to no giver, and a figure its regulator does not
+report is null. The README's [Massachusetts](README.md#massachusetts) section says how the reports
+are added up. No state's files are published yet.
+
 ## 2026-12-26 — a state's receipts
 
 No column added or dropped, and no federal row changes. In a state's `contribution`,
