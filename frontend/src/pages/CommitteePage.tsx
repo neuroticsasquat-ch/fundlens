@@ -168,7 +168,7 @@ const ORGANIZATION_COLUMNS: Column<TopOrganization>[] = [
  * itemized figure (NEU-2265). Refunds are 0 or less, so this is never below the net figures' sum.
  */
 function gross(row: CommitteeCycle): number {
-  return row.total_individual + row.total_from_organizations - row.total_refunds;
+  return row.total_individual + (row.total_from_organizations ?? 0) - row.total_refunds;
 }
 
 // A conduit has no coverage (every-FEC-dollar spec §4.4).
@@ -227,6 +227,9 @@ function CycleRole({ shown }: { shown: CommitteeCycle }) {
   );
 }
 
+/** Whether a figure is any money: neither 0 nor null, a kind a state has not loaded. */
+const isMoney = (amount: number | null) => (amount ?? 0) !== 0;
+
 /** `/committee/:id`: a committee's money in every cycle; whom it gave to and got from in one. */
 function CommitteePage() {
   const id = useParams().id ?? "";
@@ -266,15 +269,15 @@ function CommitteeDetail({ committee }: { committee: Committee }) {
   const shown = committee.cycles.find((row) => row.cycle === cycle);
   const kind = [committeeType(committee.type), committeeDesignation(committee.designation)];
   // Most committees take nothing from organizations; theirs is a column of zeros left out.
-  const fromOrganizations = committee.cycles.some((row) => row.total_from_organizations !== 0);
+  const fromOrganizations = committee.cycles.some((row) => isMoney(row.total_from_organizations));
   // A committee that returned nothing has totals equal to FEC's gross figure; nothing to explain.
   const refunds = committee.cycles.some((row) => row.total_refunds !== 0);
   // Only a hybrid PAC has a non-contribution account; every other committee's is 0.
-  const nonContributionAccount = committee.cycles.some(
-    (row) => row.total_non_contribution_account !== 0,
+  const nonContributionAccount = committee.cycles.some((row) =>
+    isMoney(row.total_non_contribution_account),
   );
   // Most committees spend nothing independently of a campaign; a super PAC mostly does that.
-  const independentExpenditures = committee.cycles.some((row) => row.ie_total !== 0);
+  const independentExpenditures = committee.cycles.some((row) => isMoney(row.ie_total));
   // Memoized, so the chart's option is not rebuilt on every render.
   const totals = useMemo(
     () => cycleTotals(fromOrganizations, refunds, nonContributionAccount, independentExpenditures),
@@ -439,7 +442,7 @@ function CommitteeDetail({ committee }: { committee: Committee }) {
             )}
             {/* The tab is shown by the cycle's net ie_total, which the page already has: a cycle
                 whose expenditures net to exactly $0, a correction cancelling a filing, has none. */}
-            {shown.ie_total === 0 ? (
+            {!isMoney(shown.ie_total) ? (
               <section aria-labelledby="contributions">
                 <Title order={3} id="contributions" mb="sm">
                   Contributions received

@@ -292,7 +292,7 @@ function RaceDetail({ race }: { race: Race }) {
           {race.candidate_count === 1 ? "candidate" : "candidates"} ·{" "}
           {money(race.total_individual)} from individuals · {money(race.total_committee)} from
           committees
-          {race.total_jfc_transfers > 0 &&
+          {(race.total_jfc_transfers ?? 0) > 0 &&
             ` · ${money(race.total_jfc_transfers)} via joint fundraising`}
         </Text>
         {outside && <Text c="dimmed">{outside}</Text>}

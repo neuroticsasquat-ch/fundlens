@@ -137,11 +137,14 @@ def test_the_kind_sum_check_fails_on_a_hand_broken_row() -> None:
             " CAST(pc AS DECIMAL(16, 2)) AS party_coordinated,"
             " CAST(ec AS DECIMAL(16, 2)) AS electioneering,"
             " CAST(total AS DECIMAL(16, 2)) AS outside_spending_total FROM (VALUES"
-            # Adds up; adds up with no electioneering row; $1 short; no total at all.
+            # Adds up; adds up with no electioneering row; $1 short; no total at all; a state's,
+            # with no outside spending loaded; and a total of nothing.
             " ('R1', 100, 50, 10, 5, 20, 30.50, 215.50),"
             " ('R2', 100, 0, 0, 0, 0, NULL, 100),"
             " ('R3', 100, 50, 10, 5, 20, 30.50, 214.50),"
-            " ('R4', 0, 0, 0, 0, 0, NULL, NULL)"
+            " ('R4', 0, 0, 0, 0, 0, NULL, NULL),"
+            " ('R5', NULL, NULL, NULL, NULL, NULL, NULL, NULL),"
+            " ('R6', NULL, NULL, NULL, NULL, NULL, NULL, 0)"
             ") AS t(race_id, ie_support, ie_oppose, cc_s, cc_o, pc, ec, total)"
         )
         con.execute(
@@ -162,6 +165,7 @@ def test_the_kind_sum_check_fails_on_a_hand_broken_row() -> None:
             [
                 ("race", "R3", Decimal("214.50"), Decimal("215.50")),
                 ("race", "R4", None, Decimal("0.00")),
+                ("race", "R6", Decimal("0.00"), None),
                 ("committee_cycle", "C3/2024", Decimal("500.00"), Decimal("250.00")),
             ],
             key=str,

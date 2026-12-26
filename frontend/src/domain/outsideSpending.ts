@@ -37,8 +37,11 @@ export const OUTSIDE_SPENDING_KINDS: Record<
 /** The kinds in `OUTSIDE_SPENDING_KINDS`' order. */
 export const KIND_ORDER = Object.keys(OUTSIDE_SPENDING_KINDS) as OutsideSpendingKind[];
 
-/** A kind's money, by side: `none` holds an electioneering communication's, which has no side. */
-export type KindAmounts = { support: number; oppose: number; none: number | null };
+/**
+ * A kind's money, by side: `none` holds an electioneering communication's, which has no side. A
+ * kind a state has not loaded is null on both sides.
+ */
+export type KindAmounts = { support: number | null; oppose: number | null; none: number | null };
 
 /** `spending`'s money of each kind, by side. */
 export function byKind(spending: OutsideSpending): Record<OutsideSpendingKind, KindAmounts> {
@@ -55,7 +58,7 @@ export function byKind(spending: OutsideSpending): Record<OutsideSpendingKind, K
 }
 
 const hasAmounts = ({ support, oppose, none }: KindAmounts) =>
-  support !== 0 || oppose !== 0 || (none ?? 0) !== 0;
+  [support, oppose, none].some((amount) => (amount ?? 0) !== 0);
 
 /** The kinds `spending` has any money of, in order. */
 export const kindsWithSpending = (spending: OutsideSpending): OutsideSpendingKind[] => {
@@ -73,9 +76,9 @@ export const hasOutsideSpending = (spending: OutsideSpending) =>
  * opposite ways (spec §6.5: no total on a candidate).
  */
 export const outsideSpendingVolume = (spending: OutsideSpending) =>
-  spending.independent_expenditure.support +
-  spending.independent_expenditure.oppose +
-  spending.communication_cost.support +
-  spending.communication_cost.oppose +
-  spending.party_coordinated +
+  (spending.independent_expenditure.support ?? 0) +
+  (spending.independent_expenditure.oppose ?? 0) +
+  (spending.communication_cost.support ?? 0) +
+  (spending.communication_cost.oppose ?? 0) +
+  (spending.party_coordinated ?? 0) +
   (spending.electioneering_communication ?? 0);

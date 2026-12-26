@@ -33,11 +33,13 @@ from fundlens.settings import get_settings
 from fundlens.transform.runner import literal
 from fundlens.transform.state import canonical_columns
 from tests import fec_fixture
+from tests.integration import test_transform_ma as ma
 from tests.integration.conftest import (
     REPO_ROOT,
     Snapshot,
     bucket_name,
     build_snapshot,
+    cli_pointed_at,
     copy_files,
     empty_store,
     point_cli_at,
@@ -188,21 +190,41 @@ def register_state(env: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(scope="module")
-def staged_state(
+def federal_live(
     resolved_snapshot: Snapshot,
     migrated_template: str,
     tmp_path_factory: pytest.TempPathFactory,
 ) -> Iterator[Snapshot]:
-    """The resolved federal fixture loaded and published, then `XX`'s build loaded into
-    `gold_build`."""
+    """The resolved federal fixture loaded and published, for each state's load to start from."""
 
     def steps(env: pytest.MonkeyPatch) -> None:
-        register_state(env)
         env.setenv("DUCKDB_MEMORY_LIMIT", MEMORY_LIMIT)
         get_settings.cache_clear()
         first = load()
         assert first.exit_code == 0, first.output
         publish("--cycle", "2024")
+
+    yield from build_snapshot(
+        "federal-live",
+        tmp_path_factory,
+        template=migrated_template,
+        steps=steps,
+        parent=resolved_snapshot,
+    )
+
+
+@pytest.fixture(scope="module")
+def staged_state(
+    federal_live: Snapshot,
+    migrated_template: str,
+    tmp_path_factory: pytest.TempPathFactory,
+) -> Iterator[Snapshot]:
+    """`federal_live`, then `XX`'s build loaded into `gold_build`."""
+
+    def steps(env: pytest.MonkeyPatch) -> None:
+        register_state(env)
+        env.setenv("DUCKDB_MEMORY_LIMIT", MEMORY_LIMIT)
+        get_settings.cache_clear()
         [listed] = rows(
             get_settings().database_url,
             "SELECT organization_key FROM gold.committee_top_organization"
@@ -222,7 +244,7 @@ def staged_state(
         tmp_path_factory,
         template=migrated_template,
         steps=steps,
-        parent=resolved_snapshot,
+        parent=federal_live,
     )
 
 
@@ -511,6 +533,38 @@ def test_a_state_id_has_its_page_and_jurisdiction(state_client: TestClient) -> N
     assert {row["jurisdiction"] for row in matches if row["kind"] == "donor"} <= {None}
 
 
+def test_a_page_answers_null_for_a_kind_the_state_has_not_loaded(state_client: TestClient) -> None:
+    """`XX`'s build holds organizations' money, and no gift between committees or spending."""
+    [committee] = state_client.get("/v1/committees/XX-1").json()["cycles"]
+    [candidate] = state_client.get("/v1/candidates/XX-1").json()["cycles"]
+
+    assert (committee["total_individual"], committee["total_from_organizations"]) == (
+        1000,
+        10_000_000,
+    )
+    for name in (
+        "total_from_committees",
+        "total_to_candidates",
+        "total_returned_by_candidates",
+        "total_non_contribution_account",
+        "ie_total",
+        "communication_cost_total",
+        "party_coordinated_total",
+        "outside_spending_total",
+    ):
+        assert committee[name] is None, name
+    assert candidate["total_individual"] == 1000
+    for name in ("total_committee", "total_jfc_transfers", "ie_support", "ie_oppose"):
+        assert candidate[name] is None, name
+    neither = {"support": None, "oppose": None}
+    assert candidate["outside_spending"] == {
+        "independent_expenditure": neither,
+        "communication_cost": neither,
+        "party_coordinated": None,
+        "electioneering_communication": None,
+    }
+
+
 def test_a_states_rows_stay_out_of_federal_lists(live_state: tuple[str, TestClient]) -> None:
     conninfo, client = live_state
     execute(conninfo, "INSERT INTO gold.cycle VALUES ('XX', 2022, 0, 0, 0)")
@@ -797,3 +851,227 @@ def test_a_state_table_the_load_held_but_r2_lacks_is_not_snapshotted(
         )
 
     assert not state_snapshots.public.list_keys(paths.dataset_snapshot(day))
+
+
+@pytest.fixture(scope="module")
+def staged_ma(
+    federal_live: Snapshot,
+    migrated_template: str,
+    tmp_path_factory: pytest.TempPathFactory,
+) -> Iterator[Snapshot]:
+    """`federal_live`, then Massachusetts' fixture transformed, its races written and its build
+    loaded into `gold_build` (NEU-3129)."""
+
+    def steps(env: pytest.MonkeyPatch) -> None:
+        env.setenv("DUCKDB_MEMORY_LIMIT", MEMORY_LIMIT)
+        get_settings.cache_clear()
+        settings = get_settings()
+        store = R2.from_settings(settings)
+        ma.put_bronze(store)
+        ma.transform(store, settings.data_dir)
+        cycle = ("--jurisdiction", "MA", "--cycle", "2024", "--build-id", ma.BUILD)
+        for command in (("seats", "--report", *cycle), ("load", *cycle)):
+            result = cli_run(*command)
+            assert result.exit_code == 0, result.output
+
+    yield from build_snapshot(
+        "ma-gold",
+        tmp_path_factory,
+        template=migrated_template,
+        steps=steps,
+        parent=federal_live,
+    )
+
+
+@pytest.fixture(scope="module")
+def ma_gold(staged_ma: Snapshot) -> Iterator[str]:
+    """A copy of `staged_ma`'s database, for the tests that only read it; its conninfo."""
+    with scratch_database(template=staged_ma.database) as conninfo:
+        yield conninfo
+
+
+def test_massachusetts_leaves_every_federal_table_as_it_was(ma_gold: str, tmp_path: Path) -> None:
+    with cli_pointed_at(conninfo=ma_gold, data_dir=tmp_path):
+        result = cli_run("compare-gold")
+
+    assert result.exit_code == 0, result.output
+
+
+# What no state has, and what Massachusetts' build does not hold until its spending is loaded.
+NOT_LOADED = (
+    "total_jfc_transfers",
+    "ie_support",
+    "ie_oppose",
+    "communication_cost_support",
+    "communication_cost_oppose",
+    "party_coordinated",
+    "electioneering",
+    "total_operating_expenditures",
+)
+
+
+def test_a_state_race_totals_its_candidates_and_a_kind_not_loaded_is_null(ma_gold: str) -> None:
+    """MA-90001's $125 of individuals' money is net of a $25 refund, and their $280 from
+    committees of a $40 one. No candidate has filed for the 1st Suffolk seat."""
+    money = f"total_individual, total_committee, {', '.join(NOT_LOADED)}"
+    nulls = dict.fromkeys(NOT_LOADED)
+
+    races = rows(
+        ma_gold,
+        f"SELECT slug, candidate_count, {money}, outside_spending_total FROM gold_build.race"
+        " WHERE slug IN ('ma/2024/house/6th-worcester-special', 'ma/2024/house/1st-suffolk')"
+        " ORDER BY slug",
+    )
+    candidates = rows(
+        ma_gold,
+        f"SELECT candidate_id, self_funding, {money} FROM gold_build.race_candidate"
+        " WHERE race_id = 'MA-2024-H-349-special'",
+    )
+
+    assert races == [
+        {
+            "slug": "ma/2024/house/1st-suffolk",
+            "candidate_count": 0,
+            "total_individual": Decimal(0),
+            "total_committee": Decimal(0),
+            "outside_spending_total": None,
+        }
+        | nulls,
+        {
+            "slug": "ma/2024/house/6th-worcester-special",
+            "candidate_count": 1,
+            "total_individual": Decimal(125),
+            "total_committee": Decimal(280),
+            "outside_spending_total": None,
+        }
+        | nulls,
+    ]
+    assert candidates == [
+        {
+            "candidate_id": "MA-90001",
+            "self_funding": Decimal(1500),
+            "total_individual": Decimal(125),
+            "total_committee": Decimal(280),
+        }
+        | nulls
+    ]
+
+
+def test_a_race_says_which_of_its_candidates_were_on_the_ballot(ma_gold: str) -> None:
+    listed = rows(
+        ma_gold,
+        "SELECT candidate_id, on_ballot FROM gold_build.race_candidate"
+        " WHERE race_id LIKE 'MA-%' ORDER BY candidate_id",
+    )
+
+    assert [tuple(row.values()) for row in listed] == [
+        ("MA-90001", None),
+        ("MA-90002", True),
+        ("MA-90003", None),
+        ("MA-90006", False),
+    ]
+    assert rows(
+        ma_gold,
+        "SELECT DISTINCT on_ballot FROM gold_build.race_candidate WHERE race_id NOT LIKE 'MA-%'",
+    ) == [{"on_ballot": None}]
+
+
+def test_a_state_committees_totals_and_gifts_come_from_what_recipients_filed(ma_gold: str) -> None:
+    committees = rows(
+        ma_gold,
+        "SELECT committee_id, total_individual, self_funding, total_from_committees,"
+        " total_from_organizations, total_refunds, total_to_candidates, itemized_total, ie_total,"
+        " total_non_contribution_account, total_other_lines, communication_cost_total,"
+        " party_coordinated_total, outside_spending_total"
+        " FROM gold_build.committee_cycle WHERE committee_id IN ('MA-90001', 'MA-90100')"
+        " ORDER BY committee_id",
+    )
+    nulls = (None,) * 6
+
+    assert [tuple(row.values()) for row in committees] == [
+        ("MA-90001", 125, 1500, 280, 110, -25, 0, 260, *nulls),
+        ("MA-90100", 30, 0, 0, 45, 0, 230, 75, *nulls),
+    ]
+    given = rows(
+        ma_gold,
+        "SELECT rank, committee_id, name, amount, kind FROM gold_build.race_top_committee"
+        " WHERE race_id = 'MA-2024-H-349-special' ORDER BY rank",
+    )
+    assert [tuple(row.values()) for row in given] == [
+        (1, "MA-90100", "Examplia Teachers PAC", 230, "contribution"),
+        (2, "MA-90003", "Sample Senate Committee", 50, "contribution"),
+    ]
+    recipients = rows(
+        ma_gold,
+        "SELECT committee_id, recipient_kind, recipient_id, amount"
+        " FROM gold_build.committee_top_recipient WHERE committee_id LIKE 'MA-%'"
+        " ORDER BY committee_id, rank",
+    )
+    assert [tuple(row.values()) for row in recipients] == [
+        ("MA-90003", "candidate", "MA-90001", 50),
+        ("MA-90100", "candidate", "MA-90001", 230),
+    ]
+    organizations = rows(
+        ma_gold,
+        "SELECT name, amount FROM gold_build.committee_top_organization"
+        " WHERE committee_id = 'MA-90001' ORDER BY rank",
+    )
+    assert [tuple(row.values()) for row in organizations] == [
+        ("Exampleton Firefighters PAC", 60),
+        ("Example Widgets LLC", 25),
+        ("Friends of Pat Example", 15),
+        ("Placeholder for Mayor", 10),
+    ]
+
+
+def test_a_state_candidates_reported_figures_name_their_own_reports(ma_gold: str) -> None:
+    [reported] = rows(
+        ma_gold,
+        "SELECT reported_source_file, reported_receipts, reported_cash_on_hand_end, coverage"
+        " FROM gold_build.candidate_cycle WHERE candidate_id = 'MA-90003'",
+    )
+
+    assert tuple(reported.values()) == ("year_end+bank", 100, 75, None)
+    # OCPF gives no itemized figure to compare with, and no spending is loaded.
+    assert rows(ma_gold, "SELECT * FROM gold_build.reconciliation WHERE jurisdiction <> 'US'") == []
+
+
+def test_a_state_with_no_donor_ids_is_in_no_donor_table(ma_gold: str) -> None:
+    for table, where in (
+        ("donor_cycle", "jurisdiction <> 'US'"),
+        ("donor_top_recipient", "recipient_id LIKE 'MA-%'"),
+        ("race_top_donor", "race_id LIKE 'MA-%'"),
+        ("committee_top_donor", "committee_id LIKE 'MA-%'"),
+        ("candidate_gift_size", "candidate_id LIKE 'MA-%' AND donors IS NOT NULL"),
+        ("candidate_cycle", "candidate_id LIKE 'MA-%' AND contributor_count IS NOT NULL"),
+    ):
+        assert rows(ma_gold, f"SELECT * FROM gold_build.{table} WHERE {where}") == [], table
+
+
+def test_a_state_race_is_searched_by_the_words_of_its_slug(ma_gold: str) -> None:
+    named = rows(
+        ma_gold,
+        "SELECT name FROM gold_build.search_entity WHERE id IN ('MA-2024-H-349-special',"
+        " 'MA-2024-S-105', 'MA-2024-mayor-4007', 'MA-2024-governors_council-1108')"
+        " ORDER BY name",
+    )
+
+    assert [row["name"] for row in named] == [
+        "2024 MA Governors Council 8th District",
+        "2024 MA House 6th Worcester special",
+        "2024 MA Mayor Amesbury",
+        "2024 MA Senate Cape and Islands",
+    ]
+
+
+def test_searching_a_state_candidate_finds_them_with_their_jurisdiction(
+    staged_ma: Snapshot, tmp_path: Path
+) -> None:
+    with scratch_database(template=staged_ma.database) as conninfo:
+        swap(conninfo)
+        with api(conninfo, tmp_path) as client:
+            found = client.get("/v1/search", params={"q": "example, pat"}).json()
+
+    assert ("candidate", "MA-90001", "Example, Pat", "MA") in [
+        (row["kind"], row["id"], row["name"], row["jurisdiction"]) for row in found
+    ]

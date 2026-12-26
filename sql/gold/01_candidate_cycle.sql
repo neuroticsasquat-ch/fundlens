@@ -97,6 +97,12 @@ FROM handoff;
 -- candidate, beside their total_individual), and coverage, from 2008, that over their reported
 -- itemized figures, both sides over the credited committees with one, conduits aside; NULL where
 -- that is NULL or 0, and before 2008, when `weball` has no itemized figure.
+--
+-- A state's candidate (state foundation spec §3.4) has the same row. A figure of a kind of money
+-- the state's build does not hold, or no state has, is NULL and not 0 (00_committee_cycle.sql's
+-- money_held). total_committee is the committees' gifts the candidate recorded receiving
+-- (gift_to_candidate, there). The reported figures are the credited committees' in every cycle,
+-- the 2008 line being the FEC files' alone, and reported_source_file is those committees' own.
 CREATE TABLE candidate_cycle AS
 WITH money AS (
     SELECT
@@ -121,8 +127,7 @@ from_committees AS (
     SELECT cycle, candidate_id, sum(amount) AS total_committee
     FROM (
         SELECT cycle, from_committee_id, candidate_id, sum(amount) AS amount
-        FROM silver.committee_transfer
-        WHERE side = 'disbursement' AND candidate_id IS NOT NULL
+        FROM gift_to_candidate
         GROUP BY cycle, from_committee_id, candidate_id
         HAVING sum(amount) >= 0
     ) AS given
@@ -177,7 +182,13 @@ reported AS (
     SELECT
         credited.cycle,
         credited.candidate_id,
-        'committee_summary' AS source_file,
+        coalesce(
+            string_agg(
+                DISTINCT committee_cycle.reported_source_file, '+'
+                ORDER BY committee_cycle.reported_source_file
+            ) FILTER (WHERE committee.jurisdiction <> 'US'),
+            'committee_summary'
+        ) AS source_file,
         min(committee_cycle.reported_period_start) AS period_start,
         max(committee_cycle.reported_period_end) AS period_end,
         sum(committee_cycle.reported_receipts) AS receipts,
@@ -220,7 +231,8 @@ reported AS (
     FROM credited
     JOIN committee_cycle USING (cycle, committee_id)
     JOIN silver.committee AS committee USING (cycle, committee_id)
-    WHERE credited.cycle >= 2008 AND committee_cycle.reported_source_file IS NOT NULL
+    WHERE (credited.cycle >= 2008 OR committee.jurisdiction <> 'US')
+        AND committee_cycle.reported_source_file IS NOT NULL
     GROUP BY ALL
     UNION ALL BY NAME
     SELECT
@@ -262,16 +274,35 @@ SELECT
     CAST(candidate.cycle AS INTEGER) AS cycle,
     candidate.race_id,
     CAST(coalesce(money.total_individual, 0) AS DECIMAL(16, 2)) AS total_individual,
-    CAST(coalesce(from_committees.total_committee, 0) AS DECIMAL(16, 2)) AS total_committee,
-    CAST(coalesce(jfc_transfers.total_jfc_transfers, 0) AS DECIMAL(16, 2)) AS total_jfc_transfers,
+    CASE
+        WHEN money_held.has_transfers
+            THEN CAST(coalesce(from_committees.total_committee, 0) AS DECIMAL(16, 2))
+    END AS total_committee,
+    CASE
+        WHEN money_held.is_federal
+            THEN CAST(coalesce(jfc_transfers.total_jfc_transfers, 0) AS DECIMAL(16, 2))
+    END AS total_jfc_transfers,
     CAST(coalesce(money.self_funding, 0) AS DECIMAL(16, 2)) AS self_funding,
-    CAST(coalesce(independent.ie_support, 0) AS DECIMAL(16, 2)) AS ie_support,
-    CAST(coalesce(independent.ie_oppose, 0) AS DECIMAL(16, 2)) AS ie_oppose,
-    CAST(coalesce(independent.communication_cost_support, 0) AS DECIMAL(16, 2))
-        AS communication_cost_support,
-    CAST(coalesce(independent.communication_cost_oppose, 0) AS DECIMAL(16, 2))
-        AS communication_cost_oppose,
-    CAST(coalesce(independent.party_coordinated, 0) AS DECIMAL(16, 2)) AS party_coordinated,
+    CASE
+        WHEN money_held.has_independent
+            THEN CAST(coalesce(independent.ie_support, 0) AS DECIMAL(16, 2))
+    END AS ie_support,
+    CASE
+        WHEN money_held.has_independent
+            THEN CAST(coalesce(independent.ie_oppose, 0) AS DECIMAL(16, 2))
+    END AS ie_oppose,
+    CASE
+        WHEN money_held.is_federal
+            THEN CAST(coalesce(independent.communication_cost_support, 0) AS DECIMAL(16, 2))
+    END AS communication_cost_support,
+    CASE
+        WHEN money_held.is_federal
+            THEN CAST(coalesce(independent.communication_cost_oppose, 0) AS DECIMAL(16, 2))
+    END AS communication_cost_oppose,
+    CASE
+        WHEN money_held.is_federal
+            THEN CAST(coalesce(independent.party_coordinated, 0) AS DECIMAL(16, 2))
+    END AS party_coordinated,
     CAST(electioneering.electioneering AS DECIMAL(16, 2)) AS electioneering,
     CAST(spent.total_operating_expenditures AS DECIMAL(16, 2)) AS total_operating_expenditures,
     CASE
@@ -308,6 +339,7 @@ SELECT
     reported.coverage,
     coalesce(reported.includes_converted_committee, false) AS reported_includes_converted_committee
 FROM silver.candidate AS candidate
+LEFT JOIN money_held USING (jurisdiction, cycle)
 LEFT JOIN resolved USING (jurisdiction, cycle)
 LEFT JOIN money USING (cycle, candidate_id)
 LEFT JOIN from_committees USING (cycle, candidate_id)

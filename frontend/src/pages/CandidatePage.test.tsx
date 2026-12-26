@@ -95,6 +95,30 @@ function twoCycles() {
 }
 
 describe("CandidatePage", () => {
+  it("shows a dash, not $0, for a kind of money a state has not loaded", async () => {
+    const none = { support: null, oppose: null };
+    renderApp("/candidate/S4MD00103", {
+      handlers: okafor({
+        total_committee: null,
+        total_jfc_transfers: null,
+        ie_support: null,
+        ie_oppose: null,
+        outside_spending: {
+          independent_expenditure: none,
+          communication_cost: none,
+          party_coordinated: null,
+          electioneering_communication: null,
+        },
+      }),
+    });
+
+    await screen.findByRole("heading", { level: 1, name: /OKAFOR/ });
+    const [cycle] = rows("Totals by cycle").map(cells);
+    expect(cycle.filter((cell) => cell === "—")).toHaveLength(4);
+    expect(cycle).not.toContain("$0");
+    expect(screen.queryByRole("region", { name: /Outside spending/ })).toBeNull();
+  });
+
   it("shows the candidate's header and per-cycle totals as expected.yaml has them", async () => {
     renderApp("/candidate/S4MD00103");
 

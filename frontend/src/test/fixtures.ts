@@ -171,8 +171,8 @@ export const RACES: RaceSummary[] = [
  * communication.
  */
 const outsideSpending = (
-  ie_support: number,
-  ie_oppose: number,
+  ie_support: number | null,
+  ie_oppose: number | null,
   others: Partial<Omit<OutsideSpending, "independent_expenditure">> = {},
 ): OutsideSpending => ({
   independent_expenditure: { support: ie_support, oppose: ie_oppose },
@@ -294,7 +294,7 @@ export const RACE_SENATE_MD: Race = {
     party_coordinated: 20000,
     electioneering_communication: 101319,
   }),
-  outside_spending_total: RACES[1].ie_support + RACES[1].ie_oppose + 4224 + 2400 + 20000 + 101319,
+  outside_spending_total: RACES[1].ie_support! + RACES[1].ie_oppose! + 4224 + 2400 + 20000 + 101319,
   // Every line of outside spending on the race, by amount. RESTORATION PAC files Form 9 and
   // STEAMFITTERS LOCAL 486 Form 7: neither is a committee, and each has a page.
   top_spenders: [

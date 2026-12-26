@@ -275,12 +275,26 @@
             "type": "array"
           },
           "ie_oppose": {
-            "title": "Ie Oppose",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ie Oppose"
           },
           "ie_support": {
-            "title": "Ie Support",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ie Support"
           },
           "itemized_total": {
             "anyOf": [
@@ -351,16 +365,30 @@
             "type": "array"
           },
           "total_committee": {
-            "title": "Total Committee",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Committee"
           },
           "total_individual": {
             "title": "Total Individual",
             "type": "number"
           },
           "total_jfc_transfers": {
-            "title": "Total Jfc Transfers",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Jfc Transfers"
           }
         },
         "required": [
@@ -684,8 +712,15 @@
             "title": "Bundled Total"
           },
           "communication_cost_total": {
-            "title": "Communication Cost Total",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Communication Cost Total"
           },
           "coverage": {
             "anyOf": [
@@ -721,8 +756,15 @@
             "title": "Electioneering Total"
           },
           "ie_total": {
-            "title": "Ie Total",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ie Total"
           },
           "is_leadership_pac": {
             "title": "Is Leadership Pac",
@@ -744,12 +786,26 @@
             "type": "array"
           },
           "outside_spending_total": {
-            "title": "Outside Spending Total",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outside Spending Total"
           },
           "party_coordinated_total": {
-            "title": "Party Coordinated Total",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Party Coordinated Total"
           },
           "reported": {
             "anyOf": [
@@ -811,20 +867,41 @@
             "type": "array"
           },
           "total_from_committees": {
-            "title": "Total From Committees",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total From Committees"
           },
           "total_from_organizations": {
-            "title": "Total From Organizations",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total From Organizations"
           },
           "total_individual": {
             "title": "Total Individual",
             "type": "number"
           },
           "total_non_contribution_account": {
-            "title": "Total Non Contribution Account",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Non Contribution Account"
           },
           "total_operating_expenditures": {
             "anyOf": [
@@ -842,12 +919,26 @@
             "type": "number"
           },
           "total_returned_by_candidates": {
-            "title": "Total Returned By Candidates",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Returned By Candidates"
           },
           "total_to_candidates": {
-            "title": "Total To Candidates",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total To Candidates"
           }
         },
         "required": [
@@ -2538,7 +2629,7 @@
         "type": "object"
       },
       "OutsideSpending": {
-        "description": "Spending on a candidate or race by anyone but its candidates' own committees, by kind\n(every-FEC-dollar spec \u00a76.5): never a contribution and in no receipt total. A row filed with no\nside is in none of these.\n\n`independent_expenditure` is v1's `ie_support` and `ie_oppose`, the 24/48-hour file's rows\nincluded. Party coordinated expenditures are always in support. An electioneering communication\nsays neither: its figure is None, never 0, where there is no row, as before 2010 or on a build\nloaded before the table existed.",
+        "description": "Spending on a candidate or race by anyone but its candidates' own committees, by kind\n(every-FEC-dollar spec \u00a76.5): never a contribution and in no receipt total. A row filed with no\nside is in none of these.\n\n`independent_expenditure` is v1's `ie_support` and `ie_oppose`, the 24/48-hour file's rows\nincluded. Party coordinated expenditures are always in support. An electioneering communication\nsays neither: its figure is None, never 0, where there is no row, as before 2010 or on a build\nloaded before the table existed. The others are None only where a state has not loaded them.",
         "properties": {
           "communication_cost": {
             "$ref": "#/components/schemas/SupportOppose"
@@ -2558,8 +2649,15 @@
             "$ref": "#/components/schemas/SupportOppose"
           },
           "party_coordinated": {
-            "title": "Party Coordinated",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Party Coordinated"
           }
         },
         "required": [
@@ -2919,12 +3017,26 @@
             "type": "string"
           },
           "ie_oppose": {
-            "title": "Ie Oppose",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ie Oppose"
           },
           "ie_support": {
-            "title": "Ie Support",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ie Support"
           },
           "is_special": {
             "title": "Is Special",
@@ -2937,8 +3049,15 @@
             "$ref": "#/components/schemas/OutsideSpending"
           },
           "outside_spending_total": {
-            "title": "Outside Spending Total",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outside Spending Total"
           },
           "race_id": {
             "title": "Race Id",
@@ -2985,16 +3104,30 @@
             "type": "array"
           },
           "total_committee": {
-            "title": "Total Committee",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Committee"
           },
           "total_individual": {
             "title": "Total Individual",
             "type": "number"
           },
           "total_jfc_transfers": {
-            "title": "Total Jfc Transfers",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Jfc Transfers"
           },
           "total_operating_expenditures": {
             "anyOf": [
@@ -3053,12 +3186,26 @@
             "title": "Coverage"
           },
           "ie_oppose": {
-            "title": "Ie Oppose",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ie Oppose"
           },
           "ie_support": {
-            "title": "Ie Support",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ie Support"
           },
           "incumbent_challenger_open": {
             "anyOf": [
@@ -3133,16 +3280,30 @@
             "type": "number"
           },
           "total_committee": {
-            "title": "Total Committee",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Committee"
           },
           "total_individual": {
             "title": "Total Individual",
             "type": "number"
           },
           "total_jfc_transfers": {
-            "title": "Total Jfc Transfers",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Jfc Transfers"
           },
           "total_operating_expenditures": {
             "anyOf": [
@@ -3239,7 +3400,7 @@
         "type": "object"
       },
       "RaceSummary": {
-        "description": "`gold.race`: one race and its totals, summed over its candidates.",
+        "description": "`gold.race`: one race and its totals, summed over its candidates. Here and in every schema\nbelow, a figure of a kind of money the state does not have, or has not loaded, is None, never\n0; a federal one is always a figure (state foundation spec \u00a73.4).",
         "properties": {
           "candidate_count": {
             "title": "Candidate Count",
@@ -3254,12 +3415,26 @@
             "type": "string"
           },
           "ie_oppose": {
-            "title": "Ie Oppose",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ie Oppose"
           },
           "ie_support": {
-            "title": "Ie Support",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ie Support"
           },
           "is_special": {
             "title": "Is Special",
@@ -3292,16 +3467,30 @@
             "type": "string"
           },
           "total_committee": {
-            "title": "Total Committee",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Committee"
           },
           "total_individual": {
             "title": "Total Individual",
             "type": "number"
           },
           "total_jfc_transfers": {
-            "title": "Total Jfc Transfers",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Jfc Transfers"
           },
           "total_operating_expenditures": {
             "anyOf": [
@@ -4125,15 +4314,29 @@
         "type": "object"
       },
       "SupportOppose": {
-        "description": "One kind of outside spending naming a candidate, for them and against them, net as filed.",
+        "description": "One kind of outside spending naming a candidate, for them and against them, net as filed;\nboth None where the state has not loaded the kind.",
         "properties": {
           "oppose": {
-            "title": "Oppose",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oppose"
           },
           "support": {
-            "title": "Support",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Support"
           }
         },
         "required": [

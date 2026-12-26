@@ -80,8 +80,10 @@ def get_race(
             " ON candidate_cycle.candidate_id = race_candidate.candidate_id"
             " AND candidate_cycle.cycle = %s"
             " WHERE race_candidate.race_id = %s"
-            " ORDER BY race_candidate.total_individual + race_candidate.total_committee"
-            " + race_candidate.total_jfc_transfers + race_candidate.self_funding DESC,"
+            " ORDER BY race_candidate.total_individual"
+            " + coalesce(race_candidate.total_committee, 0)"
+            " + coalesce(race_candidate.total_jfc_transfers, 0)"
+            " + race_candidate.self_funding DESC,"
             " race_candidate.candidate_id",
             (race["cycle"], race["race_id"]),
         )

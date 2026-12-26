@@ -9,7 +9,9 @@
 -- aliases the key's other reported spellings, most payee dollars first, weighed by its payee
 -- dollars over every cycle; a person's key and a name that names nobody have no page, so no row.
 -- jurisdiction is the candidate's, committee's or race's; NULL for a donor or a payee, the two
--- every jurisdiction shares (state foundation spec §3.4).
+-- every jurisdiction shares (state foundation spec §3.4). A state race's name is its slug's words,
+-- which name any office and district a state has, since there is no list of them here. Money of a
+-- kind a state's build does not hold is NULL, and weighs nothing.
 -- A committee `cm` names in no cycle, only ever a skeleton row (its id and a filing frequency of
 -- `T`, every other column blank: 06_committee.sql, NEU-2296), and a candidate `cn` names in no
 -- cycle (05_candidate.sql, NEU-2323), have no name to match on, so they are left out, as a donor
@@ -27,7 +29,7 @@ FROM candidate
 JOIN (
     SELECT
         candidate_id,
-        CAST(sum(total_individual + total_committee) AS DECIMAL(16, 2)) AS weight
+        CAST(sum(total_individual + coalesce(total_committee, 0)) AS DECIMAL(16, 2)) AS weight
     FROM candidate_cycle
     GROUP BY candidate_id
 ) AS money USING (candidate_id)
@@ -51,7 +53,7 @@ FROM committee
 JOIN (
     SELECT
         committee_id,
-        CAST(sum(total_individual + total_from_committees) AS DECIMAL(16, 2)) AS weight
+        CAST(sum(total_individual + coalesce(total_from_committees, 0)) AS DECIMAL(16, 2)) AS weight
     FROM committee_cycle
     GROUP BY committee_id
 ) AS money USING (committee_id)
@@ -61,11 +63,24 @@ SELECT
     'race' AS kind,
     race_id AS id,
     jurisdiction,
-    -- A readable label: '2024 President', '2024 Senate MD', '2024 House MD-05', '… special'.
+    -- A readable label: '2024 President', '2024 Senate MD', '2024 House MD-05', '… special'; a
+    -- state's '2024 MA House 3rd Suffolk', from 'ma/2024/house/3rd-suffolk'.
     CAST(cycle AS VARCHAR)
-        || CASE office
-            WHEN 'P' THEN ' President'
-            WHEN 'S' THEN ' Senate ' || state
+        || CASE
+            WHEN jurisdiction <> 'US' THEN ' ' || jurisdiction || ' ' || array_to_string(
+                list_transform(
+                    regexp_split_to_array(
+                        regexp_replace(slug, '^[^/]+/[^/]+/|-special$', '', 'g'), '[/-]'
+                    ),
+                    lambda word: CASE
+                        WHEN word IN ('and', 'of', 'the') THEN word
+                        ELSE upper(word[1]) || word[2:]
+                    END
+                ),
+                ' '
+            )
+            WHEN office = 'P' THEN ' President'
+            WHEN office = 'S' THEN ' Senate ' || state
             ELSE ' House ' || state || '-' || district
         END
         || CASE WHEN is_special THEN ' special' ELSE '' END AS name,

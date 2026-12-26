@@ -166,7 +166,9 @@ class Cycle(BaseModel):
 
 
 class RaceSummary(BaseModel):
-    """`gold.race`: one race and its totals, summed over its candidates."""
+    """`gold.race`: one race and its totals, summed over its candidates. Here and in every schema
+    below, a figure of a kind of money the state does not have, or has not loaded, is None, never
+    0; a federal one is always a figure (state foundation spec §3.4)."""
 
     race_id: str
     cycle: int
@@ -178,12 +180,12 @@ class RaceSummary(BaseModel):
     slug: str
     candidate_count: int
     total_individual: float
-    total_committee: float
+    total_committee: float | None
     # A joint fundraising committee's transfers to the candidate's committees: committee money,
     # in neither total_individual nor total_committee (NEU-2124).
-    total_jfc_transfers: float
-    ie_support: float
-    ie_oppose: float
+    total_jfc_transfers: float | None
+    ie_support: float | None
+    ie_oppose: float | None
     # FEC's reported cash on hand at the end of the cycle, its candidates' added up; None when none
     # has a reported figure (every-FEC-dollar spec §4.4).
     reported_cash_on_hand: float | None
@@ -233,10 +235,11 @@ class ReportedTotals(BaseModel):
 
 
 class SupportOppose(BaseModel):
-    """One kind of outside spending naming a candidate, for them and against them, net as filed."""
+    """One kind of outside spending naming a candidate, for them and against them, net as filed;
+    both None where the state has not loaded the kind."""
 
-    support: float
-    oppose: float
+    support: float | None
+    oppose: float | None
 
 
 class OutsideSpending(BaseModel):
@@ -247,11 +250,11 @@ class OutsideSpending(BaseModel):
     `independent_expenditure` is v1's `ie_support` and `ie_oppose`, the 24/48-hour file's rows
     included. Party coordinated expenditures are always in support. An electioneering communication
     says neither: its figure is None, never 0, where there is no row, as before 2010 or on a build
-    loaded before the table existed."""
+    loaded before the table existed. The others are None only where a state has not loaded them."""
 
     independent_expenditure: SupportOppose
     communication_cost: SupportOppose
-    party_coordinated: float
+    party_coordinated: float | None
     electioneering_communication: float | None
 
 
@@ -283,13 +286,13 @@ class RaceCandidate(BaseModel):
     incumbent_challenger_open: str | None
     principal_committee_id: str | None
     total_individual: float
-    total_committee: float
+    total_committee: float | None
     # A joint fundraising committee's transfers to the candidate's committees: committee money,
     # in neither total_individual nor total_committee (NEU-2124).
-    total_jfc_transfers: float
+    total_jfc_transfers: float | None
     self_funding: float
-    ie_support: float
-    ie_oppose: float
+    ie_support: float | None
+    ie_oppose: float | None
     # Every kind of outside spending naming them, for and against: no one total, since the two
     # point opposite ways (every-FEC-dollar spec §6.5).
     outside_spending: OutsideSpending
@@ -362,7 +365,7 @@ class Race(RaceSummary):
     outside_spending: OutsideSpending
     # How much was spent on the race by anyone but its candidates' committees: every kind, both
     # sides, a None electioneering figure as 0 (every-FEC-dollar spec §6.5).
-    outside_spending_total: float
+    outside_spending_total: float | None
     candidates: list[RaceCandidate]
     top_committees: list[RaceTopCommittee]
     # Most first; every kind, a non-committee spender's too.
@@ -472,13 +475,13 @@ class CandidateCycle(BaseModel):
     race_id: str | None
     race_slug: str | None
     total_individual: float
-    total_committee: float
+    total_committee: float | None
     # A joint fundraising committee's transfers to the candidate's committees: committee money,
     # in neither total_individual nor total_committee (NEU-2124).
-    total_jfc_transfers: float
+    total_jfc_transfers: float | None
     self_funding: float
-    ie_support: float
-    ie_oppose: float
+    ie_support: float | None
+    ie_oppose: float | None
     # Every kind of outside spending naming them, for and against (every-FEC-dollar spec §6.5).
     outside_spending: OutsideSpending
     # None until M3 resolves donors.
@@ -602,20 +605,20 @@ class CommitteeCycle(BaseModel):
     cycle: int
     total_individual: float
     self_funding: float
-    total_from_committees: float
+    total_from_committees: float | None
     # Gifts from givers neither people nor committees, net of refunds: counted on the receiving
     # committee only, in no race, candidate or cycle-wide figure (ADR-0011). A hybrid PAC's
     # non-contribution account and gifts FEC files off line 11(a)(i), a party account's above all,
     # are left out (NEU-2192, NEU-2205).
-    total_from_organizations: float
-    total_to_candidates: float
+    total_from_organizations: float | None
+    total_to_candidates: float | None
     # Its 24Ks to each candidate they net below 0 for, summed, so 0 or less: voids and refunds of
     # earlier cycles' gifts, in no total_to_candidates or top recipient (NEU-2204).
-    total_returned_by_candidates: float
+    total_returned_by_candidates: float | None
     # A hybrid PAC's non-contribution account: its individuals' and organizations' gifts there, net
     # of refunds, in neither total_individual nor total_from_organizations (NEU-2192). 0 at every
     # committee with no such account.
-    total_non_contribution_account: float
+    total_non_contribution_account: float | None
     # The refunds already netted into total_individual and total_from_organizations, so 0 or
     # less (NEU-2265). FEC's itemized figure is gross of them: total_individual +
     # total_from_organizations - total_refunds.
@@ -626,11 +629,11 @@ class CommitteeCycle(BaseModel):
     # coordinated expenditures, 0 where it has none; its electioneering communications (Form 9),
     # None where there is no row, as before 2010; and the four added up, a None as 0. Spending,
     # never in a receipt total.
-    ie_total: float
-    communication_cost_total: float
-    party_coordinated_total: float
+    ie_total: float | None
+    communication_cost_total: float | None
+    party_coordinated_total: float | None
     electioneering_total: float | None
-    outside_spending_total: float
+    outside_spending_total: float | None
     # The committee's reported totals as filed (spec §4.1), None where FEC's files have no row
     # for it: every committee before 1996, and House and Senate campaigns before 2008.
     reported: ReportedTotals | None
