@@ -40,11 +40,12 @@ contribution:
     amount: >-
       The amount in dollars. A refund (types 2nY, 4nY) is negative whatever sign it was filed
       with, unless it reverses an earlier refund, and a loan repaid to the candidate (20C) is
-      negative; any other amount is as filed. Refunds and corrections net out in any sum.
+      negative, as is a refund in a state's files; any other amount is as filed. Refunds and
+      corrections net out in any sum.
     date: The date of the contribution as filed; null when the filer gave none.
-    transaction_type: The FEC transaction type (`15`, `15E`, `22Y`, `16C` …).
-    entity_type: The FEC entity type of the contributor (`IND`, `CAN`), or null when the filing left it blank.
-    report_type: The FEC report the row was filed on (`Q1`, `12G`, `YE` …).
+    transaction_type: The FEC transaction type (`15`, `15E`, `22Y`, `16C` …), or a state regulator's record type.
+    entity_type: The FEC entity type of the contributor (`IND`, `CAN`), or null when the filing left it blank. Null in a state's files.
+    report_type: The FEC report the row was filed on (`Q1`, `12G`, `YE` …), or a state regulator's report type.
     amendment_indicator: The FEC amendment indicator of the filing (`N` new, `A` amendment, `T` termination).
     memo_text: The filer's memo text, as reported.
     conduit_committee_id: >-
@@ -66,7 +67,7 @@ contribution:
       non-contribution account: a party account, a loan, a transfer. Kept in a donor's figures,
       and outside a committee's individual total.
     image_num: The FEC image number of the page the row is on.
-    file_num: The FEC filing number of the report the row is on.
+    file_num: The FEC filing number, or a state regulator's id, of the report the row is on.
     from_raw_filing: >-
       True when the FEC's bulk files lack the row and it was read from the committee's own filing
       (`raw_filing`): a Schedule A row, or a whole report, they omit. Its `source_record_id` is
@@ -295,9 +296,11 @@ committee_transfer:
       The id of the candidate the receiving committee raises for, when it is their principal
       or authorized committee. For a 24K to a committee linked to no candidate, the candidate the
       giver names, when that is a candidate of the cycle. Else null.
-    amount: The amount in dollars, as filed. A void or refund is negative and nets out in any sum.
+    amount: >-
+      The amount in dollars, as filed, but for a refund in a state's files, which is negative
+      whatever sign it was filed with. A void or refund is negative and nets out in any sum.
     date: The date as filed; null when the filer gave none.
-    transaction_type: The FEC transaction type (`18K`, `18G`, `24K` …).
+    transaction_type: The FEC transaction type (`18K`, `18G`, `24K` …), or a state regulator's record type.
     side: >-
       `receipt` when the recipient reported it, `disbursement` when the giver did (a 24K
       contribution to a candidate).
@@ -323,16 +326,16 @@ organization_receipt:
     recipient_committee_id: The id of the committee that received the gift.
     amount: >-
       The amount in dollars. A refund (types 2nY, 4nY) is negative whatever sign it was filed
-      with, unless it reverses an earlier refund; any other amount is as filed. Refunds and
-      corrections net out in any sum.
+      with, unless it reverses an earlier refund, as is a refund in a state's files; any other
+      amount is as filed. Refunds and corrections net out in any sum.
     date: The date of the gift as filed; null when the filer gave none.
-    transaction_type: The FEC transaction type (`15`, `10`, `31` …).
-    entity_type: The FEC entity type of the giver (`ORG`), or null when the filing left it blank.
-    report_type: The FEC report the row was filed on (`Q1`, `12G`, `YE` …).
+    transaction_type: The FEC transaction type (`15`, `10`, `31` …), or a state regulator's record type.
+    entity_type: The FEC entity type of the giver (`ORG`), or null when the filing left it blank. Null in a state's files.
+    report_type: The FEC report the row was filed on (`Q1`, `12G`, `YE` …), or a state regulator's report type.
     amendment_indicator: The FEC amendment indicator of the filing (`N` new, `A` amendment, `T` termination).
     memo_text: The filer's memo text, as reported.
     image_num: The FEC image number of the page the row is on.
-    file_num: The FEC filing number of the report the row is on.
+    file_num: The FEC filing number, or a state regulator's id, of the report the row is on.
     from_raw_filing: >-
       True when the FEC's bulk files lack the row and it was read from the committee's own filing
       (`raw_filing`): a Schedule A row, or a whole report, they omit. Its `source_record_id` is

@@ -4,6 +4,16 @@ Every change to the dataset's tables or columns, newest first: a table or column
 renamed or retyped, or a column whose meaning changed. Each entry is dated by the change's merge
 and reaches the bucket with the next snapshot. Each table's schema is at `schema/<table>.json`.
 
+## 2026-12-26 — a state's receipts
+
+No column added or dropped, and no federal row changes. In a state's `contribution`,
+`committee_transfer` and `organization_receipt` files, `transaction_type` is its regulator's record
+type and a refund is negative whatever sign it was filed with. Where the table has them,
+`report_type` and `file_num` are the regulator's report type and report id, and `entity_type` is
+null. The README's
+[Massachusetts](README.md#massachusetts) section lists the record types in each table. No state's
+files are published yet.
+
 ## 2026-12-25 — `candidate.on_ballot` added, and a state's races
 
 **`candidate.on_ballot` added**, an additive change: in a state's files, whether its regulator marks

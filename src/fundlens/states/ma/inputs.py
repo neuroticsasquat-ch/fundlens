@@ -5,10 +5,16 @@ cycle's newest bronze, and the vendored maps from OCPF's words to the canonical 
   OCPF writes it and null where blank, then `recency`, its place among its filer's, latest first
   (`_RECENCY`).
 - `ocpf_latest_report`: each filer's latest of those, one row per filer.
+- `ocpf_item`: `report-items.txt` of the same years, one row per item of a report, every column text
+  and null where blank. A view: `seats` never reads it. Adding it up counts money twice (spec §5):
+  `sql/silver/ma/04_contribution.sql` says which items are receipts.
 - `ocpf_filer`: `all_filers.txt`, every filer as it stands today.
 - `account_type`, `office`, `party`: the vendored maps below.
 - `race`, `ballot_flag`, `special_candidate`: the cycle's races, and the filers the state's lists
   put on a ballot or in a special (`seats.register`).
+
+And `ocpf_name(last, first)`, a name in OCPF's two columns as the FEC writes one, a suffix after the
+given name (`_NAME`).
 
 The maps, beside this module. A value the first two lack fails the build
 (`sql/checks/ma/silver_committee_account_type.sql`, `silver_candidate_office.sql`):
@@ -29,6 +35,7 @@ The maps, beside this module. A value the first two lack fails the build
 
 import shutil
 import zipfile
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from importlib.resources import as_file
 from pathlib import Path
@@ -60,22 +67,38 @@ row_number() OVER (
 )
 """
 
+# `Hoey, Jr.` and `Robert` are `Hoey, Robert Jr.`, and a name in one column alone is itself.
+_SUFFIX = r"[, ]+((?:Jr|Sr)\.?|II|III|IV)$"
+_NAME = f"""
+CREATE MACRO ocpf_name(last, first) AS nullif(
+    concat_ws(
+        ', ',
+        regexp_replace(last, '{_SUFFIX}', '', 'i'),
+        nullif(
+            concat_ws(' ', first, nullif(regexp_extract(last, '{_SUFFIX}', 1, 'i'), '')), ''
+        )
+    ),
+    ''
+)
+"""
 
-def _member(inputs: Inputs, file: str, member: str) -> Path:
-    """`member` of the newest bronze zip of `file`, unzipped into the run's directory."""
+
+def _unzip(inputs: Inputs, file: str, *members: str) -> list[Path]:
+    """`members` of the newest bronze zip of `file`, unzipped into the run's directory."""
     key = newest_bronze(inputs.store, inputs.cycle, file)
     if key is None:
         raise FileNotFoundError(f"no {file} in MA {inputs.cycle}'s bronze: run extract first")
     local = inputs.store.download_to(key, inputs.work / f"{file}.zip")
-    with zipfile.ZipFile(local) as archive, archive.open(member) as source:
-        unzipped = inputs.work / f"{file}-{member}"
-        with unzipped.open("wb") as dest:
-            shutil.copyfileobj(source, dest)
+    unzipped = [inputs.work / f"{file}-{member}" for member in members]
+    with zipfile.ZipFile(local) as archive:
+        for member, path in zip(members, unzipped, strict=True):
+            with archive.open(member) as source, path.open("wb") as dest:
+                shutil.copyfileobj(source, dest)
     local.unlink()
     return unzipped
 
 
-def _text(members: list[Path]) -> str:
+def _text(members: Sequence[Path]) -> str:
     """The query for every row of `members`, each value trimmed and a blank one null."""
     rows = " UNION ALL BY NAME ".join(f"SELECT * FROM {read_tsv(path)}" for path in members)
     return f"SELECT nullif(trim(COLUMNS(*)), '') FROM ({rows})"
@@ -94,9 +117,12 @@ def register(con: duckdb.DuckDBPyConnection, inputs: Inputs) -> None:
         for file in files(inputs.cycle, datetime.now(UTC).year)
         if isinstance(file, BulkZip) and "reports.txt" in file.members
     ]
-    reports = _text([_member(inputs, file, "reports.txt") for file in year_files])
+    unzipped = [_unzip(inputs, file, "reports.txt", "report-items.txt") for file in year_files]
+    reports = _text([path for path, _ in unzipped])
     con.execute(f"CREATE TABLE ocpf_report AS SELECT *, {_RECENCY} AS recency FROM ({reports})")
     con.execute("CREATE VIEW ocpf_latest_report AS SELECT * FROM ocpf_report WHERE recency = 1")
-    filers = _text([_member(inputs, "filers", "all_filers.txt")])
+    con.execute(f"CREATE VIEW ocpf_item AS {_text([path for _, path in unzipped])}")
+    con.execute(_NAME)
+    filers = _text(_unzip(inputs, "filers", "all_filers.txt"))
     con.execute(f"CREATE TABLE ocpf_filer AS {filers}")
     seats.register(con, inputs)

@@ -6,3 +6,19 @@ second night"		""	""	""		""	""	False	False
 700004	800001	211	1/15/2024	25.0000	"Example Widgets LLC"	""	""	"Exampleton"	"MA"	"02199"	""		""	""	""		""	""	False	False	
 700005	800002	311	1/15/2024	75.0000	"CHECK 101"	""	""	"Exampleton"	"MA"	"02199"	""		""	""	""		"Example Print Shop"	"Yard signs"	False	False	
 700006	800004	315	1/15/2024	40.0000	"Example Mail House"	""	""	"Exampleton"	"MA"	"02199"	""	90001	""	""	""		""	""	True	False	
+700007	800001	201	1/15/2024	500.0000	"EXAMPLE"	"Pat Q."	""	"Exampleton"	"MA"	"02199"	""		""	""	""		""	""	False	False	
+700008	800001	206	1/15/2024	1000.0000	"Example"	"Pat"	""	"Exampleton"	"MA"	"02199"	"Candidate Loan"		""	""	""		""	""	False	False	
+700009	800009	332	1/15/2024	80.0000	"Example Print Shop"	""	""	"Exampleton"	"MA"	"02199"	"Yard signs"		""	""	""		""	""	False	False	
+700010	800015	201	1/15/2024	100.0000	"Sample"	"Sam"	""	"Exampleton"	"MA"	"02199"	""		"Teacher"	"Example School"	""		""	""	False	False	
+700011	800004	210	1/15/2024	300.0000	"Voluntary Contributions All $50 or Less"	""	""	"Exampleton"	"MA"	"02199"	""		""	""	""		""	""	False	False	
+700012	800001	305	1/15/2024	25.0000	"Sample"	"Sam"	""	"Exampleton"	"MA"	"02199"	""		""	""	""		""	""	False	False	
+700013	800001	202	1/15/2024	50.0000	"SAMPLE SENATE COMMITTEE."	""	""	"Exampleton"	"MA"	"02199"	""		""	""	""		""	""	False	False	
+700014	800001	202	1/15/2024	60.0000	"Exampleton Firefighters PAC"	""	""	"Exampleton"	"MA"	"02199"	""		""	""	""		""	""	False	False	
+700015	800001	202	1/15/2024	15.0000	"Friends of Pat Example"	""	""	"Exampleton"	"MA"	"02199"	""		""	""	""		""	""	False	False	
+700016	800004	401	1/15/2024	30.0000	"Specimen, Jr."	"Alex"	""	"Exampleton"	"MA"	"02199"	"Folding chairs"		""	""	""		""	""	False	False	
+700017	800004	403	1/15/2024	45.0000	"Example Workers Union, Inc."	""	""	"Exampleton"	"MA"	"02199"	"Hall rental"		""	""	""		""	""	False	False	
+700018	800016	351	1/15/2024	20.0000	"Example Mail House"	""	""	"Exampleton"	"MA"	"02199"	""		""	""	""		""	""	False	False	
+700019	800001	202	1/15/2024	10.0000	"Placeholder for Mayor"	""	""	"Exampleton"	"MA"	"02199"	""		""	""	""		""	""	False	False	
+700020	800002	202	1/15/2024	65.0000	"Sample Senate Committee"	""	""	"Exampleton"	"MA"	"02199"	"Campaign donation"		""	""	""		""	""	False	False	
+700021	800001	202	1/15/2024	70.0000	"Examplia Teachers PAC"	""	""	"Exampleton"	"MA"	"02199"	""	90001	""	""	""		""	""	False	False	
+700022	800001	305	1/15/2024	40.0000	"Examplia Teachers PAC"	""	""	"Exampleton"	"MA"	"02199"	""		""	""	""		""	""	False	False	

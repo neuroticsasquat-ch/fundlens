@@ -91,7 +91,7 @@
       "x-duckdb-type": "VARCHAR"
     },
     "amount": {
-      "description": "The amount in dollars. A refund (types 2nY, 4nY) is negative whatever sign it was filed with, unless it reverses an earlier refund; any other amount is as filed. Refunds and corrections net out in any sum.",
+      "description": "The amount in dollars. A refund (types 2nY, 4nY) is negative whatever sign it was filed with, unless it reverses an earlier refund, as is a refund in a state's files; any other amount is as filed. Refunds and corrections net out in any sum.",
       "type": [
         "number",
         "null"
@@ -108,7 +108,7 @@
       "x-duckdb-type": "DATE"
     },
     "transaction_type": {
-      "description": "The FEC transaction type (`15`, `10`, `31` …).",
+      "description": "The FEC transaction type (`15`, `10`, `31` …), or a state regulator's record type.",
       "type": [
         "string",
         "null"
@@ -116,7 +116,7 @@
       "x-duckdb-type": "VARCHAR"
     },
     "entity_type": {
-      "description": "The FEC entity type of the giver (`ORG`), or null when the filing left it blank.",
+      "description": "The FEC entity type of the giver (`ORG`), or null when the filing left it blank. Null in a state's files.",
       "type": [
         "string",
         "null"
@@ -124,7 +124,7 @@
       "x-duckdb-type": "VARCHAR"
     },
     "report_type": {
-      "description": "The FEC report the row was filed on (`Q1`, `12G`, `YE` …).",
+      "description": "The FEC report the row was filed on (`Q1`, `12G`, `YE` …), or a state regulator's report type.",
       "type": [
         "string",
         "null"
@@ -156,7 +156,7 @@
       "x-duckdb-type": "VARCHAR"
     },
     "file_num": {
-      "description": "The FEC filing number of the report the row is on.",
+      "description": "The FEC filing number, or a state regulator's id, of the report the row is on.",
       "type": [
         "integer",
         "null"

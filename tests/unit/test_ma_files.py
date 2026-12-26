@@ -20,7 +20,7 @@ def test_a_newline_inside_a_quoted_field_is_part_of_one_row() -> None:
     with duckdb.connect() as con:
         rows = dict(con.execute(query).fetchall())
 
-    assert len(rows) == 6
+    assert len(rows) == 22
     assert rows["700002"] == "Fundraiser at the hall,\r\nsecond night"
 
 
