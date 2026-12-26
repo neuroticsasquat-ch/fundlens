@@ -467,10 +467,14 @@ The first production load after gold took a jurisdiction (NEU-3121): every cycle
 `20261224T145314Z`, federal alone. Peak memory is the worker's, the highest `docker stats` sample at about 10 s.
 Free disk is the lowest `df` sample on `/` at 30 s, against the figure before the load.
 
+The 2026-12-26 row is the first with a state's build in it (NEU-3129): Massachusetts 2024, 812,682 contributions,
+beside every federal cycle. Its memory and disk were both sampled at about 10 s.
+
 | Date | SHA | Spill limit | Load | Aggregates s | Copy s | Peak memory | Free disk, before → low | Notes |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 2026-12-25 | `0cd8f6e` | 60 GB | failed at 19m32s | — | — | — | — | Out of spill (55.8 GiB) in `gold check gold_top_donor_not_self_funding.sql`, the last check. Nothing loaded. |
 | 2026-12-25 | `0cd8f6e` | 120 GB | 38m00s | 1,285.77 | 961.91 | 35.88 GiB | 200 → 138 GiB | Compared equal with live gold, then published. 36.76 GiB before (every-FEC-dollar backfill, 2008's load), against a 40 GiB `mem_limit`. |
+| 2026-12-26 | `7b9ea79` | 120 GB | 38m58s | 1,354.10 | 952.56 | 35.8 GiB | 191 → 128 GiB | Massachusetts 2024 (`20261226T021333Z`) beside the 24 federal cycles. Its federal tables compared equal with live gold. Not published: the API does not serve a state yet (NEU-3130). |
 
 Whether the jurisdiction columns grew the spill is not established: no earlier load's spill was recorded.
 
@@ -482,6 +486,7 @@ Whether the jurisdiction columns grew the spill is not established: no earlier l
 | --- | --- | --- | --- | --- | --- | --- |
 | 2026-12-24 | `0847543` | `gold_prev` (`20261224T130946Z`) | `gold` (`20261224T145314Z`) | 7m51s | 20 of 31 | Two builds of the same day with different data, so differences are expected. |
 | 2026-12-25 | `0cd8f6e` | `gold_build` (`20261224T145314Z`) | `gold` (`20261224T145314Z`) | 9m58s | 0 of 31 | NEU-3121's load against the live gold it was built to replace. |
+| 2026-12-26 | `7b9ea79` | `gold_build` (`20261226T021333Z`) | `gold` (live) | 9m34s | 0 of 31 | NEU-3129's load, with Massachusetts 2024 in it. `race_candidate.on_ballot` was not compared: live gold did not have it yet. |
 
 ## Triggers
 
