@@ -366,7 +366,10 @@ def test_transform_writes_the_fixture_tables_and_the_marker(
         "principal_committee_id",
         "race_id",
         "alias_of",
+        "on_ballot",
     ]
+    # The FEC marks nobody as on a ballot.
+    assert {row["on_ballot"] for row in candidates} == {None}
     # An alias stands in the race of the candidate it is an alias of.
     assert {row["candidate_id"]: row["race_id"] for row in candidates} == {
         **{c: totals["race_id"] for c, totals in expected["candidates"].items()},

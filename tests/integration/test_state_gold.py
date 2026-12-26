@@ -340,6 +340,36 @@ def test_a_table_the_marker_names_but_r2_lacks_fails_the_load(staged: str, store
     ) in result.output
 
 
+def test_a_state_build_with_no_races_written_says_to_run_seats(staged: str, store: R2) -> None:
+    """`seats` writes them, so the `transformed` marker does not say they are missing."""
+    store.delete_prefix(paths.silver_partition("race", 2024, STATE_BUILD, "XX") + "/")
+    _forget_race(store)
+
+    result = load_state()
+
+    assert result.exit_code == 1, result.output
+    assert (
+        f"no silver race partition for build {STATE_BUILD} of XX 2024:"
+        f" run `fundlens seats --jurisdiction XX --cycle 2024 --build-id {STATE_BUILD}`"
+    ) in result.output
+
+
+def _forget_race(store: R2) -> None:
+    """The `transformed` marker as a state's transform writes it, without `race`."""
+    marker = markers.read("transformed", store, cycle=2024, build_id=STATE_BUILD, jurisdiction="XX")
+    assert marker is not None
+    markers.write(
+        "transformed",
+        store,
+        cycle=2024,
+        build_id=STATE_BUILD,
+        started_at=marker.started_at,
+        finished_at=marker.finished_at,
+        row_counts={t: rows for t, rows in marker.row_counts.items() if t != "race"},
+        jurisdiction="XX",
+    )
+
+
 def test_a_state_does_not_load_before_a_federal_build_is_live(
     cli_env: Path, store: R2, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

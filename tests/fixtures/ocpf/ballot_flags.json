@@ -3,9 +3,9 @@
     {
       "cpfId": 90001,
       "filerName": "Example, Pat",
-      "officeSought": "House, 1st Examplia",
-      "districtCodeSought": 101,
-      "districtCodeHeld": 101,
+      "officeSought": "House, 6th Worcester",
+      "districtCodeSought": 349,
+      "districtCodeHeld": 349,
       "partyAffiliation": "Democratic",
       "isWinner": false
     }

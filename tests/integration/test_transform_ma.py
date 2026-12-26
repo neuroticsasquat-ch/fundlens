@@ -1,19 +1,25 @@
 """`fundlens transform --jurisdiction MA` over the invented OCPF files of `tests/fixtures/ocpf/`, in
-MinIO (state foundation spec §3.2, §6; NEU-3125)."""
+MinIO (state foundation spec §3.2, §6; NEU-3125), and `fundlens seats --jurisdiction MA` over the
+same (NEU-3126)."""
 
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 
 import duckdb
+import psycopg
 import pytest
+from typer.testing import CliRunner
 
-from fundlens import markers, paths, states
+from fundlens import cli, markers, paths, states
 from fundlens.paths import SilverTable
 from fundlens.r2 import R2
+from fundlens.settings import get_settings
+from fundlens.states.ma import seats
 from fundlens.transform import state as state_transform
 from fundlens.transform.runner import ChecksFailed, Limits
 from tests.fake_ocpf import FILER_MEMBERS, YEAR_MEMBERS, fixture, zip_of
-from tests.integration.conftest import REPO_ROOT, bucket_name, empty_store
+from tests.integration.conftest import REPO_ROOT, bucket_name, empty_store, point_cli_at
 
 BUILD = "20261225T030000Z"
 CYCLE = 2024
@@ -21,9 +27,23 @@ CYCLE = 2024
 type Rows = dict[str, dict[str, object]]
 
 
+# What each API response the transform reads holds: one mayor on 2023's ballot, and one special
+# election in 2024.
+RESPONSES = {
+    f"ballot_flags_{office}_{year}": b'{"reports": []}'
+    for office in ("statewide", "county", "council")
+    for year in (2023, 2024)
+} | {
+    "ballot_flags_mayoral_2023": fixture("mayoral.json"),
+    "ballot_flags_mayoral_2024": b"[]",
+    "special_elections_2023": b"[]",
+    "special_elections_2024": fixture("special_elections.json"),
+}
+
+
 def put_bronze(store: R2, *, edits: dict[str, tuple[bytes, bytes]] | None = None) -> None:
-    """The cycle's year files and filers, as extract writes them. `edits` replaces bytes that
-    must be there in the member it names."""
+    """The cycle's year files, filers, ballot flags and special elections, as extract writes them.
+    `edits` replaces bytes that must be there in the member it names."""
 
     def body(name: str) -> bytes:
         found = fixture(name)
@@ -37,6 +57,8 @@ def put_bronze(store: R2, *, edits: dict[str, tuple[bytes, bytes]] | None = None
     for file, members in zips.items():
         key = f"{paths.bronze_dir(CYCLE, file, 'MA')}2026-12-25.zip"
         store.put(key, zip_of({name: body(name) for name in members}))
+    for file, response in RESPONSES.items():
+        store.put(f"{paths.bronze_dir(CYCLE, file, 'MA')}2026-12-25.json", response)
 
 
 def transform(store: R2, data_dir: Path) -> None:
@@ -91,8 +113,11 @@ def test_every_filer_with_a_report_is_a_committee_of_its_kind(
     # is 99999, the bank that filed reports for others.
     assert {key: (row["type"], row["designation"]) for key, row in silver["committee"].items()} == {
         "MA-90001": ("H", "P"),
+        "MA-90002": ("CAND", "P"),
         "MA-90003": ("S", "P"),
         "MA-90004": ("CAND", "P"),
+        "MA-90005": ("CAND", "P"),
+        "MA-90006": ("CAND", "P"),
         "MA-90100": ("N", None),
         "MA-90300": ("SF", None),
         "MA-90301": ("SF", None),
@@ -100,7 +125,14 @@ def test_every_filer_with_a_report_is_a_committee_of_its_kind(
 
 
 def test_a_candidate_and_their_committee_share_one_id(silver: dict[SilverTable, Rows]) -> None:
-    assert silver["candidate"].keys() == {"MA-90001", "MA-90003", "MA-90004"}
+    assert silver["candidate"].keys() == {
+        "MA-90001",
+        "MA-90002",
+        "MA-90003",
+        "MA-90004",
+        "MA-90005",
+        "MA-90006",
+    }
     for key, candidate in silver["candidate"].items():
         assert candidate["principal_committee_id"] == key
         assert silver["committee"][key]["candidate_id"] == key
@@ -134,8 +166,11 @@ def test_a_party_is_its_fec_code_and_one_the_fec_has_no_code_for_is_other(
     # 90100 is a PAC the filers file calls Democratic.
     assert {key: row["party"] for key, row in silver["committee"].items()} == {
         "MA-90001": "DEM",
+        "MA-90002": None,
         "MA-90003": "GR",
         "MA-90004": "OTH",
+        "MA-90005": None,
+        "MA-90006": None,
         "MA-90100": None,
         "MA-90300": None,
         "MA-90301": None,
@@ -187,3 +222,101 @@ def test_a_transform_with_a_year_file_missing_says_to_extract(store: R2, tmp_pat
 
     with pytest.raises(FileNotFoundError, match="no reports_2024 in MA 2024's bronze"):
         transform(store, tmp_path)
+
+
+def test_a_candidate_stands_in_the_race_for_their_latest_reports_seat(
+    silver: dict[SilverTable, Rows],
+) -> None:
+    """90001 ran in the special for a House seat. 90002 was on Amesbury's 2023 ballot for mayor and
+    90006, whose account names the same office, was not. 90004's city elected no council, and 90005
+    is a mayoral account in a year its city did not vote: neither account makes a race."""
+    stands = {key: (row["race_id"], row["on_ballot"]) for key, row in silver["candidate"].items()}
+
+    assert stands == {
+        "MA-90001": ("MA-2024-H-349-special", None),
+        "MA-90002": ("MA-2024-mayor-4007", True),
+        "MA-90003": ("MA-2024-S-105", None),
+        "MA-90004": (None, None),
+        "MA-90005": (None, None),
+        "MA-90006": ("MA-2024-mayor-4007", False),
+    }
+
+
+@pytest.fixture
+def seats_cli(
+    store: R2, migrated_db: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[Path]:
+    """The CLI over the fixture's bronze and a migrated database; its `DATA_DIR`."""
+    put_bronze(store)
+    point_cli_at(monkeypatch, conninfo=migrated_db, data_dir=tmp_path, bucket=store.bucket)
+    monkeypatch.setenv("SQL_DIR", str(REPO_ROOT / "sql"))
+    get_settings.cache_clear()
+    yield tmp_path
+    get_settings.cache_clear()
+
+
+def test_seats_writes_the_races_and_records_the_accounts_in_none(
+    store: R2, migrated_db: str, seats_cli: Path
+) -> None:
+    now = datetime(2026, 12, 1, tzinfo=UTC)
+    with psycopg.connect(migrated_db) as conn:
+        conn.cursor().executemany(
+            "INSERT INTO app.unmatched_filing VALUES (2024, %s, 'H', 'MA', '99', %s)",
+            # The FEC's own, and a state filer who has a race now.
+            [("H4MA99001", now), ("MA-90002", now)],
+        )
+
+    result = CliRunner().invoke(
+        cli.app,
+        ["seats", "--jurisdiction", "MA", "--cycle", "2024", "--report", "--build-id", BUILD],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "H: 161 races (1 special)" in result.output
+    assert "mayor: 1 races (0 special)" in result.output
+    assert "unmatched: MA-90005 mayor MA-4016" in result.output
+    assert "2 unmatched filings recorded" in result.output
+    with psycopg.connect(migrated_db) as conn:
+        recorded = conn.execute(
+            "SELECT candidate_id, office, state, district FROM app.unmatched_filing ORDER BY 1"
+        ).fetchall()
+    assert recorded == [
+        ("H4MA99001", "H", "MA", "99"),
+        ("MA-90004", "city_council", "MA", "5035"),
+        ("MA-90005", "mayor", "MA", "4016"),
+    ]
+    part = f"{paths.silver_partition('race', CYCLE, BUILD, 'MA')}/{paths.part(0)}"
+    local = store.download_to(part, seats_cli / "race.parquet")
+    with duckdb.connect() as con:
+        found = con.execute(
+            "SELECT race_id, slug FROM read_parquet(?, hive_partitioning = false)"
+            " WHERE is_special OR office = 'mayor' ORDER BY race_id",
+            [str(local)],
+        ).fetchall()
+    assert found == [
+        ("MA-2024-H-349-special", "ma/2024/house/6th-worcester-special"),
+        ("MA-2024-mayor-4007", "ma/2024/mayor/amesbury"),
+    ]
+
+
+def test_a_ballot_list_never_fetched_says_to_extract(store: R2, tmp_path: Path) -> None:
+    """Without it the cycle would silently have no mayoral race."""
+    put_bronze(store)
+    store.delete_prefix(paths.bronze_dir(CYCLE, "ballot_flags_mayoral_2023", "MA"))
+
+    with pytest.raises(FileNotFoundError, match="no ballot_flags_mayoral_2023 in MA 2024's bronze"):
+        transform(store, tmp_path)
+
+
+def test_a_cycle_not_begun_has_its_calendar_and_needs_no_lists(store: R2, tmp_path: Path) -> None:
+    """OCPF answers no flags for a year not begun."""
+    # The next even year at least two away, so neither of its years has begun.
+    this_year = datetime.now(UTC).year
+    cycle = this_year + 2 + this_year % 2
+    with duckdb.connect() as con:
+        seats.register(con, states.Inputs(store, cycle, tmp_path, tmp_path))
+        [(races, specials)] = con.execute(
+            "SELECT count(*), count(*) FILTER (is_special) FROM race"
+        ).fetchall()
+
+    assert (races, specials) == (214 if cycle % 4 == 2 else 208, 0)

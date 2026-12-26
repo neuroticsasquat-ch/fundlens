@@ -7,6 +7,8 @@ cycle's newest bronze, and the vendored maps from OCPF's words to the canonical 
 - `ocpf_latest_report`: each filer's latest of those, one row per filer.
 - `ocpf_filer`: `all_filers.txt`, every filer as it stands today.
 - `account_type`, `office`, `party`: the vendored maps below.
+- `race`, `ballot_flag`, `special_candidate`: the cycle's races, and the filers the state's lists
+  put on a ballot or in a special (`seats.register`).
 
 The maps, beside this module. A value the first two lack fails the build
 (`sql/checks/ma/silver_committee_account_type.sql`, `silver_candidate_office.sql`):
@@ -20,28 +22,25 @@ The maps, beside this module. A value the first two lack fails the build
   schema's; the rest have no FEC code, so take a word. `N/A` is a candidate who names no office.
 - `parties.csv` (label, party): the filers file's parties by FEC code. Any other is FEC's `OTH`.
 - `districts.csv` (first_cycle, code, ocpf_office, name): OCPF's district codes on each map, by the
-  first cycle elected on it (`districts`). 2012 is `district_code_list.zip`, OCPF's list of April
-  2021; 2022 is the API's `districts` of 2026-12-25. Towns (office `Municipal`) are left out: their
-  candidates file with the clerk.
+  first cycle elected on it (`maps.districts`). 2012 is `district_code_list.zip`, OCPF's list of
+  April 2021; 2022 is the API's `districts` of 2026-12-25. Towns (office `Municipal`) are left out:
+  their candidates file with the clerk.
 """
 
-import csv
 import shutil
 import zipfile
-from dataclasses import dataclass
 from datetime import UTC, datetime
-from functools import cache
 from importlib.resources import as_file
-from importlib.resources import files as package_files
 from pathlib import Path
 
 import duckdb
 
 from fundlens.states.base import Inputs
+from fundlens.states.ma import seats
 from fundlens.states.ma.catalogue import BulkZip, files, read_tsv
 from fundlens.states.ma.extract import newest_bronze
+from fundlens.states.ma.maps import VENDORED
 
-_VENDORED = package_files("fundlens.states.ma")
 # Each vendored map the models read, by its table.
 _MAPS = {"account_type": "account_types.csv", "office": "offices.csv", "party": "parties.csv"}
 
@@ -60,35 +59,6 @@ row_number() OVER (
         CAST(Report_ID AS BIGINT) DESC
 )
 """
-
-
-@dataclass(frozen=True)
-class District:
-    """One of OCPF's district codes on one map."""
-
-    code: str
-    # The office's name as OCPF writes it, a key of `offices.csv`.
-    ocpf_office: str
-    name: str
-
-
-@cache
-def _maps() -> dict[int, tuple[District, ...]]:
-    """Every vendored map's districts, by the first cycle elected on it."""
-    found: dict[int, list[District]] = {}
-    for row in csv.DictReader(_VENDORED.joinpath("districts.csv").read_text().splitlines()):
-        district = District(row["code"], row["ocpf_office"], row["name"])
-        found.setdefault(int(row["first_cycle"]), []).append(district)
-    return {first_cycle: tuple(districts) for first_cycle, districts in found.items()}
-
-
-def districts(cycle: int) -> tuple[District, ...]:
-    """The districts of the map `cycle` is elected on. Raises `ValueError` for a cycle before the
-    first map vendored."""
-    begun = [first_cycle for first_cycle in _maps() if first_cycle <= cycle]
-    if not begun:
-        raise ValueError(f"no Massachusetts district map for {cycle}")
-    return _maps()[max(begun)]
 
 
 def _member(inputs: Inputs, file: str, member: str) -> Path:
@@ -114,7 +84,7 @@ def _text(members: list[Path]) -> str:
 def register(con: duckdb.DuckDBPyConnection, inputs: Inputs) -> None:
     """Create every table above on the transform's connection."""
     for table, name in _MAPS.items():
-        with as_file(_VENDORED.joinpath(name)) as path:
+        with as_file(VENDORED.joinpath(name)) as path:
             con.execute(
                 f"CREATE TABLE {table} AS"
                 f" SELECT * FROM read_csv('{path}', header = true, all_varchar = true)"
@@ -129,3 +99,4 @@ def register(con: duckdb.DuckDBPyConnection, inputs: Inputs) -> None:
     con.execute("CREATE VIEW ocpf_latest_report AS SELECT * FROM ocpf_report WHERE recency = 1")
     filers = _text([_member(inputs, "filers", "all_filers.txt")])
     con.execute(f"CREATE TABLE ocpf_filer AS {filers}")
+    seats.register(con, inputs)

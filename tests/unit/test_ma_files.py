@@ -65,6 +65,11 @@ OTHER_SHAPES = [
     ("ballot_flags_statewide_2024", "[]"),
     ("ballot_flags_mayoral_2024", '{"reports": []}'),
     ("special_elections_2024", "[null]"),
+    (
+        "special_elections_2024",
+        '[{"id": 1, "generalElectionYear": 2024, "office": "House", "districtCode": 349,'
+        ' "primaryElectionDate": "", "generalElectionDate": "", "candidates": [{}]}]',
+    ),
     # There are always districts: an empty list is a broken answer, not a quiet year.
     ("districts", "[]"),
 ]

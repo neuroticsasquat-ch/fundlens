@@ -2,14 +2,14 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://data.fundlens.org/v1/schema/race.json",
   "title": "race",
-  "description": "One contest for one seat in one cycle: every House district, the Senate seats up and their specials, and President every fourth year. Partitioned by cycle. The `race_id`, `office`, `district` and `slug` formats below are the FEC's: a state's files hold its own offices and district codes, their ids starting `<ST>-`.",
+  "description": "One contest for one seat in one cycle: every House district, the Senate seats up and their specials, and President every fourth year. In a state's files, the seats the state itself elects, its special elections, and each local office and district its regulator marks a candidate as on the ballot for. Partitioned by cycle.",
   "x-key": [
     "race_id"
   ],
   "type": "object",
   "properties": {
     "race_id": {
-      "description": "The race's id, `{cycle}-{office}-{state}-{district}`, then `-special` for a special election.",
+      "description": "The race's id, `{cycle}-{office}-{state}-{district}`, then `-special` for a special election. In a state's files, `<ST>-{cycle}-{office}-{district}[-special]`.",
       "type": [
         "string",
         "null"
@@ -33,7 +33,7 @@
       "x-duckdb-type": "VARCHAR"
     },
     "office": {
-      "description": "The office, `H` House, `S` Senate or `P` President.",
+      "description": "The office, `H` House, `S` Senate or `P` President. In a state's files, as `candidate.office`.",
       "type": [
         "string",
         "null"
@@ -49,7 +49,7 @@
       "x-duckdb-type": "VARCHAR"
     },
     "district": {
-      "description": "The House district, two digits; `00` for an at-large seat, the Senate and President.",
+      "description": "The House district, two digits; `00` for an at-large seat, the Senate and President. In a state's files, its regulator's code for the district or place.",
       "type": [
         "string",
         "null"
@@ -65,7 +65,7 @@
       "x-duckdb-type": "BOOLEAN"
     },
     "slug": {
-      "description": "The race's slug, `{cycle}/{house|senate|president}/{STATE}[-{DD}][-special]`, from which fundlens.org builds the path of the race's page.",
+      "description": "The race's slug, `{cycle}/{house|senate|president}/{STATE}[-{DD}][-special]`, from which fundlens.org builds the path of the race's page. In a state's files it is that path, `<st>/{cycle}/{office}/{place}[-special]`.",
       "type": [
         "string",
         "null"

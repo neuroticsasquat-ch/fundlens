@@ -463,7 +463,7 @@ this way, each a race with the wrong candidates (Log):
 ```bash
 # VM, in tmux
 curl -sS "https://api.fundlens.org/v1/cycles/$C/races?nocache=$(date +%s)" | jq -r '.[] | select((.total_individual + .total_committee) <= 0) | "$0: \(.race_id) candidates=\(.candidate_count)"'
-pg -c "select office, state, district, count(*) from app.unmatched_filing where cycle = $C group by 1, 2, 3 order by 4 desc"
+pg -c "select office, state, district, count(*) from app.unmatched_filing where cycle = $C and candidate_id !~ '^[A-Z]{2}-' group by 1, 2, 3 order by 4 desc"
 ```
 
 **Expected:** at most a race or two at $0, each with candidates (1986's and 1992's KY-02 is William Natcher, who

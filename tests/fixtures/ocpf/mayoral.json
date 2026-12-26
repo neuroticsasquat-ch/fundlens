@@ -2,9 +2,9 @@
   {
     "cpfId": 90002,
     "filerName": "Sample, Sam",
-    "officeSought": "Mayoral, Exampleton",
-    "districtCodeSought": 4001,
-    "districtCodeHeld": 101,
+    "officeSought": "Mayoral, Amesbury",
+    "districtCodeSought": 4007,
+    "districtCodeHeld": 349,
     "partyAffiliation": "Democratic",
     "isWinner": false
   }

@@ -161,7 +161,7 @@ command again: files already in R2 come back `unchanged`.
 # VM
 S=$SECONDS; time docker exec "$(fl pipeline)" fundlens seats --cycle 2024 --report --build-id "$B" 2>&1 | tee seats.log; echo "seats $((SECONDS - S)) s" | tee seats-time.txt
 r2ls "silver/race/cycle=2024/build=$B/"
-pg -c "select count(*) from app.unmatched_filing where cycle = 2024"
+pg -c "select count(*) from app.unmatched_filing where cycle = 2024 and candidate_id !~ '^[A-Z]{2}-'"
 ```
 
 **Expected:** `house: 441 races (0 special)` (435 districts and 6 delegate seats), `senate: 35 races

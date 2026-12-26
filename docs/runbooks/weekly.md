@@ -572,6 +572,19 @@ the list:
 A `warning: <n> keys that stood were re-pointed` line in a run that finished is not a miss: the run published.
 Schedule [re-resolving with `--full`](#re-resolving-with---full) before the next Sunday.
 
+## A Massachusetts special election
+
+OCPF lists who runs in a special, and they stand in it with no work by hand. It does not say who then
+runs in the regular election for the same seat, so add those by hand once the regular primary's
+results are out (September of the even year). Nothing warns of a missing row: the regular race just lacks
+the candidate and their money. Most special winners need one (all eight of 2024's and 2026's did).
+
+1. Open `https://electionstats.state.ma.us` and find the seat's regular primaries and general election.
+2. For each candidate of the special listed in one, add a row to
+   `src/fundlens/states/ma/special_and_regular_candidates.csv`: the cycle, their CPF ID, the office and
+   district code as OCPF has them, and `electionstats <the election's id>`.
+3. Open a PR. The next build puts them in the regular race.
+
 ## Rolling back
 
 When a publish put something wrong live (a gold check missed it, a page shows wrong figures) and the build before

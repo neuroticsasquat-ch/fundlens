@@ -128,6 +128,14 @@
         "null"
       ],
       "x-duckdb-type": "VARCHAR"
+    },
+    "on_ballot": {
+      "description": "In a state's files, whether its regulator marks the candidate as on the ballot for the race in `race_id`; null where it marks nobody in that race, and for a candidate in no race. Null in every federal row.",
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "x-duckdb-type": "BOOLEAN"
     }
   },
   "required": [
@@ -145,7 +153,8 @@
     "status",
     "principal_committee_id",
     "race_id",
-    "alias_of"
+    "alias_of",
+    "on_ballot"
   ],
   "additionalProperties": false
 }

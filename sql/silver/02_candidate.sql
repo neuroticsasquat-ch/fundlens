@@ -64,6 +64,7 @@
 -- 03_candidate_committee_link.sql links, CAND_PCC alone.
 --
 -- alias_of is empty here: 03_candidate_committee_link.sql sets it, from the links it builds.
+-- on_ballot is a state's: `cn` does not say who is on the ballot.
 CREATE TABLE candidate AS
 WITH race_for_seat AS (
     SELECT
@@ -118,7 +119,8 @@ SELECT
     coalesce(nullif(trim(filed.CAND_PCC), ''), named_principal.committee_id)
         AS principal_committee_id,
     race_for_seat.race_id,
-    NULL::VARCHAR AS alias_of
+    NULL::VARCHAR AS alias_of,
+    NULL::BOOLEAN AS on_ballot
 FROM filed
 LEFT JOIN in_special ON in_special.candidate_id = filed.CAND_ID
 LEFT JOIN race_for_seat

@@ -169,6 +169,10 @@ candidate:
     alias_of: >-
       For a second FEC id the same person holds for the same race, the id that holds their money;
       else null.
+    on_ballot: >-
+      In a state's files, whether its regulator marks the candidate as on the ballot for the race in
+      `race_id`; null where it marks nobody in that race, and for a candidate in no race. Null in
+      every federal row.
 
 candidate_committee_link:
   description: >-
@@ -188,20 +192,27 @@ candidate_committee_link:
 race:
   description: >-
     One contest for one seat in one cycle: every House district, the Senate seats up and their
-    specials, and President every fourth year. Partitioned by cycle. The `race_id`, `office`, `district` and `slug` formats below are the
-    FEC's: a state's files hold its own offices and district codes, their ids starting `<ST>-`.
+    specials, and President every fourth year. In a state's files, the seats the state itself elects,
+    its special elections, and each local office and district its regulator marks a candidate as on
+    the ballot for. Partitioned by cycle.
   key: [race_id]
   columns:
-    race_id: The race's id, `{cycle}-{office}-{state}-{district}`, then `-special` for a special election.
+    race_id: >-
+      The race's id, `{cycle}-{office}-{state}-{district}`, then `-special` for a special election.
+      In a state's files, `<ST>-{cycle}-{office}-{district}[-special]`.
     cycle: The two-year election cycle, named by its even year.
     jurisdiction: The regulator whose rules and ids the row follows, `US` (the FEC) or a state's two letters.
-    office: The office, `H` House, `S` Senate or `P` President.
+    office: >-
+      The office, `H` House, `S` Senate or `P` President. In a state's files, as `candidate.office`.
     state: The state, two letters; `US` for President.
-    district: The House district, two digits; `00` for an at-large seat, the Senate and President.
+    district: >-
+      The House district, two digits; `00` for an at-large seat, the Senate and President. In a
+      state's files, its regulator's code for the district or place.
     is_special: True for a special election.
     slug: >-
       The race's slug, `{cycle}/{house|senate|president}/{STATE}[-{DD}][-special]`, from which
-      fundlens.org builds the path of the race's page.
+      fundlens.org builds the path of the race's page. In a state's files it is that path,
+      `<st>/{cycle}/{office}/{place}[-special]`.
 
 independent_expenditure:
   description: >-

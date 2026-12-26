@@ -214,9 +214,9 @@ def _require_inputs(
     per table.
 
     A partition absent from the local cache is downloaded from R2 first (ADR-0002). R2 decides
-    what the build holds, never the cache: a backfill-pending table (`paths.BACKFILL_PENDING`),
-    or one a state's `transformed` marker does not name, with nothing under its prefix in R2 is
-    left out, and the cycle reads as having no rows of it.
+    what the build holds, never the cache. With nothing under its prefix in R2, a backfill-pending
+    table (`paths.BACKFILL_PENDING`) is left out, and so is a table a state's transform did not
+    write, by its marker: the cycle reads as having no rows of it.
     Raises `FileNotFoundError` naming the table and the command that writes it when R2 lacks any
     other table's partition, when a partition holds no Parquet, or when its donor_id rewrite died
     part way.
@@ -236,7 +236,10 @@ def _require_inputs(
         prefix = paths.silver_partition(table, cycle, build_id, jurisdiction)
         keys = store.list_keys(prefix + "/")
         optional = (
-            table in paths.BACKFILL_PENDING if federal else table not in transformed.row_counts
+            table in paths.BACKFILL_PENDING
+            if federal
+            # `seats` writes `race`, so the `transformed` marker never names it.
+            else command == "transform" and table not in transformed.row_counts
         )
         if not keys and optional:
             log.info("build %s of %s has no silver %s: read as no rows", build_id, of, table)

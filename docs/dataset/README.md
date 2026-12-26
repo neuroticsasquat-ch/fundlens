@@ -249,6 +249,12 @@ No files are published yet; they appear with the first snapshot that holds them.
   `assembly_of_delegates` (Barnstable County's), `mayor` and `city_council`. `district` is OCPF's
   [code](https://api.ocpf.us/districts); a candidate whose account still names a district of an
   earlier map keeps that map's code, which the list no longer has.
+- **Races:** the statewide offices every fourth year (2022, 2026); the Governor's Council, Senate and
+  House every cycle; each special election OCPF lists; and any other office only where OCPF marks a
+  candidate as on the ballot for it in either year of the cycle, so an open account makes no race. A
+  city's council seats are one race. A candidate who ran in a special and in the regular election for
+  the same seat is in the regular race, so a special can have no candidates. `candidate.on_ballot` is null in a race where OCPF marks
+  nobody, as in every race for the House or Senate.
 - **Terms:** CC BY 4.0 covers fundlens's work, as for the rest of the dataset. A keyword search of
   M.G.L. c. 55 §§1–37 found no limit on the use of contributor information. That is not a legal
   opinion.
