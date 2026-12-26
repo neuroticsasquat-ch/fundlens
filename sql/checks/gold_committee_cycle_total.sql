@@ -5,13 +5,17 @@
 -- (NEU-2192) is in total_non_contribution_account and in neither of the other two, and money on a
 -- line no total_individual counts (NEU-2193, NEU-2205) is in total_other_lines alone, so the four
 -- add up together: to cycle.total_amount and the organization money in the last two. Each
--- jurisdiction's committees add up to its own cycle row (state foundation spec §3.4).
+-- jurisdiction's committees add up to its own cycle row (state foundation spec §3.4), a figure of a
+-- kind of money a state does not have, NULL there, as 0.
 WITH committees AS (
     SELECT
         committee.jurisdiction,
         cycle,
         sum(
-            total_individual + self_funding + total_non_contribution_account + total_other_lines
+            total_individual
+                + self_funding
+                + coalesce(total_non_contribution_account, 0)
+                + coalesce(total_other_lines, 0)
         ) AS total,
         sum(total_from_organizations) AS from_organizations
     FROM committee_cycle

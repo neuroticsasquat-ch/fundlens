@@ -20,6 +20,10 @@
 -- with the n-th such 24K, so a second gift of the same amount still counts; a 24K credited to no
 -- candidate is counted in its twin's place. A recipient `cm` lacks has no page and is in no
 -- committee row.
+--
+-- A state has no disbursement side: its candidate rows are the candidates' receipts
+-- (00_committee_cycle.sql's gift_to_candidate), and its committee rows the receipts credited to no
+-- candidate.
 CREATE TABLE committee_top_recipient AS
 WITH to_candidates AS (
     SELECT
@@ -28,8 +32,7 @@ WITH to_candidates AS (
         'candidate' AS recipient_kind,
         candidate_id AS recipient_id,
         sum(amount) AS amount
-    FROM silver.committee_transfer
-    WHERE side = 'disbursement' AND candidate_id IS NOT NULL
+    FROM gift_to_candidate
     GROUP BY cycle, from_committee_id, candidate_id
     HAVING sum(amount) >= 0
 ),
@@ -62,9 +65,8 @@ receipt AS (
         AND from_committee_id IS NOT NULL
         AND NOT EXISTS (
             SELECT 1
-            FROM silver.committee_transfer AS credited
-            WHERE credited.side = 'disbursement'
-                AND credited.cycle = transfer.cycle
+            FROM gift_to_candidate AS credited
+            WHERE credited.cycle = transfer.cycle
                 AND credited.from_committee_id = transfer.from_committee_id
                 AND credited.candidate_id = transfer.candidate_id
         )

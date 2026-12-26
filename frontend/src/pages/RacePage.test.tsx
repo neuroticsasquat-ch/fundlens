@@ -24,7 +24,7 @@ const NO_OUTSIDE_SPENDING: OutsideSpending = {
 };
 
 /** Spending on a candidate that is independent expenditures alone. */
-const independentOnly = (support: number, oppose: number): OutsideSpending => ({
+const independentOnly = (support: number | null, oppose: number | null): OutsideSpending => ({
   ...NO_OUTSIDE_SPENDING,
   independent_expenditure: { support, oppose },
 });
@@ -129,7 +129,7 @@ describe("RacePage", () => {
 
   it("has a fixture whose candidates add up to the race's totals", () => {
     const sum = (key: "total_individual" | "total_committee" | "total_jfc_transfers") =>
-      RACE_SENATE_MD.candidates.reduce((total, candidate) => total + candidate[key], 0);
+      RACE_SENATE_MD.candidates.reduce((total, candidate) => total + candidate[key]!, 0);
     expect(sum("total_individual")).toBe(RACE_SENATE_MD.total_individual);
     expect(sum("total_committee")).toBe(RACE_SENATE_MD.total_committee);
     expect(sum("total_jfc_transfers")).toBe(RACE_SENATE_MD.total_jfc_transfers);
@@ -196,11 +196,11 @@ describe("RacePage", () => {
         0,
       );
     const kinds: ((spending: OutsideSpending) => number)[] = [
-      (spending) => spending.independent_expenditure.support,
-      (spending) => spending.independent_expenditure.oppose,
-      (spending) => spending.communication_cost.support,
-      (spending) => spending.communication_cost.oppose,
-      (spending) => spending.party_coordinated,
+      (spending) => spending.independent_expenditure.support!,
+      (spending) => spending.independent_expenditure.oppose!,
+      (spending) => spending.communication_cost.support!,
+      (spending) => spending.communication_cost.oppose!,
+      (spending) => spending.party_coordinated!,
       (spending) => spending.electioneering_communication ?? 0,
     ];
     for (const kind of kinds) expect(sum(kind)).toBe(kind(RACE_SENATE_MD.outside_spending));
@@ -294,7 +294,7 @@ describe("RacePage", () => {
           response(200).json({
             ...RACE_SENATE_MD,
             outside_spending: independentOnly(RACE_SENATE_MD.ie_support, RACE_SENATE_MD.ie_oppose),
-            outside_spending_total: RACE_SENATE_MD.ie_support + RACE_SENATE_MD.ie_oppose,
+            outside_spending_total: RACE_SENATE_MD.ie_support! + RACE_SENATE_MD.ie_oppose!,
             top_spenders: RACE_SENATE_MD.top_spenders.filter(
               (line) => line.kind === "independent_expenditure",
             ),

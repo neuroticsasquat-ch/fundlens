@@ -433,9 +433,9 @@ export interface components {
             /** Gift Sizes */
             gift_sizes: components["schemas"]["GiftSize"][];
             /** Ie Oppose */
-            ie_oppose: number;
+            ie_oppose: number | null;
             /** Ie Support */
-            ie_support: number;
+            ie_support: number | null;
             /** Itemized Total */
             itemized_total: number | null;
             /** Loans */
@@ -453,11 +453,11 @@ export interface components {
             /** Top Donors */
             top_donors: components["schemas"]["TopDonor"][];
             /** Total Committee */
-            total_committee: number;
+            total_committee: number | null;
             /** Total Individual */
             total_individual: number;
             /** Total Jfc Transfers */
-            total_jfc_transfers: number;
+            total_jfc_transfers: number | null;
         };
         /**
          * CandidateLoan
@@ -531,7 +531,7 @@ export interface components {
             /** Bundled Total */
             bundled_total: number | null;
             /** Communication Cost Total */
-            communication_cost_total: number;
+            communication_cost_total: number | null;
             /** Coverage */
             coverage: number | null;
             /** Cycle */
@@ -541,7 +541,7 @@ export interface components {
             /** Electioneering Total */
             electioneering_total: number | null;
             /** Ie Total */
-            ie_total: number;
+            ie_total: number | null;
             /** Is Leadership Pac */
             is_leadership_pac: boolean;
             /** Is Lobbyist Pac */
@@ -551,9 +551,9 @@ export interface components {
             /** Loans */
             loans: components["schemas"]["Loan"][];
             /** Outside Spending Total */
-            outside_spending_total: number;
+            outside_spending_total: number | null;
             /** Party Coordinated Total */
-            party_coordinated_total: number;
+            party_coordinated_total: number | null;
             reported: components["schemas"]["ReportedTotals"] | null;
             /** Self Funding */
             self_funding: number;
@@ -569,21 +569,21 @@ export interface components {
             /** Top Recipients */
             top_recipients: components["schemas"]["CommitteeTopRecipient"][];
             /** Total From Committees */
-            total_from_committees: number;
+            total_from_committees: number | null;
             /** Total From Organizations */
-            total_from_organizations: number;
+            total_from_organizations: number | null;
             /** Total Individual */
             total_individual: number;
             /** Total Non Contribution Account */
-            total_non_contribution_account: number;
+            total_non_contribution_account: number | null;
             /** Total Operating Expenditures */
             total_operating_expenditures: number | null;
             /** Total Refunds */
             total_refunds: number;
             /** Total Returned By Candidates */
-            total_returned_by_candidates: number;
+            total_returned_by_candidates: number | null;
             /** Total To Candidates */
-            total_to_candidates: number;
+            total_to_candidates: number | null;
         };
         /**
          * CommitteeTopRecipient
@@ -1077,7 +1077,7 @@ export interface components {
          *     `independent_expenditure` is v1's `ie_support` and `ie_oppose`, the 24/48-hour file's rows
          *     included. Party coordinated expenditures are always in support. An electioneering communication
          *     says neither: its figure is None, never 0, where there is no row, as before 2010 or on a build
-         *     loaded before the table existed.
+         *     loaded before the table existed. The others are None only where a state has not loaded them.
          */
         OutsideSpending: {
             communication_cost: components["schemas"]["SupportOppose"];
@@ -1085,7 +1085,7 @@ export interface components {
             electioneering_communication: number | null;
             independent_expenditure: components["schemas"]["SupportOppose"];
             /** Party Coordinated */
-            party_coordinated: number;
+            party_coordinated: number | null;
         };
         /** @enum {string} */
         OutsideSpendingKind: "independent_expenditure" | "communication_cost" | "party_coordinated" | "electioneering_communication";
@@ -1225,15 +1225,15 @@ export interface components {
             /** District */
             district: string;
             /** Ie Oppose */
-            ie_oppose: number;
+            ie_oppose: number | null;
             /** Ie Support */
-            ie_support: number;
+            ie_support: number | null;
             /** Is Special */
             is_special: boolean;
             office: components["schemas"]["Office"];
             outside_spending: components["schemas"]["OutsideSpending"];
             /** Outside Spending Total */
-            outside_spending_total: number;
+            outside_spending_total: number | null;
             /** Race Id */
             race_id: string;
             /** Reported Cash On Hand */
@@ -1249,11 +1249,11 @@ export interface components {
             /** Top Spenders */
             top_spenders: components["schemas"]["RaceTopSpender"][];
             /** Total Committee */
-            total_committee: number;
+            total_committee: number | null;
             /** Total Individual */
             total_individual: number;
             /** Total Jfc Transfers */
-            total_jfc_transfers: number;
+            total_jfc_transfers: number | null;
             /** Total Operating Expenditures */
             total_operating_expenditures: number | null;
         };
@@ -1267,9 +1267,9 @@ export interface components {
             /** Coverage */
             coverage: number | null;
             /** Ie Oppose */
-            ie_oppose: number;
+            ie_oppose: number | null;
             /** Ie Support */
-            ie_support: number;
+            ie_support: number | null;
             /** Incumbent Challenger Open */
             incumbent_challenger_open: string | null;
             /** Itemized Total */
@@ -1285,11 +1285,11 @@ export interface components {
             /** Self Funding */
             self_funding: number;
             /** Total Committee */
-            total_committee: number;
+            total_committee: number | null;
             /** Total Individual */
             total_individual: number;
             /** Total Jfc Transfers */
-            total_jfc_transfers: number;
+            total_jfc_transfers: number | null;
             /** Total Operating Expenditures */
             total_operating_expenditures: number | null;
         };
@@ -1310,7 +1310,9 @@ export interface components {
         };
         /**
          * RaceSummary
-         * @description `gold.race`: one race and its totals, summed over its candidates.
+         * @description `gold.race`: one race and its totals, summed over its candidates. Here and in every schema
+         *     below, a figure of a kind of money the state does not have, or has not loaded, is None, never
+         *     0; a federal one is always a figure (state foundation spec §3.4).
          */
         RaceSummary: {
             /** Candidate Count */
@@ -1320,9 +1322,9 @@ export interface components {
             /** District */
             district: string;
             /** Ie Oppose */
-            ie_oppose: number;
+            ie_oppose: number | null;
             /** Ie Support */
-            ie_support: number;
+            ie_support: number | null;
             /** Is Special */
             is_special: boolean;
             office: components["schemas"]["Office"];
@@ -1335,11 +1337,11 @@ export interface components {
             /** State */
             state: string;
             /** Total Committee */
-            total_committee: number;
+            total_committee: number | null;
             /** Total Individual */
             total_individual: number;
             /** Total Jfc Transfers */
-            total_jfc_transfers: number;
+            total_jfc_transfers: number | null;
             /** Total Operating Expenditures */
             total_operating_expenditures: number | null;
         };
@@ -1577,13 +1579,14 @@ export interface components {
         };
         /**
          * SupportOppose
-         * @description One kind of outside spending naming a candidate, for them and against them, net as filed.
+         * @description One kind of outside spending naming a candidate, for them and against them, net as filed;
+         *     both None where the state has not loaded the kind.
          */
         SupportOppose: {
             /** Oppose */
-            oppose: number;
+            oppose: number | null;
             /** Support */
-            support: number;
+            support: number | null;
         };
         /**
          * TopDonor

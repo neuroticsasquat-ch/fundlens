@@ -68,7 +68,41 @@
 -- a ratio stored as computed, above 1 where fundlens counts more than FEC: NULL where the reported
 -- figure is NULL or 0 (every cycle before 2008, a Form 4 or Form 5 filer), and at a conduit, whose
 -- itemized figure includes the earmarks fundlens counts at their recipients (ADR-0004).
+--
+-- A state's committee (state foundation spec §3.4) differs in three ways. A figure of a kind of
+-- money its build does not hold, or no state has, is NULL and not 0 (money_held, below); the
+-- federal figures are never NULL but where said above. itemized_total takes a NULL
+-- total_from_organizations as 0, so it is never NULL in a state either. Its gifts to candidates are
+-- read from the candidates' side (gift_to_candidate, below). And its refunds are its counted rows
+-- below 0, since it files on no FEC line.
 -- 00_ so it runs first: candidate_cycle sums its credited committees' figures.
+
+-- money_held: the kinds of money each jurisdiction's cycle has figures for. A federal cycle has
+-- every one, a table its build predates included, which reads as 0 as it always has; a state's
+-- only those whose silver table its build holds (`silver_held`). is_federal is also the test for
+-- the kinds no state has: joint fundraising transfers, communication costs, party coordinated
+-- expenditures, a hybrid PAC's non-contribution account and FEC's other lines. Read by
+-- candidate_cycle, race and gold_state_money_null.sql too.
+CREATE TEMP TABLE money_held AS
+SELECT
+    jurisdiction,
+    cycle,
+    jurisdiction = 'US' AS is_federal,
+    is_federal OR bool_or(silver_table = 'committee_transfer') AS has_transfers,
+    is_federal OR bool_or(silver_table = 'organization_receipt') AS has_organizations,
+    is_federal OR bool_or(silver_table = 'independent_expenditure') AS has_independent
+FROM silver_held
+GROUP BY jurisdiction, cycle;
+
+-- gift_to_candidate: each committee's gift credited to a candidate, once: the giver's own record of
+-- it, the disbursement side, at the FEC, whose recipients' 18Ks are its twins; the recipient's
+-- receipt in a state, whose givers' payments are spending and not in committee_transfer.
+CREATE TEMP VIEW gift_to_candidate AS
+SELECT jurisdiction, cycle, from_committee_id, candidate_id, amount
+FROM silver.committee_transfer
+WHERE candidate_id IS NOT NULL
+    AND side = CASE WHEN jurisdiction = 'US' THEN 'disbursement' ELSE 'receipt' END;
+
 CREATE TABLE committee_cycle AS
 WITH received AS (
     SELECT
@@ -87,7 +121,10 @@ WITH received AS (
                 WHERE NOT is_self_funding
                     AND NOT is_non_contribution_account
                     AND NOT is_other_line
-                    AND fec_line = '20 refunds'
+                    AND CASE
+                        WHEN jurisdiction = 'US' THEN fec_line = '20 refunds'
+                        ELSE amount < 0
+                    END
             ),
             0
         ) AS refunds,
@@ -116,7 +153,10 @@ from_organizations AS (
             sum(amount) FILTER (
                 WHERE NOT is_non_contribution_account
                     AND NOT is_other_line
-                    AND fec_line = '20 refunds'
+                    AND CASE
+                        WHEN jurisdiction = 'US' THEN fec_line = '20 refunds'
+                        ELSE amount < 0
+                    END
             ),
             0
         ) AS refunds,
@@ -128,8 +168,7 @@ from_organizations AS (
 ),
 given AS (
     SELECT cycle, from_committee_id AS committee_id, candidate_id, sum(amount) AS amount
-    FROM silver.committee_transfer
-    WHERE side = 'disbursement' AND candidate_id IS NOT NULL
+    FROM gift_to_candidate
     GROUP BY cycle, from_committee_id, candidate_id
 ),
 to_candidates AS (
@@ -186,37 +225,65 @@ totals AS (
         CAST(committee.cycle AS INTEGER) AS cycle,
         CAST(coalesce(received.total_individual, 0) AS DECIMAL(16, 2)) AS total_individual,
         CAST(coalesce(received.self_funding, 0) AS DECIMAL(16, 2)) AS self_funding,
-        CAST(coalesce(from_committees.total_from_committees, 0) AS DECIMAL(16, 2)) AS total_from_committees,
-        CAST(coalesce(from_organizations.total_from_organizations, 0) AS DECIMAL(16, 2))
-            AS total_from_organizations,
-        CAST(
-            coalesce(received.non_contribution_account, 0)
-                + coalesce(from_organizations.non_contribution_account, 0)
-            AS DECIMAL(16, 2)
-        ) AS total_non_contribution_account,
-        CAST(
-            coalesce(received.other_lines, 0) + coalesce(from_organizations.other_lines, 0)
-            AS DECIMAL(16, 2)
-        ) AS total_other_lines,
+        CASE
+            WHEN money_held.has_transfers
+                THEN CAST(coalesce(from_committees.total_from_committees, 0) AS DECIMAL(16, 2))
+        END AS total_from_committees,
+        CASE
+            WHEN money_held.has_organizations
+                THEN CAST(
+                    coalesce(from_organizations.total_from_organizations, 0) AS DECIMAL(16, 2)
+                )
+        END AS total_from_organizations,
+        CASE
+            WHEN money_held.is_federal
+                THEN CAST(
+                    coalesce(received.non_contribution_account, 0)
+                        + coalesce(from_organizations.non_contribution_account, 0)
+                    AS DECIMAL(16, 2)
+                )
+        END AS total_non_contribution_account,
+        CASE
+            WHEN money_held.is_federal
+                THEN CAST(
+                    coalesce(received.other_lines, 0) + coalesce(from_organizations.other_lines, 0)
+                    AS DECIMAL(16, 2)
+                )
+        END AS total_other_lines,
         CAST(
             coalesce(received.refunds, 0) + coalesce(from_organizations.refunds, 0) AS DECIMAL(16, 2)
         ) AS total_refunds,
-        CAST(coalesce(to_candidates.total_to_candidates, 0) AS DECIMAL(16, 2)) AS total_to_candidates,
-        CAST(coalesce(to_candidates.total_returned_by_candidates, 0) AS DECIMAL(16, 2))
-            AS total_returned_by_candidates,
-        CAST(coalesce(independent.ie_total, 0) AS DECIMAL(16, 2)) AS ie_total,
-        CAST(coalesce(independent.communication_cost_total, 0) AS DECIMAL(16, 2))
-            AS communication_cost_total,
-        CAST(coalesce(independent.party_coordinated_total, 0) AS DECIMAL(16, 2))
-            AS party_coordinated_total,
+        CASE
+            WHEN money_held.has_transfers
+                THEN CAST(coalesce(to_candidates.total_to_candidates, 0) AS DECIMAL(16, 2))
+        END AS total_to_candidates,
+        CASE
+            WHEN money_held.has_transfers
+                THEN CAST(coalesce(to_candidates.total_returned_by_candidates, 0) AS DECIMAL(16, 2))
+        END AS total_returned_by_candidates,
+        CASE
+            WHEN money_held.has_independent
+                THEN CAST(coalesce(independent.ie_total, 0) AS DECIMAL(16, 2))
+        END AS ie_total,
+        CASE
+            WHEN money_held.is_federal
+                THEN CAST(coalesce(independent.communication_cost_total, 0) AS DECIMAL(16, 2))
+        END AS communication_cost_total,
+        CASE
+            WHEN money_held.is_federal
+                THEN CAST(coalesce(independent.party_coordinated_total, 0) AS DECIMAL(16, 2))
+        END AS party_coordinated_total,
         CAST(electioneering.electioneering_total AS DECIMAL(16, 2)) AS electioneering_total,
-        CAST(
-            coalesce(independent.ie_total, 0)
-                + coalesce(independent.communication_cost_total, 0)
-                + coalesce(independent.party_coordinated_total, 0)
-                + coalesce(electioneering.electioneering_total, 0)
-            AS DECIMAL(16, 2)
-        ) AS outside_spending_total,
+        CASE
+            WHEN money_held.has_independent OR electioneering.electioneering_total IS NOT NULL
+                THEN CAST(
+                    coalesce(independent.ie_total, 0)
+                        + coalesce(independent.communication_cost_total, 0)
+                        + coalesce(independent.party_coordinated_total, 0)
+                        + coalesce(electioneering.electioneering_total, 0)
+                    AS DECIMAL(16, 2)
+                )
+        END AS outside_spending_total,
         CAST(spent.total_operating_expenditures AS DECIMAL(16, 2)) AS total_operating_expenditures,
         coalesce(committee.designation = 'D', false) OR coalesce(leadership.is_listed, false)
             AS is_leadership_pac,
@@ -240,12 +307,15 @@ totals AS (
     LEFT JOIN lobbyist USING (cycle, committee_id)
     LEFT JOIN bundled USING (cycle, committee_id)
     LEFT JOIN bundling_cycle USING (jurisdiction, cycle)
+    LEFT JOIN money_held USING (jurisdiction, cycle)
 ),
 itemized AS (
     SELECT
         *,
-        CAST(total_individual + total_from_organizations - total_refunds AS DECIMAL(16, 2))
-            AS itemized_total
+        CAST(
+            total_individual + coalesce(total_from_organizations, 0) - total_refunds
+            AS DECIMAL(16, 2)
+        ) AS itemized_total
     FROM totals
 )
 SELECT

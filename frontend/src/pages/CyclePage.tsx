@@ -20,7 +20,7 @@ const SECTIONS: { office: Office; anchor: string }[] = [
 ];
 
 const total = (race: RaceSummary) =>
-  race.total_individual + race.total_committee + race.total_jfc_transfers;
+  race.total_individual + (race.total_committee ?? 0) + (race.total_jfc_transfers ?? 0);
 
 const COLUMNS: Column<RaceSummary>[] = [
   {

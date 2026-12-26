@@ -1,12 +1,16 @@
 -- Every race's count and totals are the sums over its race_candidate rows; its
 -- total_operating_expenditures NULL where none of theirs is a figure (every-FEC-dollar spec §5.5),
--- and its electioneering likewise (§6.5).
+-- and its electioneering likewise (§6.5). A total that is NULL, of a kind of money a state's build
+-- does not hold (state foundation spec §3.4), has no candidate with a figure: the sum of theirs is
+-- NULL too.
 SELECT
     race.race_id,
     race.candidate_count,
     race.total_individual,
     race.total_committee,
     race.total_jfc_transfers,
+    race.ie_support,
+    race.ie_oppose,
     race.total_operating_expenditures,
     race.communication_cost_support,
     race.communication_cost_oppose,
@@ -32,12 +36,12 @@ LEFT JOIN (
 ) AS candidates USING (race_id)
 WHERE race.candidate_count <> coalesce(candidates.candidate_count, 0)
     OR race.total_individual <> coalesce(candidates.total_individual, 0)
-    OR race.total_committee <> coalesce(candidates.total_committee, 0)
-    OR race.total_jfc_transfers <> coalesce(candidates.total_jfc_transfers, 0)
-    OR race.ie_support <> coalesce(candidates.ie_support, 0)
-    OR race.ie_oppose <> coalesce(candidates.ie_oppose, 0)
+    OR coalesce(race.total_committee, 0) <> coalesce(candidates.total_committee, 0)
+    OR coalesce(race.total_jfc_transfers, 0) <> coalesce(candidates.total_jfc_transfers, 0)
+    OR coalesce(race.ie_support, 0) <> coalesce(candidates.ie_support, 0)
+    OR coalesce(race.ie_oppose, 0) <> coalesce(candidates.ie_oppose, 0)
     OR race.total_operating_expenditures IS DISTINCT FROM candidates.total_operating_expenditures
-    OR race.communication_cost_support <> coalesce(candidates.communication_cost_support, 0)
-    OR race.communication_cost_oppose <> coalesce(candidates.communication_cost_oppose, 0)
-    OR race.party_coordinated <> coalesce(candidates.party_coordinated, 0)
+    OR coalesce(race.communication_cost_support, 0) <> coalesce(candidates.communication_cost_support, 0)
+    OR coalesce(race.communication_cost_oppose, 0) <> coalesce(candidates.communication_cost_oppose, 0)
+    OR coalesce(race.party_coordinated, 0) <> coalesce(candidates.party_coordinated, 0)
     OR race.electioneering IS DISTINCT FROM candidates.electioneering;

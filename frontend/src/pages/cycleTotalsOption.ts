@@ -2,8 +2,11 @@ import type { ChartOption } from "../components/charts/echarts";
 import type { ChartTheme } from "../components/charts/theme";
 import { money, moneyCompact } from "../components/format";
 
-/** One stacked part of a cycle's bar: "From individuals" and how to read it off a row. */
-export type CycleSeries<T> = { name: string; value: (row: T) => number };
+/**
+ * One stacked part of a cycle's bar: "From individuals" and how to read it off a row, null for a
+ * kind of money a state has not loaded, which draws nothing.
+ */
+export type CycleSeries<T> = { name: string; value: (row: T) => number | null };
 
 /** A bar per cycle, oldest on the left, stacked from `series`. */
 export function cycleTotalsOption<T extends { cycle: number }>(
@@ -18,7 +21,7 @@ export function cycleTotalsOption<T extends { cycle: number }>(
     tooltip: {
       trigger: "axis",
       axisPointer: { type: "shadow" },
-      valueFormatter: (value) => money(Number(value)),
+      valueFormatter: (value) => money(value == null ? null : Number(value)),
     },
     xAxis: {
       type: "category",

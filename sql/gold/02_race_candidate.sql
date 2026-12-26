@@ -2,7 +2,10 @@
 -- race is one cycle's, so each row is the candidate as that cycle's `cn` lists them. Its reported
 -- figures and coverage are candidate_cycle's (every-FEC-dollar spec §4.4), and so is its
 -- total_operating_expenditures (§5.5), NULL where candidate_cycle's is, and its outside spending
--- by kind (§6.5), electioneering NULL where candidate_cycle's is.
+-- by kind (§6.5), electioneering NULL where candidate_cycle's is. A state candidate's figure of a
+-- kind its build does not hold is NULL as candidate_cycle's is (state foundation spec §3.4).
+-- on_ballot is silver's: whether a state's list has the candidate on the ballot, NULL where no list
+-- covers the race, as none does a federal one.
 CREATE TABLE race_candidate AS
 SELECT
     candidate_cycle.race_id,
@@ -11,6 +14,7 @@ SELECT
     candidate.party,
     candidate.incumbent_challenger_open,
     candidate.principal_committee_id,
+    candidate.on_ballot,
     candidate_cycle.total_individual,
     candidate_cycle.total_committee,
     candidate_cycle.total_jfc_transfers,

@@ -22,32 +22,32 @@ const SIGNED: SignedSeries[] = [
     name: "Independent expenditures against",
     side: "oppose",
     colour: (theme) => theme.oppose,
-    value: (candidate) => candidate.outside_spending.independent_expenditure.oppose,
+    value: (candidate) => candidate.outside_spending.independent_expenditure.oppose ?? 0,
   },
   {
     name: "Communication costs against",
     side: "oppose",
     colour: (theme) => theme.communicationOppose,
-    value: (candidate) => candidate.outside_spending.communication_cost.oppose,
+    value: (candidate) => candidate.outside_spending.communication_cost.oppose ?? 0,
   },
   {
     name: "Independent expenditures for",
     side: "support",
     colour: (theme) => theme.support,
-    value: (candidate) => candidate.outside_spending.independent_expenditure.support,
+    value: (candidate) => candidate.outside_spending.independent_expenditure.support ?? 0,
   },
   {
     name: "Communication costs for",
     side: "support",
     colour: (theme) => theme.communicationSupport,
-    value: (candidate) => candidate.outside_spending.communication_cost.support,
+    value: (candidate) => candidate.outside_spending.communication_cost.support ?? 0,
   },
   {
     // Always in support (spec §6.1).
     name: "Party coordinated expenditures",
     side: "support",
     colour: (theme) => theme.coordinated,
-    value: (candidate) => candidate.outside_spending.party_coordinated,
+    value: (candidate) => candidate.outside_spending.party_coordinated ?? 0,
   },
 ];
 

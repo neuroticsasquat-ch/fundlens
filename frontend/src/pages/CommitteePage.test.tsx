@@ -196,6 +196,38 @@ describe("CommitteePage", () => {
     ]);
   });
 
+  it("shows a dash, and no column, for a kind of money a state has not loaded", async () => {
+    const cycle = COMMITTEE_OKAFOR.cycles[0];
+    renderApp("/committee/C00800103", {
+      handlers: [
+        http.get("/v1/committees/{committee_id}", ({ response }) =>
+          response(200).json({
+            ...COMMITTEE_OKAFOR,
+            cycles: [
+              {
+                ...cycle,
+                total_from_committees: null,
+                total_from_organizations: null,
+                total_non_contribution_account: null,
+                total_to_candidates: null,
+                total_returned_by_candidates: null,
+                ie_total: null,
+                communication_cost_total: null,
+                party_coordinated_total: null,
+                outside_spending_total: null,
+              },
+            ],
+          }),
+        ),
+      ],
+    });
+
+    await screen.findByRole("heading", { level: 1, name: "OKAFOR FOR MARYLAND" });
+    expect(rows("Totals by cycle").map(cells)).toEqual([["2024", "$37,550", "—", "$5,000", "—"]]);
+    expect(section("Contributions received")).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Independent expenditures" })).toBeNull();
+  });
+
   it("lists a super PAC's independent expenditures in a tab beside its contributions", async () => {
     renderApp("/committee/C00800201");
     const itemized = await screen.findByRole("region", { name: "Itemized" });
