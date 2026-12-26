@@ -67,7 +67,7 @@
       "x-duckdb-type": "VARCHAR"
     },
     "amount": {
-      "description": "The amount in dollars, as filed. A void or refund is negative and nets out in any sum.",
+      "description": "The amount in dollars, as filed, but for a refund in a state's files, which is negative whatever sign it was filed with. A void or refund is negative and nets out in any sum.",
       "type": [
         "number",
         "null"
@@ -84,7 +84,7 @@
       "x-duckdb-type": "DATE"
     },
     "transaction_type": {
-      "description": "The FEC transaction type (`18K`, `18G`, `24K` …).",
+      "description": "The FEC transaction type (`18K`, `18G`, `24K` …), or a state regulator's record type.",
       "type": [
         "string",
         "null"

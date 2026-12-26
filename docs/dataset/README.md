@@ -255,6 +255,26 @@ No files are published yet; they appear with the first snapshot that holds them.
   city's council seats are one race. A candidate who ran in a special and in the regular election for
   the same seat is in the regular race, so a special can have no candidates. `candidate.on_ballot` is null in a race where OCPF marks
   nobody, as in every race for the House or Senate.
+- **Receipts:** each gift is counted from one report. Late contribution reports, bank reports and
+  the items that itemize another item repeat money and are left out. So are a lump of many givers'
+  small gifts, which names nobody, and what a candidate paid out of pocket as a loan (`331`).
+  `transaction_type` is OCPF's record type:
+
+  | Table | Record types |
+  |---|---|
+  | `contribution` | `201` a person's gift, `401` in kind, `305` a card gift refunded (negative), `206` a candidate's loan, `332` a candidate's out-of-pocket gift |
+  | `committee_transfer` | `202` a committee's gift, `402` in kind, `209` a transfer between independent expenditure PACs |
+  | `organization_receipt` | `203` a union's or association's gift, `403` in kind, `211` a corporation's, `405` in kind |
+
+  A `202`, `402` or `209` that gives no committee number is the one committee of the cycle with its
+  name, else an `organization_receipt`: unions and PACs that file elsewhere are often filed so. A
+  `305` that gives no first name is read the same way. `206` and `332` are self-funding, and so is a
+  gift in the candidate's own name. A `332`'s `memo_text` names whom the candidate paid. A loan is
+  counted as filed: some ballot measure committees report a corporation's loan as a `211`, and its
+  repayment is spending, so does not net out here.
+- **Columns:** `report_type` is OCPF's report type (`60` a deposit report), `file_num` its report's
+  id and `amendment_indicator` `A` or `N`. `entity_type`, `fec_line`, `image_num` and
+  `conduit_committee_id` are null: OCPF has none.
 - **Terms:** CC BY 4.0 covers fundlens's work, as for the rest of the dataset. A keyword search of
   M.G.L. c. 55 §§1–37 found no limit on the use of contributor information. That is not a legal
   opinion.

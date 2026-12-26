@@ -1,9 +1,10 @@
 """`fundlens transform --jurisdiction MA` over the invented OCPF files of `tests/fixtures/ocpf/`, in
 MinIO (state foundation spec §3.2, §6; NEU-3125), and `fundlens seats --jurisdiction MA` over the
-same (NEU-3126)."""
+same (NEU-3126). The receipts of each kind, counted once, are NEU-3127's."""
 
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
+from decimal import Decimal
 from pathlib import Path
 
 import duckdb
@@ -18,7 +19,7 @@ from fundlens.settings import get_settings
 from fundlens.states.ma import seats
 from fundlens.transform import state as state_transform
 from fundlens.transform.runner import ChecksFailed, Limits
-from tests.fake_ocpf import FILER_MEMBERS, YEAR_MEMBERS, fixture, zip_of
+from tests.fake_ocpf import FILER_MEMBERS, fixture, zip_of
 from tests.integration.conftest import REPO_ROOT, bucket_name, empty_store, point_cli_at
 
 BUILD = "20261225T030000Z"
@@ -43,7 +44,8 @@ RESPONSES = {
 
 def put_bronze(store: R2, *, edits: dict[str, tuple[bytes, bytes]] | None = None) -> None:
     """The cycle's year files, filers, ballot flags and special elections, as extract writes them.
-    `edits` replaces bytes that must be there in the member it names."""
+    A year file holds its own year's reports, and every item is of one of 2024's. `edits` replaces
+    bytes that must be there in the member it names."""
 
     def body(name: str) -> bytes:
         found = fixture(name)
@@ -53,10 +55,18 @@ def put_bronze(store: R2, *, edits: dict[str, tuple[bytes, bytes]] | None = None
             found = found.replace(old, new)
         return found
 
-    zips = {"reports_2023": YEAR_MEMBERS, "reports_2024": YEAR_MEMBERS, "filers": FILER_MEMBERS}
+    header, *reports = body("reports.txt").splitlines(keepends=True)
+    year = header.split(b"\t").index(b"Report_Year")
+    items = body("report-items.txt")
+    zips = {"filers": {name: body(name) for name in FILER_MEMBERS}}
+    for file, its_year, its_items in (
+        ("reports_2023", b"2023", items.splitlines(keepends=True)[0]),
+        ("reports_2024", b"2024", items),
+    ):
+        own = [report for report in reports if report.split(b"\t")[year] == its_year]
+        zips[file] = {"reports.txt": b"".join([header, *own]), "report-items.txt": its_items}
     for file, members in zips.items():
-        key = f"{paths.bronze_dir(CYCLE, file, 'MA')}2026-12-25.zip"
-        store.put(key, zip_of({name: body(name) for name in members}))
+        store.put(f"{paths.bronze_dir(CYCLE, file, 'MA')}2026-12-25.zip", zip_of(members))
     for file, response in RESPONSES.items():
         store.put(f"{paths.bronze_dir(CYCLE, file, 'MA')}2026-12-25.json", response)
 
@@ -77,7 +87,7 @@ def transform(store: R2, data_dir: Path) -> None:
 @pytest.fixture(scope="module")
 def silver(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[SilverTable, Rows]]:
     """The fixture's silver tables, transformed once: each row by its committee's or candidate's
-    id. Read only."""
+    id, a receipt by its OCPF item's. Read only."""
     store = empty_store(bucket_name("transform-ma"))
     work = tmp_path_factory.mktemp("transform-ma")
     put_bronze(store)
@@ -89,6 +99,10 @@ def silver(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[SilverTabl
         "committee": "committee_id",
         "candidate": "candidate_id",
         "candidate_committee_link": "committee_id",
+        "contribution": "source_record_id",
+        "committee_transfer": "source_record_id",
+        "contributor": "contributor_key",
+        "organization_receipt": "source_record_id",
     }
     assert marker.row_counts.keys() == keys.keys()
     with duckdb.connect() as con:
@@ -189,6 +203,116 @@ def test_a_segregated_fund_of_a_party_committee_names_no_candidate(
 ) -> None:
     assert silver["committee"]["MA-90301"]["candidate_id"] is None
     assert "MA-90301" not in silver["candidate_committee_link"]
+
+
+def test_each_item_is_counted_once_in_the_table_of_its_kind(
+    silver: dict[SilverTable, Rows],
+) -> None:
+    """In no table: 700010, a late contribution report's repeat of 700001; 700011, a lump of many
+    members' gifts; 700018, a reimbursement's sub-item; 700020, a payment on a
+    bank report; and the two other payments."""
+    assert {
+        table: {key: row["amount"] for key, row in silver[table].items()}
+        for table in ("contribution", "committee_transfer", "organization_receipt")
+    } == {
+        "contribution": {
+            "700001": Decimal(100),
+            "700002": Decimal(50),
+            "700007": Decimal(500),
+            "700008": Decimal(1000),
+            "700009": Decimal(80),
+            "700012": Decimal(-25),
+            "700016": Decimal(30),
+        },
+        "committee_transfer": {
+            "700003": Decimal(200),
+            "700013": Decimal(50),
+            "700021": Decimal(70),
+            "700022": Decimal(-40),
+        },
+        "organization_receipt": {
+            "700004": Decimal(25),
+            "700014": Decimal(60),
+            "700015": Decimal(15),
+            "700017": Decimal(45),
+            "700019": Decimal(10),
+        },
+    }
+
+
+def test_a_gift_has_its_giver_as_filed_and_the_federal_contributor_key(
+    silver: dict[SilverTable, Rows],
+) -> None:
+    gift = silver["contribution"]["700001"]
+
+    assert gift["contributor_name"] == "Sample, Sam"
+    assert gift["contributor_key"] == "SAMPLE, SAM|02199|EXAMPLE SCHOOL|TEACHER"
+    assert (gift["recipient_committee_id"], gift["candidate_id"]) == ("MA-90001", "MA-90001")
+    assert (gift["date"], gift["transaction_type"]) == (date(2024, 1, 15), "201")
+    assert (gift["report_type"], gift["file_num"], gift["donor_id"]) == ("60", 800001, None)
+    # A PAC raises for no candidate, and a suffix is out of the key.
+    in_kind = silver["contribution"]["700016"]
+    assert (in_kind["recipient_committee_id"], in_kind["candidate_id"]) == ("MA-90100", None)
+    assert in_kind["contributor_name"] == "Specimen, Alex Jr."
+    assert in_kind["contributor_key"] == "SPECIMEN, ALEX|02199||"
+
+
+def test_a_candidates_own_money_is_self_funding(silver: dict[SilverTable, Rows]) -> None:
+    """A gift in their own name, whatever its case and middle initial, a loan, and what they paid a
+    shop for the campaign, whose giver is the candidate and not the shop."""
+    rows = silver["contribution"]
+
+    assert {key for key, row in rows.items() if row["is_self_funding"]} == {
+        "700007",
+        "700008",
+        "700009",
+    }
+    out_of_pocket = rows["700009"]
+    assert out_of_pocket["contributor_name"] == "Specimen, Alex Jr."
+    assert out_of_pocket["contributor_city"] is None
+    assert out_of_pocket["memo_text"] == "Example Print Shop: Yard signs"
+
+
+def test_a_committee_gift_with_no_id_is_the_one_committees_it_names_or_an_organizations(
+    silver: dict[SilverTable, Rows],
+) -> None:
+    """No committee has 700014's name, two have 700019's, and 700015's is the recipient's own.
+    700021's id is the recipient's own, and 700022 is a refund that gives no first name."""
+    assert {
+        key: (row["from_committee_id"], row["to_committee_id"], row["candidate_id"], row["side"])
+        for key, row in silver["committee_transfer"].items()
+    } == {
+        "700003": ("MA-90100", "MA-90001", "MA-90001", "receipt"),
+        "700013": ("MA-90003", "MA-90001", "MA-90001", "receipt"),
+        "700021": ("MA-90100", "MA-90001", "MA-90001", "receipt"),
+        "700022": ("MA-90100", "MA-90001", "MA-90001", "receipt"),
+    }
+    assert {
+        key: row["organization_key"] for key, row in silver["organization_receipt"].items()
+    } == {
+        "700004": "EXAMPLE WIDGETS",
+        "700014": "EXAMPLETON FIREFIGHTERS PAC",
+        "700015": "FRIENDS OF PAT EXAMPLE",
+        "700017": "EXAMPLE WORKERS UNION",
+        "700019": "PLACEHOLDER FOR MAYOR",
+    }
+
+
+def test_a_contributor_is_each_key_of_a_contribution_with_its_net_amount(
+    silver: dict[SilverTable, Rows],
+) -> None:
+    """The refund names no employer, so it is a key of its own until resolution."""
+    assert {
+        key: (row["contribution_count"], row["amount_total"])
+        for key, row in silver["contributor"].items()
+    } == {
+        "SAMPLE, SAM|02199|EXAMPLE SCHOOL|TEACHER": (1, Decimal(100)),
+        "SAMPLE, SAM|02199||": (1, Decimal(-25)),
+        "SPECIMEN, ALEX|02199||": (2, Decimal(80)),
+        "SPECIMEN, ALEX|||": (1, Decimal(80)),
+        "EXAMPLE, PAT Q|02199||": (1, Decimal(500)),
+        "EXAMPLE, PAT|02199||": (1, Decimal(1000)),
+    }
 
 
 @pytest.mark.parametrize(

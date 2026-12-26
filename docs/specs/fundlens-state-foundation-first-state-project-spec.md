@@ -99,8 +99,8 @@ Regulator: the Office of Campaign and Political Finance (OCPF). Measured on 2026
 
 | Silver table | From | Notes |
 |---|---|---|
-| `contribution` | Items 201, 401; 206 and 332 as self-funding | A 201 or 401 in the candidate's own name is self-funding (2024: 232 deposit items, $111,391.57) |
-| `committee_transfer` | 202, 402, 209 | `Related_CPF_ID` names the giver on 3,665 of 2024's 4,967 items 202. One without it is a committee by name match, else an organization |
+| `contribution` | Items 201, 401; 206 and 332 as self-funding; less 305, a deposit report's refund of a card gift | A 201 or 401 in the candidate's own name is self-funding (2024: 232 deposit items, $111,391.57). A 332 names the shop the candidate paid, so its giver is the candidate |
+| `committee_transfer` | 202, 402, 209 | `Related_CPF_ID` names the giver on 3,665 of 2024's 4,967 items 202. One without it is a committee by name match, else an organization (2024: 140 and 1,160 of 1,302, and two on bank reports, NEU-3127). A 305 with no first name is read the same way |
 | `organization_receipt` | 203, 211, 403, 405 | ADR-0011 |
 | `operating_expenditure` | 311 from bank reports; 301–304, 307, 308, 310, 314, 316, 317 and 320 from periodic reports | Payee is `Clarified_Name` where filled (15,273 of 61,088 items 311), else `Name` |
 | `independent_expenditure` | 315; `outside_spending` type IE | §9 |
@@ -111,8 +111,10 @@ Never counted as money:
 
 - Late contribution reports (61) and their items: 102 of the 103 receipts on 2024's repeat another report's.
 - Sub-items (312, 318, 351, 354, 951, 952) and the reports that hold only them (63, 65, 66, 80, 90). As in EFD §5.2, the parent counts.
+- Anything on a bank report typed as a gift: three items in 2023–2026, each a payment the filer made.
 - Bank credits (801), savings activity (207, 7xx) and liabilities (5xx).
 - Interest and other non-contribution receipts (204, 205) are in the reported total and in no gift total.
+- What a candidate paid out of pocket as a loan (331), a loan forgiven (404, 406) and a segregated fund's receipts (230). A loan forgiven was a receipt when it was lent (2024's largest, DoorDash's, are items 211), except one lent as a 331.
 
 **Unitemized money**: items 210, 220 and 420, and a report's unitemized totals. An item 210 is a lump from many members ("Voluntary Contribution All $50 or Less"): never a contributor, never resolved.
 
