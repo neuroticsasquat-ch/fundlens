@@ -106,7 +106,7 @@ A transaction the regulator's bulk data holds on two or more rows, the same in e
 _Avoid_: duplicate, double-count, FEC duplicate
 
 **Reported total**:
-A figure a committee reported to the regulator as its own total for a cycle, taken from the regulator's summary of its reports: what it raised, spent, holds and owes. Kept as filed: never corrected, netted or added to itemized money. A candidate's is the reported totals of the committees raising for them, added up (before 2008, the regulator's own figure for the candidate), and a handoff's committee's are the second candidate's alone.
+A figure a committee reported to the regulator as its own total for a cycle, taken from the regulator's summary of its reports: what it raised, spent, holds and owes. Where a state's regulator publishes no such summary, the totals of the committee's own reports, added up so that each dollar counts once. Kept as filed: never corrected, netted or added to itemized money. A candidate's is the reported totals of the committees raising for them, added up (before 2008, the regulator's own figure for the candidate), and a handoff's committee's are the second candidate's alone.
 _Avoid_: FEC total, official total, actual total, summary figure
 
 **Itemized total**:
@@ -118,7 +118,7 @@ The share of a committee's reported itemized individual money that fundlens item
 _Avoid_: match rate, completeness, itemization rate, coverage dates (that is the reporting period)
 
 **Unitemized**:
-Individuals' gifts a committee reports only as one lump, because each giver's aggregate stayed at or under the regulator's itemization threshold ($200). A reported total, and the committee's alone: no donor's, in no itemized total and no donor figure.
+Individuals' gifts a committee reports only as one lump, because each giver's aggregate stayed at or under the regulator's itemization threshold ($200 federally). In a state's figures, all the money its reports itemize no giver for. A reported total, and the committee's alone: no donor's, in no itemized total and no donor figure.
 _Avoid_: small-dollar money (an itemized donor can be small, and twenty $50 gifts are not), small donors, under-$200 gifts
 
 **Reporting period**:

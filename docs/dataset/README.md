@@ -272,6 +272,18 @@ No files are published yet; they appear with the first snapshot that holds them.
   gift in the candidate's own name. A `332`'s `memo_text` names whom the candidate paid. A loan is
   counted as filed: some ballot measure committees report a corporation's loan as a `211`, and its
   repayment is spending, so does not net out here.
+- **Reported totals:** `reported_total` adds up a committee's own reports over the cycle, chosen
+  so that no two cover the same money. `source_file` says which: `year_end`, a year-end or closing report; `bank`, the
+  bank's monthly reports, for the months no year-end report covers; `periodic`, the reports of
+  committees that have neither. While a year is open its figures run to `period_end`, the last bank
+  report. `cash_on_hand_start` is worked back from the closing balance. `debts_owed_by` is null
+  when the latest report is a bank's, which lists no debts. An independent expenditure PAC has no
+  debts or closing cash until its year-end report, and a segregated fund has receipts alone.
+  `candidate_loans` are the candidate's, those made outside the account included. A committee that
+  opened a new account can have the old one's balance in its receipts again. The other columns are null: OCPF's reports do not split receipts by giver.
+  Receipts include interest, refunds and transfers from savings and leave out gifts in kind, so they
+  do not equal the gifts added up. A committee whose only reports are of deposits or of activity
+  outside its account has no row.
 - **Columns:** `report_type` is OCPF's report type (`60` a deposit report), `file_num` its report's
   id and `amendment_indicator` `A` or `N`. `entity_type`, `fec_line`, `image_num` and
   `conduit_committee_id` are null: OCPF has none.

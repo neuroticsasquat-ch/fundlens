@@ -105,7 +105,7 @@ Regulator: the Office of Campaign and Political Finance (OCPF). Measured on 2026
 | `operating_expenditure` | 311 from bank reports; 301–304, 307, 308, 310, 314, 316, 317 and 320 from periodic reports | Payee is `Clarified_Name` where filled (15,273 of 61,088 items 311), else `Name` |
 | `independent_expenditure` | 315; `outside_spending` type IE | §9 |
 | `electioneering_communication` | `outside_spending` type EC | §9 |
-| `reported_total` | Report totals: 11, 12 and 14, or the year's bank reports while no year-end exists; periodic reports summed for everyone else | Periodic reports cover consecutive periods and do not overlap |
+| `reported_total` | Report totals: 11, 12 and 14, and the bank reports of the months none of them covers; periodic reports summed for everyone else | Periodic reports cover consecutive periods and do not overlap, but an IEPAC's year-end (36, 37) holds its 7-day and 24-hour reports (64), which count only until it is filed. External activity reports (13) are not added: their money is paid into the account later (NEU-3128) |
 
 Never counted as money:
 
@@ -121,6 +121,23 @@ Never counted as money:
 **The cycle of an item** is its file's report year, as FEC's is its file's.
 
 **What 2024 shows**: bank reports equal year-end receipts within $1 at 951 of 957 committees, and year-end spending at 953. Deposits less card fees (319) and refunds (305) are within 1% of year-end receipts at 836, $34,262,690 against $34,224,440 in all. ZIP is filled on 98.1% of items 201, employer on 84.7%, and on 98.5% of those of $200 or more.
+
+**Reported totals, measured in NEU-3128** (files of 2026-12-25):
+
+- A year-end report can begin after the account did, and then leaves out the months before it. With those months' bank reports added, receipts equal the bank's within $1 at 1,701 of 1,711 accounts in 2023 and 1,560 of 1,562 in 2024. Without them it is 1,644 and 1,535.
+- A year-end report repeats its closing balance as its opening one (2,498 of 2,999), so opening cash is worked back from the closing balance.
+- A bank report gives no debts, so an open year has none. Neither does a 64: its figure is for its days (one committee's last of 2025 says $0, and its year-end report $181,114).
+- Two overlaps are left as filed, since only an item's free text tells them. An old account's balance on a transition-in report (15) can be paid into the new account as a receipt: 5 filers and $15,521.18 in the 2024 cycle, 5 and $10,556.95 in 2026's. A dissolution report can begin before the last year-end report ends: one filer, $2,292, in 2026's.
+- A segregated fund's receipts (62) are in its reported total and in no gift table.
+
+**An unfinished year** is judged through three months before its newest bank report. A bank reports a month within days of its end; one deposit report in ten is filed more than five weeks after its deposit, and two or three in a hundred more than three months after. Compared to the day, 2026 has 84% of committees within 1%, and 88% through August. A year-end report is compared in full.
+
+The check was replayed week by week over both cycles, reading only the reports filed by each week. The files give an amended report's last filing date alone, so it is missing from the replay until then, which makes the replay harsher than a real run. That set two limits:
+
+- Nothing is judged until the three-month mark reaches the cycle's first month, about the end of April. Before that at most 16 committees are left, those already dissolved, and one of them can fail a sound build.
+- The overall limit is 10% until the mark reaches the end of the cycle's first year, about April of the second. A few large deposits filed late are over 1% of the little money there is: the worst week was 4.9%. From then on it is 1%, and the worst week was 0.9%.
+
+At least 85% within 1% held in every week judged.
 
 **Older years** are measured before they are built (§10): legislators appear in the bank-reported lists only from 2020.
 
@@ -171,7 +188,7 @@ Ballot measure committees reported $47.5M of receipts in 2024, more than the $35
 | Check | How | When |
 |---|---|---|
 | Federal data is untouched | Rebuild federal gold on the new layout from the live builds; every table equals live gold's, the added columns aside | By hand, in the foundation's own tickets. No waiting |
-| A committee's items match its reported total | Silver check: within 1% for at least 85% of bank-reported committees, and within 1% overall. 2024 gives 87% and 0.1% | Asserted by the pipeline in every build |
+| A committee's items match its reported total | Silver check: within 1% for at least 85% of the bank-reported committees with a deposit report, and within 1% over all of them. The 2024 cycle gives 89.0% and 0.06%, and 2026's 88.4% and 0.05%, judged as §5 says, which allows 10% overall until the cycle's first year is settled | Asserted by the pipeline in every build |
 | A dollar is counted once | Silver checks: no item in two tables; none from a type 61 or sub-item report | Asserted by the pipeline in every build |
 | Measure totals | Each side against the API's figure | Asserted by the pipeline in every build |
 | Donor joins | §8's sample | One sitting, before the publish that joins them |

@@ -1,6 +1,7 @@
 """`fundlens transform --jurisdiction MA` over the invented OCPF files of `tests/fixtures/ocpf/`, in
 MinIO (state foundation spec §3.2, §6; NEU-3125), and `fundlens seats --jurisdiction MA` over the
-same (NEU-3126). The receipts of each kind, counted once, are NEU-3127's."""
+same (NEU-3126). The receipts of each kind, counted once, are NEU-3127's, and the reported totals
+NEU-3128's."""
 
 from collections.abc import Iterator
 from datetime import UTC, date, datetime
@@ -103,6 +104,7 @@ def silver(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[SilverTabl
         "committee_transfer": "source_record_id",
         "contributor": "contributor_key",
         "organization_receipt": "source_record_id",
+        "reported_total": "committee_id",
     }
     assert marker.row_counts.keys() == keys.keys()
     with duckdb.connect() as con:
@@ -313,6 +315,72 @@ def test_a_contributor_is_each_key_of_a_contribution_with_its_net_amount(
         "EXAMPLE, PAT Q|02199||": (1, Decimal(500)),
         "EXAMPLE, PAT|02199||": (1, Decimal(1000)),
     }
+
+
+def test_a_committees_reported_total_is_its_own_reports(silver: dict[SilverTable, Rows]) -> None:
+    """90001's year-end report, whose opening balance repeats its closing one; 90003's bank report
+    of 2023, which no year-end report closed, and its year-end report of 2024, whose December bank
+    report is not added; and the periodic report of 90100, a PAC, with a lump of small gifts."""
+
+    def figures(committee: str) -> dict[str, object]:
+        row = silver["reported_total"][committee]
+        return {
+            name: value
+            for name, value in row.items()
+            if value is not None and name not in ("cycle", "source", "jurisdiction", "committee_id")
+        }
+
+    assert figures("MA-90001") == {
+        "source_file": "year_end",
+        "period_start": date(2024, 1, 1),
+        "period_end": date(2024, 1, 31),
+        "receipts": Decimal(2015),
+        "disbursements": Decimal(75),
+        "cash_on_hand_start": Decimal(50),
+        "cash_on_hand_end": Decimal(1990),
+        "debts_owed_by": Decimal(1000),
+        "individual_unitemized": Decimal(0),
+        "candidate_loans": Decimal(1000),
+    }
+    assert figures("MA-90003") == {
+        "source_file": "year_end+bank",
+        "period_start": date(2023, 6, 1),
+        "period_end": date(2024, 12, 31),
+        "receipts": Decimal(100),
+        "disbursements": Decimal(30),
+        "cash_on_hand_start": Decimal(5),
+        "cash_on_hand_end": Decimal(75),
+        "debts_owed_by": Decimal(0),
+        "individual_unitemized": Decimal(100),
+        "candidate_loans": Decimal(0),
+    }
+    assert figures("MA-90100") == {
+        "source_file": "periodic",
+        "period_start": date(2024, 1, 1),
+        "period_end": date(2024, 1, 31),
+        "receipts": Decimal(300),
+        "disbursements": Decimal(40),
+        "cash_on_hand_start": Decimal(10),
+        "cash_on_hand_end": Decimal(270),
+        "debts_owed_by": Decimal(0),
+        "individual_unitemized": Decimal(300),
+        "candidate_loans": Decimal(0),
+    }
+
+
+def test_a_deposit_report_missing_from_the_files_fails_the_build(store: R2, tmp_path: Path) -> None:
+    """90001's gifts are on it, and their year-end report still counts them."""
+    [deposit] = [
+        line
+        for line in fixture("reports.txt").splitlines(keepends=True)
+        if line.startswith(b"800001\t")
+    ]
+    put_bronze(store, edits={"reports.txt": (deposit, b"")})
+
+    with pytest.raises(ChecksFailed, match="silver_reported_total_receipts.sql"):
+        transform(store, tmp_path)
+
+    assert store.list_keys("silver/") == []
 
 
 @pytest.mark.parametrize(
