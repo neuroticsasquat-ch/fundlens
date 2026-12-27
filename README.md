@@ -135,7 +135,7 @@ Worker). `task prod:check` validates both compose files, as CI does. The first d
 ## CI and dependency updates
 
 `.github/workflows/ci.yml` calls the shared workflows in `neuroticsasquat-ch/workflows` (`@v1`) on
-every PR and push to `main`. They run on the runner, not in the dev containers: `python` (ruff,
+every PR, not again on `main`. They run on the runner, not in the dev containers: `python` (ruff,
 pyright, the Alembic head and drift checks and the whole pytest suite against Postgres 18 and the
 MinIO that `.github/ci/setup.sh` starts), `js` (oxlint, `tsc -b`, vitest and the build, only when
 `frontend/` or the workflow changes) and `image` (builds the prod image, checks it doesn't run as
