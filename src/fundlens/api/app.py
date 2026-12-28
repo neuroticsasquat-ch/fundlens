@@ -15,6 +15,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from fundlens import __version__
+from fundlens import states as state_packages
 from fundlens.api.cache import CacheHeaders, TtlCache, read_build_id
 from fundlens.api.cors import DefaultAllowOrigin
 from fundlens.api.dataset import DatasetIndex
@@ -52,6 +53,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.build_ids = TtlCache(partial(read_build_id, pool))
             live_builds = TtlCache(partial(read_live_builds, pool))
             app.state.itemized = ItemizedReader(settings.data_dir, live_builds.get)
+            app.state.state_itemized = {
+                code: app.state.itemized.of_state(
+                    code, TtlCache(partial(read_live_builds, pool, code)).get
+                )
+                for code in state_packages.STATES
+            }
             app.state.dataset = DatasetIndex(
                 R2.from_settings(settings, bucket=settings.r2_public_bucket)
             )

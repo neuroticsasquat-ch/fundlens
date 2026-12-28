@@ -3,11 +3,13 @@ Parquet by in-process DuckDB (ADR-0006, spec §7.2).
 
 Postgres holds only aggregates; "what did this committee or candidate actually receive" is a row
 list scanned out of one silver partition, `silver/contribution/cycle=<c>/build=<b>/`, where
-`<b>` is the cycle's live build in `gold.meta.cycles`. "What did this donor give" is scanned out of
-one `bucket=<donor_id % 256>` directory of that partition, in one cycle or, one bucket per cycle,
-in all of them. "What did this committee spend for and against candidates" is a row list scanned
-out of `silver/independent_expenditure/cycle=<c>/build=<b>/` the same way, and "what did this
-committee pay for" out of `silver/operating_expenditure/`'s (every-FEC-dollar spec §5), each
+`<b>` is the cycle's live build in `gold.meta.cycles`. A state's partitions and live builds are its
+own (`silver/contribution/jurisdiction=<ST>/cycle=<c>/…`, `gold.meta.jurisdictions`), and so is the
+`ItemizedReader` that reads them (state foundation spec §3.4). "What did this donor give" is scanned
+out of one `bucket=<donor_id % 256>` directory of that partition, in one cycle or, one bucket per
+cycle, in all of them. "What did this committee spend for and against candidates" is a row list
+scanned out of `silver/independent_expenditure/cycle=<c>/build=<b>/` the same way, and "what did
+this committee pay for" out of `silver/operating_expenditure/`'s (every-FEC-dollar spec §5), each
 sub-item nested under its parent. Every request is a filtered, ordered, limited scan: never an
 aggregate.
 
@@ -23,7 +25,7 @@ build live when it gets there.
 
 A live build transformed before a backfill-pending table existed (`paths.BACKFILL_PENDING`,
 every-FEC-dollar spec §2) has no partition of it: a page of that table there is empty, as gold
-reads the cycle as having no rows of it.
+reads the cycle as having no rows of it. So is one of a table a state's live build does not hold.
 
 A row's `donor_id` is NULL on a build loaded before donors were resolved, whose files have no such
 column at all. Only a yes is kept: `resolve` adds the column to a build in place, even a live one,
@@ -302,27 +304,42 @@ class Scan:
         return query, params
 
 
-def read_live_builds(pool: Pool) -> dict[int, str]:
-    """Each cycle's live silver build, from `gold.meta.cycles`.
+def read_live_builds(pool: Pool, jurisdiction: str = paths.FEDERAL) -> dict[int, str]:
+    """Each of the jurisdiction's cycles' live silver build, from `gold.meta`: `cycles`, or a
+    state's entry of `jurisdictions`, empty for one gold does not hold.
 
     An `UndefinedTable` before the first publish propagates, and the API answers it with a 503.
     """
     with pool.connection() as conn:
-        row = conn.execute("SELECT cycles FROM gold.meta").fetchone()
+        # Read whole: a gold loaded before states has no `jurisdictions` column.
+        row = conn.execute("SELECT to_jsonb(meta) FROM gold.meta AS meta").fetchone()
     if row is None:
         return {}
-    cycles: Mapping[str, Mapping[str, str]] = row[0]
+    cycles: Mapping[str, Mapping[str, str]] = (
+        row[0]["cycles"]
+        if jurisdiction == paths.FEDERAL
+        else row[0].get("jurisdictions", {}).get(jurisdiction, {})
+    )
     return {int(cycle): entry["build_id"] for cycle, entry in cycles.items()}
 
 
 class ItemizedReader:
-    """One DuckDB database per process; each read takes a cursor of its own, since the routes
+    """One jurisdiction's itemized rows. One DuckDB database per process, which a state's reader
+    shares with the federal one (`of_state`); each read takes a cursor of its own, since the routes
     run in a thread pool and a DuckDB connection is not safe to share between threads."""
 
-    def __init__(self, data_dir: Path, live_builds: Callable[[], Mapping[int, str]]) -> None:
+    def __init__(
+        self,
+        data_dir: Path,
+        live_builds: Callable[[], Mapping[int, str]],
+        *,
+        jurisdiction: str = paths.FEDERAL,
+        db: duckdb.DuckDBPyConnection | None = None,
+    ) -> None:
         self._data_dir = data_dir
         self._live_builds = live_builds
-        self._db = duckdb.connect(
+        self._jurisdiction = jurisdiction
+        self._db = db or duckdb.connect(
             config={
                 "memory_limit": MEMORY_LIMIT,
                 "threads": THREADS,
@@ -337,11 +354,19 @@ class ItemizedReader:
         # one to them in place but `donor_id`, which `_with_donor_id` asks after.
         self._columns: dict[tuple[SilverTable, int, str], frozenset[str]] = {}
 
+    def of_state(
+        self, jurisdiction: str, live_builds: Callable[[], Mapping[int, str]]
+    ) -> "ItemizedReader":
+        """A reader of a state's rows on this one's database, which closes with it."""
+        return ItemizedReader(self._data_dir, live_builds, jurisdiction=jurisdiction, db=self._db)
+
     def close(self) -> None:
         self._db.close()
 
     def partition(self, cycle: int, build_id: str, table: SilverTable = "contribution") -> Path:
-        return paths.local_path(self._data_dir, paths.silver_partition(table, cycle, build_id))
+        return paths.local_path(
+            self._data_dir, paths.silver_partition(table, cycle, build_id, self._jurisdiction)
+        )
 
     def contributions(
         self,
@@ -529,7 +554,8 @@ class ItemizedReader:
         for each, build_id in builds.items():
             self._partition(each, build_id, after)
             bucket = paths.local_path(
-                self._data_dir, paths.silver_bucket(each, build_id, donor_id % paths.BUCKETS)
+                self._data_dir,
+                paths.silver_bucket(each, build_id, donor_id % paths.BUCKETS, self._jurisdiction),
             )
             # A cycle none of the bucket's donors gave in has no directory for it.
             files += sorted(str(part) for part in bucket.glob("*.parquet"))
@@ -572,13 +598,14 @@ class ItemizedReader:
         self, cycle: int, build_id: str, after: Cursor | None, table: SilverTable
     ) -> bool:
         """Whether `cycle`'s live `build_id` was transformed before backfill-pending `table`
-        existed: on the volume, its `contribution` partition there and no partition of `table`.
+        existed, or is a state's, which holds only the kinds of money loaded for it: on the volume,
+        its `contribution` partition there and no partition of `table`.
 
         A cursor's build had the table, since its first page had rows: one gone since is pruned.
         """
         return (
             after is None
-            and table in paths.BACKFILL_PENDING
+            and (table in paths.BACKFILL_PENDING or self._jurisdiction != paths.FEDERAL)
             and not self.partition(cycle, build_id, table).is_dir()
             and self.partition(cycle, build_id).is_dir()
         )

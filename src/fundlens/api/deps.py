@@ -1,12 +1,13 @@
 """Request dependencies: what a route is handed instead of reaching into `app.state`."""
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Annotated
 
 from fastapi import Depends, Request
 from psycopg import Connection
 from psycopg.rows import TupleRow
 
+from fundlens import paths
 from fundlens.api.dataset import DatasetIndex
 from fundlens.api.itemized import PAGE_SIZE, ItemizedReader
 from fundlens.load.db import Pool
@@ -31,6 +32,19 @@ def get_itemized(request: Request) -> ItemizedReader:
     return request.app.state.itemized
 
 
+def get_itemized_of(
+    request: Request, federal: Annotated[ItemizedReader, Depends(get_itemized)]
+) -> Callable[[str], ItemizedReader]:
+    """The itemized reader of a jurisdiction: a candidate's or committee's own, by its row."""
+
+    def of(jurisdiction: str) -> ItemizedReader:
+        if jurisdiction == paths.FEDERAL:
+            return federal
+        return request.app.state.state_itemized[jurisdiction]
+
+    return of
+
+
 def get_dataset(request: Request) -> DatasetIndex:
     return request.app.state.dataset
 
@@ -44,5 +58,6 @@ PoolDep = Annotated[Pool, Depends(get_pool)]
 Conn = Annotated[Connection[TupleRow], Depends(get_conn)]
 AppSettings = Annotated[Settings, Depends(get_app_settings)]
 Itemized = Annotated[ItemizedReader, Depends(get_itemized)]
+ItemizedOf = Annotated[Callable[[str], ItemizedReader], Depends(get_itemized_of)]
 DatasetDep = Annotated[DatasetIndex, Depends(get_dataset)]
 PageSize = Annotated[int, Depends(get_page_size)]

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { RACES } from "../test/fixtures";
-import { officeLabel, raceLabel, raceSlugLabel, stateName } from "./states";
+import { isOffice, officeLabel, raceLabel, raceSlugLabel, stateName } from "./states";
 
 describe("race labels", () => {
   it("labels the five fixture races within their office", () => {
@@ -28,6 +28,12 @@ describe("race labels", () => {
     expect(stateName("US")).toBe("United States");
     expect(stateName("ZZ")).toBe("ZZ");
     expect(officeLabel("S")).toBe("Senate");
+  });
+
+  it("tells a federal office from a word only a state has", () => {
+    expect(["H", "S", "P"].every(isOffice)).toBe(true);
+    expect(isOffice("mayor")).toBe(false);
+    expect(isOffice("toString")).toBe(false);
   });
 
   it("labels a race from its slug, and shows a slug it cannot read as itself", () => {

@@ -71,9 +71,11 @@ def test_a_cursor_we_did_not_issue_is_refused(token: str) -> None:
         Cursor.decode(token)
 
 
-def write_partition(data_dir: Path, *, donor_id: bool) -> None:
+def write_partition(data_dir: Path, *, donor_id: bool, jurisdiction: str = paths.FEDERAL) -> None:
     """One contribution to C00800103 in the 2024 build, with a `donor_id` column or none."""
-    partition = paths.local_path(data_dir, paths.silver_partition("contribution", 2024, BUILD))
+    partition = paths.local_path(
+        data_dir, paths.silver_partition("contribution", 2024, BUILD, jurisdiction)
+    )
     partition.mkdir(parents=True, exist_ok=True)
     values = {
         "cycle": "2024",
@@ -117,6 +119,26 @@ def test_a_live_build_that_lacks_a_backfill_pending_table_has_no_rows_of_it(
 
     assert (page.rows, page.next_cursor) == ([], None)
     reader.close()
+
+
+def test_a_states_reader_reads_its_own_partitions_and_no_rows_of_a_table_it_lacks(
+    tmp_path: Path,
+) -> None:
+    federal = ItemizedReader(tmp_path, lambda: {2024: BUILD})
+    state = federal.of_state("XX", lambda: {2024: BUILD})
+    write_partition(tmp_path, donor_id=False, jurisdiction="XX")
+
+    gifts = state.contributions(2024, "recipient_committee_id", "C00800103", cursor=None)
+    spending = state.operating_expenditures(
+        2024, "C00800103", category=None, sort="date", cursor=None
+    )
+
+    assert [row["amount"] for row in gifts.rows] == [100]
+    # A state's build holds only the kinds of money loaded for it.
+    assert (spending.rows, spending.next_cursor) == ([], None)
+    with pytest.raises(FileNotFoundError):
+        federal.contributions(2024, "recipient_committee_id", "C00800103", cursor=None)
+    federal.close()
 
 
 def test_a_live_build_missing_from_the_volume_is_no_empty_page(tmp_path: Path) -> None:

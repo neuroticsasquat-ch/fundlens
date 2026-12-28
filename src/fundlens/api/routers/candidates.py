@@ -16,7 +16,7 @@ from psycopg.rows import TupleRow, dict_row
 
 from fundlens.api.bundlers import BUNDLER_COLUMNS, read_bundlers
 from fundlens.api.contributions import CursorParam, CycleParam, contributions_page
-from fundlens.api.deps import Conn, Itemized, PageSize
+from fundlens.api.deps import Conn, ItemizedOf, PageSize
 from fundlens.api.loans import LOAN_COLUMNS, read_loans
 from fundlens.api.outside_spending import outside_spending_columns, pop_outside_spending
 from fundlens.api.reported import pop_reported, reported_columns
@@ -180,7 +180,7 @@ def get_candidate(conn: Conn, request: Request, candidate_id: str) -> Candidate 
 )
 def get_candidate_contributions(
     conn: Conn,
-    itemized: Itemized,
+    itemized_of: ItemizedOf,
     page_size: PageSize,
     request: Request,
     candidate_id: str,
@@ -190,10 +190,15 @@ def get_candidate_contributions(
     """The contributions the candidate's principal and authorized committees received in
     `cycle`, newest first."""
     found = conn.execute(
-        "SELECT 1 FROM gold.candidate WHERE candidate_id = %s", (candidate_id,)
+        "SELECT jurisdiction FROM gold.candidate WHERE candidate_id = %s", (candidate_id,)
     ).fetchone()
     if found is None:
         return redirect(conn, candidate_id, request, "/contributions")
     return contributions_page(
-        itemized, "candidate_id", candidate_id, cycle=cycle, cursor=cursor, page_size=page_size
+        itemized_of(found[0]),
+        "candidate_id",
+        candidate_id,
+        cycle=cycle,
+        cursor=cursor,
+        page_size=page_size,
     )
