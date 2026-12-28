@@ -5,7 +5,9 @@ Gold holds every cycle of every jurisdiction, so a load of one build rebuilds al
 loaded cycle of its jurisdiction from that build, every other from the build it is live from
 (`markers/live.json`, which `publish` rewrites, or, before any publish has written it, the live
 `gold.meta.cycles`, federal alone). A state's build sits beside the federal ones, never in place of
-one, so a state loads only where a federal build is live. DuckDB
+one, so a state loads only where a federal build is live. The weekly run's federal load also takes
+the states it has just built, each from the build of the same id (`with_states`, state foundation
+spec §3.5). DuckDB
 computes every gold table from those silver partitions (`sql/gold/NN_<table>.sql`, in filename
 order, reading the views `silver.<table>`, each over every cycle's partition, `handoff`, the
 vendored handoffs, and `payee_no_page`, the payee keys with no page), runs
@@ -39,7 +41,7 @@ import io
 import logging
 import shutil
 import time
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -428,7 +430,7 @@ def _meta_cycles(
     live: Mapping[str, Mapping[int, Mapping[str, Any]]],
     *,
     held: Sequence[tuple[SilverTable, str, int]],
-    loaded: tuple[str, int],
+    loaded: Collection[tuple[str, int]],
 ) -> dict[str, dict[str, dict[str, Any]]]:
     """`meta`'s entry for each jurisdiction's cycles: its build and source download dates, and,
     for a state, the silver `tables` its build holds, which `/v1/states` reads.
@@ -441,7 +443,7 @@ def _meta_cycles(
         entries[jurisdiction] = {}
         for cycle, build in sorted(cycles.items()):
             carried = live.get(jurisdiction, {}).get(cycle, {})
-            if (jurisdiction, cycle) != loaded and carried.get("build_id") == build:
+            if (jurisdiction, cycle) not in loaded and carried.get("build_id") == build:
                 dates = carried["source_dates"]
             elif jurisdiction == paths.FEDERAL:
                 dates = _source_dates(store, cycle)
@@ -584,10 +586,11 @@ def load(
     limits: Limits,
     conn: Connection[TupleRow],
     jurisdiction: str = paths.FEDERAL,
+    with_states: Collection[str] = (),
 ) -> Loaded:
     """Build `gold_build` from build `build_id` of `jurisdiction`'s `cycle` (the newest
-    transformed one when None) and every other live build of every jurisdiction; write the
-    `loaded` marker for `build_id`.
+    transformed one when None), the build of that same id of `cycle` for each of `with_states`, and
+    every other live build of every jurisdiction; write the `loaded` marker of each build loaded.
 
     A build lacking a backfill-pending table reads as having no rows of it, the loaded build
     like every other, as a state's does any table it has no model for; when no build has one,
@@ -620,7 +623,9 @@ def load(
         raise FileNotFoundError(
             f"no federal build is live: load and publish one before {jurisdiction}'s"
         )
-    builds[jurisdiction] = builds.get(jurisdiction, {}) | {cycle: build_id}
+    loading = [jurisdiction, *with_states]
+    for whose in loading:
+        builds[whose] = builds.get(whose, {}) | {cycle: build_id}
     # Federal first, so its columns lead each view.
     builds = dict(sorted(builds.items(), key=lambda item: (item[0] != paths.FEDERAL, item[0])))
     # Every table of `INPUTS`, with no partitions when no build has it.
@@ -660,7 +665,9 @@ def load(
                 [(rows,)] = con.execute(f"SELECT count(*) FROM {table}").fetchall()
                 row_counts[table] = rows
         aggregate_s = time.monotonic() - aggregate_started
-        entries = _meta_cycles(store, builds, live, held=held, loaded=(jurisdiction, cycle))
+        entries = _meta_cycles(
+            store, builds, live, held=held, loaded=[(whose, cycle) for whose in loading]
+        )
         # DIME scores federal resolution.
         quality = _quality(conn, store, builds.get(paths.FEDERAL, {}), model.live_version(store))
         copy_started = time.monotonic()
@@ -678,14 +685,17 @@ def load(
     finally:
         shutil.rmtree(work, ignore_errors=True)
     row_counts["meta"] = 1
-    markers.write(
-        "loaded",
-        store,
-        cycle=cycle,
-        build_id=build_id,
-        started_at=started_at,
-        finished_at=datetime.now(UTC),
-        row_counts=row_counts,
-        jurisdiction=jurisdiction,
-    )
+    finished_at = datetime.now(UTC)
+    # The run's own last: it is the one `run` skips the load on.
+    for whose in reversed(loading):
+        markers.write(
+            "loaded",
+            store,
+            cycle=cycle,
+            build_id=build_id,
+            started_at=started_at,
+            finished_at=finished_at,
+            row_counts=row_counts,
+            jurisdiction=whose,
+        )
     return Loaded(build_id, row_counts, quality, aggregate_s, copy_s)

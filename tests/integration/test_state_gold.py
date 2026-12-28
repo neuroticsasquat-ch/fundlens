@@ -192,30 +192,6 @@ def register_state(env: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(scope="module")
-def federal_live(
-    resolved_snapshot: Snapshot,
-    migrated_template: str,
-    tmp_path_factory: pytest.TempPathFactory,
-) -> Iterator[Snapshot]:
-    """The resolved federal fixture loaded and published, for each state's load to start from."""
-
-    def steps(env: pytest.MonkeyPatch) -> None:
-        env.setenv("DUCKDB_MEMORY_LIMIT", MEMORY_LIMIT)
-        get_settings.cache_clear()
-        first = load()
-        assert first.exit_code == 0, first.output
-        publish("--cycle", "2024")
-
-    yield from build_snapshot(
-        "federal-live",
-        tmp_path_factory,
-        template=migrated_template,
-        steps=steps,
-        parent=resolved_snapshot,
-    )
-
-
-@pytest.fixture(scope="module")
 def staged_state(
     federal_live: Snapshot,
     migrated_template: str,

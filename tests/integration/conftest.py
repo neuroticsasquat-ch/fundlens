@@ -24,6 +24,7 @@ from alembic.config import Config
 from botocore.exceptions import ClientError
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
+from typer.testing import CliRunner
 
 from fundlens import cli
 from fundlens.r2 import R2
@@ -265,7 +266,7 @@ def build_snapshot(
             store.delete_prefix("")
 
 
-# The three rungs below import their steps inside their bodies, as `published` does: the test
+# The rungs below import their steps inside their bodies, as `published` does: the test
 # modules that hold them import this one.
 
 
@@ -308,6 +309,33 @@ def resolved_snapshot(
         template=migrated_template,
         steps=steps,
         parent=transformed_snapshot,
+    )
+
+
+@pytest.fixture(scope="session")
+def federal_live(
+    resolved_snapshot: Snapshot,
+    migrated_template: str,
+    tmp_path_factory: pytest.TempPathFactory,
+) -> Iterator[Snapshot]:
+    """`resolved_snapshot` loaded and published, for each state's load to start from."""
+    from tests.integration.test_load import load
+    from tests.integration.test_resolve import MEMORY_LIMIT
+
+    def steps(env: pytest.MonkeyPatch) -> None:
+        env.setenv("DUCKDB_MEMORY_LIMIT", MEMORY_LIMIT)
+        get_settings.cache_clear()
+        loaded = load()
+        assert loaded.exit_code == 0, loaded.output
+        published = CliRunner().invoke(cli.app, ["publish", "--cycle", "2024"])
+        assert published.exit_code == 0, published.output
+
+    yield from build_snapshot(
+        "federal-live",
+        tmp_path_factory,
+        template=migrated_template,
+        steps=steps,
+        parent=resolved_snapshot,
     )
 
 

@@ -10,8 +10,9 @@ load holds 2024 only once 2024 is published.
 **What readers see until later milestones:** receipts, without donors, ballot measures or spending. Every page
 says so.
 
-**Not in this runbook:** building Massachusetts every week (NEU-3133). Until then the weekly run carries the two
-published builds forward unchanged. Cycles before 2024 are not covered either.
+**Not in this runbook:** the weekly run, which since NEU-3133 builds the current cycle of a state that is live
+([weekly.md](weekly.md#massachusetts)). Any other cycle it carries forward unchanged. Cycles before 2024 are not
+covered either.
 
 ## Before you start
 
@@ -433,6 +434,9 @@ states
 one further back.
 
 ### Take Massachusetts out altogether
+
+The weekly run then leaves it out too: it builds only a state with a live build. Pause `fundlens/state-ma` in Kuma, or it
+goes down 7.5 days after its last push.
 
 For when `gold_prev` also holds Massachusetts: both cycles must go, or a weekly run has published since. Take the
 state out of `live.json`, then load and publish the current federal cycle from the build already live. About an

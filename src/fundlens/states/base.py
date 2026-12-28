@@ -12,6 +12,7 @@ from typing import Literal, Protocol
 import duckdb
 
 from fundlens import paths
+from fundlens.heartbeat import JobFamily
 from fundlens.r2 import R2
 from fundlens.settings import Settings
 
@@ -82,6 +83,8 @@ class State:
     # connection; and `race`, in its silver columns, which `seats` writes.
     register: Callable[[duckdb.DuckDBPyConnection, Inputs], None] | None = None
     extract: Extract | None = None
+    # The push monitor the weekly run reports its build to (spec §3.5); None reports to none.
+    monitor: JobFamily | None = None
 
     def __post_init__(self) -> None:
         paths.check_jurisdiction(self.code)

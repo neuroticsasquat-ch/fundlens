@@ -55,6 +55,24 @@ def test_read_returns_what_write_wrote(store: R2) -> None:
     assert markers.read("loaded", store, cycle=2024, build_id=BUILD) == written
 
 
+def test_a_marker_names_the_responses_a_states_extract_did_not_keep(store: R2) -> None:
+    written = markers.write(
+        "extracted",
+        store,
+        cycle=2026,
+        build_id=STATE_BUILD,
+        started_at=STARTED,
+        finished_at=FINISHED,
+        row_counts={},
+        jurisdiction="MA",
+        not_kept=("districts",),
+    )
+
+    read = markers.read("extracted", store, cycle=2026, build_id=STATE_BUILD, jurisdiction="MA")
+    assert read == written
+    assert written.not_kept == ("districts",)
+
+
 def test_a_step_that_has_not_finished_has_no_marker(store: R2) -> None:
     markers.write(
         "extracted",

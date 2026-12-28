@@ -96,5 +96,9 @@ def test_a_year_not_begun_has_no_year_file() -> None:
 
     assert "reports_2027" in names
     assert "reports_2028" not in names
-    # The API answers for a year with nothing in it yet.
+    # The API answers for a year with nothing in it yet, but refuses its ballot flags.
     assert "special_elections_2028" in names
+    assert "ballot_measures_2028" in names
+    flags = {name for name in names if name.startswith("ballot_flags")}
+    assert len(flags) == 4
+    assert all(name.endswith("_2027") for name in flags)

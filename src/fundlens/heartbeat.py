@@ -20,8 +20,9 @@ from fundlens.settings import Settings
 
 log = logging.getLogger(__name__)
 
-# The job families with a push monitor of their own: `fundlens/weekly` and `fundlens/publish`.
-JobFamily = Literal["weekly", "publish"]
+# The job families with a push monitor of their own: `fundlens/weekly`, `fundlens/publish`, and one
+# per state the weekly run builds (`states.State.monitor`), `fundlens/state-ma`.
+JobFamily = Literal["weekly", "publish", "state_ma"]
 
 # Kuma stores the message whole; a traceback's worth of it helps nobody in an alert.
 MAX_MESSAGE = 250
@@ -92,6 +93,7 @@ def heartbeat_for(
     secret = {
         "weekly": settings.kuma_push_weekly,
         "publish": settings.kuma_push_publish,
+        "state_ma": settings.kuma_push_state_ma,
         None: None,
     }[family]
     return Heartbeat(secret.get_secret_value() if secret else None, send=send)

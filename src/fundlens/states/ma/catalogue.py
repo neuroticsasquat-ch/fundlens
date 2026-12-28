@@ -195,13 +195,16 @@ _YEARLY: tuple[tuple[str, str, Callable[[object], int]], ...] = (
     ("ballot_flags_council", "reports/cc/ytd/{year}?onBallot=true", _wrapped_flags),
     ("special_elections", "reports/specialelections/{year}", _special_elections),
 )
+# Refused with a 400 for a year not begun, where the others answer with an empty list (2026-12-28).
+_BEGUN_ONLY = "ballot_flags_"
 
 
 def files(cycle: int, this_year: int) -> list[BulkZip | ApiFile]:
     """Every file of `cycle`'s bronze as of `this_year`, the bulk zips first.
 
     Its two years' files of reports, but none for a year not begun, which OCPF has not published;
-    the filers and outside spending as they stand; and each API response of both years.
+    the filers and outside spending as they stand; and each API response of both years, but no
+    ballot flags for a year not begun, which the API refuses.
     """
     years = (cycle - 1, cycle)
     year_members = {"reports.txt": _REPORTS, "report-items.txt": _REPORT_ITEMS}
@@ -221,6 +224,7 @@ def files(cycle: int, this_year: int) -> list[BulkZip | ApiFile]:
         ApiFile(f"{name}_{year}", path.format(year=year), records)
         for name, path, records in _YEARLY
         for year in years
+        if year <= this_year or not name.startswith(_BEGUN_ONLY)
     ]
     return [
         *reports,

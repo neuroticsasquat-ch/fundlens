@@ -2,7 +2,8 @@
 
 A marker says one step finished for one build of one cycle; `run` skips a step whose marker
 exists, which is what lets a crashed run resume with `--build-id`. Its JSON is the M1 shared
-contract: `{build_id, step, cycle, started_at, finished_at, row_counts, duration_s}`.
+contract: `{build_id, step, cycle, started_at, finished_at, row_counts, duration_s}`, and, on a
+state's `extracted` marker alone, `not_kept` when an API response was not kept.
 
 The manifest, `markers/live.json`, is `{"cycles": {"<cycle>": "<build_id>", …}, "jurisdictions":
 {"<ST>": {"<cycle>": "<build_id>", …}}}`: the build of each cycle that the live `gold` was loaded
@@ -34,6 +35,9 @@ class Marker(BaseModel):
     # Rows written, per table the step wrote.
     row_counts: dict[str, int]
     duration_s: float
+    # The files whose response a state's extract did not keep, and read an earlier copy of (state
+    # foundation spec §4). In the JSON only when there are some.
+    not_kept: tuple[str, ...] = ()
 
 
 def write(
@@ -46,6 +50,7 @@ def write(
     finished_at: datetime,
     row_counts: dict[str, int],
     jurisdiction: str = FEDERAL,
+    not_kept: tuple[str, ...] = (),
 ) -> Marker:
     """Record that `step` finished; the marker written."""
     marker = Marker(
@@ -56,9 +61,10 @@ def write(
         finished_at=finished_at,
         row_counts=row_counts,
         duration_s=(finished_at - started_at).total_seconds(),
+        not_kept=not_kept,
     )
     key = paths.marker(cycle, build_id, step, jurisdiction)
-    store.put(key, marker.model_dump_json().encode())
+    store.put(key, marker.model_dump_json(exclude_defaults=True).encode())
     return marker
 
 
