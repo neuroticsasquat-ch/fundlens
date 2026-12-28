@@ -29,6 +29,7 @@ STATES: dict[str, State] = {
                 "contribution",
                 "committee_transfer",
                 "organization_receipt",
+                "ballot_measure",
                 "operating_expenditure",
                 "independent_expenditure",
                 "electioneering_communication",

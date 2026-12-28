@@ -1,4 +1,4 @@
-import type { MoneyKind } from "../api/client";
+import type { CoverageKind } from "../api/client";
 import { stateName } from "./states";
 
 /** The federal jurisdiction's code; every other is a state's (`MA`). */
@@ -48,11 +48,13 @@ export function statePath(code: string, cycle?: number): string {
   return cycle === undefined ? home : `${home}/${cycle}`;
 }
 
-/** The kinds of money a state can have loaded, as a coverage note names them. */
-export const MONEY_KIND_LABELS: Record<MoneyKind, string> = {
+/** What a state can have loaded, as a coverage note names it. */
+export const COVERAGE_LABELS: Record<CoverageKind, string> = {
+  donor: "donors",
   contribution: "contributions from individuals",
   committee_transfer: "money between committees",
   organization_receipt: "money from organizations",
+  ballot_measure: "ballot measures",
   operating_expenditure: "operating expenditures",
   independent_expenditure: "independent expenditures",
   electioneering_communication: "electioneering communications",

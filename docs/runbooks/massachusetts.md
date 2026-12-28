@@ -1,0 +1,486 @@
+# Runbook: publish Massachusetts, 2024 and 2026
+
+How to put Massachusetts' first two cycles live (NEU-3132; state foundation spec §11): 2024 from extract to
+publish, then 2026 the same way, then one dataset snapshot with both. Run it once, top to bottom, on `vm-01`, one
+block at a time. Append to the [Log](#log) at the bottom; never rewrite it.
+
+**Why one cycle at a time.** A load rebuilds all of gold from every *live* build plus the one it is given. 2026's
+load holds 2024 only once 2024 is published.
+
+**What readers see until later milestones:** receipts, without donors, ballot measures or spending. Every page
+says so.
+
+**Not in this runbook:** building Massachusetts every week (NEU-3133). Until then the weekly run carries the two
+published builds forward unchanged. Cycles before 2024 are not covered either.
+
+## Before you start
+
+- NEU-3132's PR is merged and deployed to the API and the worker. Step 1 checks.
+- **Not on a Sunday.** The weekly run starts at 03:00 UTC and drops a staged `gold_build`, and it takes the day's
+  only dataset snapshot. Start with at least 5 hours before the next one.
+- **No deploy of the worker** happens while a command runs: the gate refuses it ([weekly.md](weekly.md#facts) →
+  *A refused deploy*). Redeploy by hand afterwards.
+- Time: about 2 hours. Each load was 39 minutes and each comparison 10 on 2026-12-26; the snapshot is about 16.
+
+## Facts
+
+| What | Value |
+| --- | --- |
+| Host | `vm-01`, production since 2026-12-28 (NEU-3325). Containers and volumes kept the names in [weekly.md](weekly.md#facts) |
+| Memory | The worker's limit is 40 GiB. **A load that peaks over 38 GiB is not published** |
+| Disk | A load used 63 GiB at its lowest point on 2026-12-26 (191 → 128 GiB), with a 120 GB spill limit |
+| Source | OCPF's yearly zips and its API, fetched by `extract --jurisdiction MA`. No key is needed |
+| Expected counts | Below, from a rehearsal of these steps in the dev stack on 2026-12-28, on OCPF's files of that day. OCPF amends old reports, so a later run differs by a little |
+
+## 0. Session setup
+
+On `vm-01`, in a session that survives a dropped connection:
+
+```bash
+tmux new -s fundlens-ma
+```
+
+Paste the whole block:
+
+```bash
+mkdir -p ~/fundlens-ma && cd ~/fundlens-ma
+# The worker, where every command runs. A deploy renames it: run this line again after one.
+W=$(docker ps --format '{{.Names}}' | grep '^fundlens-worker-edepgc6do1ev7elxvkpmkpnv' | head -1); echo "$W"
+API=$(docker ps --format '{{.Names}}' | grep '^api-lvch8zyndujjzkz16ksys8im' | head -1); echo "$API"
+pg() { docker exec -i oyz6158qcyhfzgb2masioluy psql -U fundlens -d fundlens "$@"; }
+# A fundlens command in the worker: results on the screen, log lines in stderr.log, whose end it shows on a failure.
+f() { docker exec "$W" fundlens "$@" 2>>stderr.log; local code=$?; [ "$code" = 0 ] || tail -n 5 stderr.log; echo "exit=$code"; }
+# Python in the worker, from stdin, without the log lines.
+py() { docker exec -i "$W" python - "$@" 2> >(grep -v '^{' >&2); }
+# Every jurisdiction's live builds, from markers/live.json.
+live() { echo 'from fundlens import markers; from fundlens.r2 import R2; from fundlens.settings import get_settings; print(markers.read_all_live(R2.from_settings(get_settings())))' | py; }
+# The state builds in live gold and in the rollback target.
+gmeta() {
+  local ma="(select string_agg(key || '=' || (value->>'build_id'), ' ' order by key) from jsonb_each(jurisdictions->'MA'))"
+  pg -Atc "select 'gold', build_id, 'MA: ' || coalesce($ma, 'none') from gold.meta union all select 'gold_prev', build_id, 'MA: ' || coalesce($ma, 'none') from gold_prev.meta"
+}
+# The states the public API lists, with their cycles and what their pages say is not loaded.
+states() { echo 'import json, urllib.request as u; r = u.Request("https://api.fundlens.org/v1/states", headers={"User-Agent": "data-extract/1.0"}); print([(s["code"], s["cycles"], s["not_loaded"]) for s in json.load(u.urlopen(r))])' | py; }
+# Empty Cloudflare's cache, as a publish does last.
+purge() { echo 'from fundlens.publish.cloudflare import purge_for; from fundlens.settings import get_settings; purge_for(get_settings())(); print("purged")' | py; }
+free_gib() { df -BG --output=avail / | tail -1 | tr -dc '0-9'; }
+# A load, with the worker's memory and the free disk sampled about every 10 s: `load_ma <cycle> <build>`.
+load_ma() {
+  local samples="load-$1-$2.samples" sampler
+  echo "$(docker stats --no-stream --format '{{.MemUsage}}' "$W" | cut -d' ' -f1) $(free_gib)" > "$samples"
+  ( while sleep 8; do echo "$(docker stats --no-stream --format '{{.MemUsage}}' "$W" | cut -d' ' -f1) $(free_gib)"; done >> "$samples" ) &
+  sampler=$!
+  time f load --jurisdiction MA --cycle "$1" --build-id "$2"
+  kill "$sampler"
+  awk 'NR == 1 { before = low = $2 }
+       { gib = $1 + 0; if ($1 ~ /MiB/) gib /= 1024; if (gib > peak) peak = gib; if ($2 < low) low = $2 }
+       END { printf "peak %.2f GiB: %s\nfree disk %d -> %d GiB\n", peak, (peak > 38 ? "OVER 38, STOP" : "ok"), before, low }' "$samples"
+}
+```
+
+**Expected:** two container names, the worker's then the API's.
+
+Then the receipts check, which compares three committees with OCPF's own site:
+
+```bash
+cat > check_receipts.py <<'PY'
+"""Three committees' receipts, fundlens against OCPF's own site: `check_receipts.py staged|live <cycle>`."""
+import json
+import os
+import sys
+import urllib.request
+
+where, cycle = sys.argv[1], int(sys.argv[2])
+COMMITTEES = {15710: "Healey Committee", 15563: "Wu Committee", 11035: "Republican State Committee"}
+
+
+def get(url):
+    request = urllib.request.Request(url, headers={"User-Agent": "data-extract/1.0"})
+    with urllib.request.urlopen(request, timeout=60) as response:
+        return json.load(response)
+
+
+def dollars(text):
+    return round(float(text.replace("$", "").replace(",", "")), 2)
+
+
+def reports(cpf_id, kind):
+    """What the filer's page lists: kind 3 is its year-end summaries, 1 its bank reports."""
+    page = get(f"https://api.ocpf.us/reports/reportList/{cpf_id}?baseReportTypeId={kind}&pageSize=200")
+    return [r for r in page["items"] if not r["isAmended"]]
+
+
+def ocpf(cpf_id):
+    """The year-end report of each year of the cycle, or its bank reports while it has none."""
+    year_ends, banks = reports(cpf_id, 3), reports(cpf_id, 1)
+    parts = []
+    for year in (cycle - 1, cycle):
+        closed = [dollars(r["receiptTotal"]) for r in year_ends if r["reportYear"] == year]
+        months = [dollars(r["creditTotal"]) for r in banks if r["reportYear"] == year and r["creditTotal"]]
+        parts.append((year, "year-end", sum(closed)) if closed else (year, f"{len(months)} bank", sum(months)))
+    return parts
+
+
+def fundlens(cpf_id):
+    if where == "live":
+        page = get(f"https://api.fundlens.org/v1/committees/MA-{cpf_id}")
+        return next(c["reported"]["receipts"] for c in page["cycles"] if c["cycle"] == cycle)
+    import psycopg
+
+    with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
+        [(receipts,)] = conn.execute(
+            "SELECT reported_receipts FROM gold_build.committee_cycle WHERE committee_id = %s AND cycle = %s",
+            (f"MA-{cpf_id}", cycle),
+        ).fetchall()
+    return float(receipts)
+
+
+same = True
+for cpf_id, name in COMMITTEES.items():
+    parts = ocpf(cpf_id)
+    theirs, ours = round(sum(amount for *_, amount in parts), 2), round(fundlens(cpf_id), 2)
+    same &= theirs == ours
+    detail = " + ".join(f"{year} {kind} {amount:,.2f}" for year, kind, amount in parts)
+    print(f"{'MATCH' if theirs == ours else 'DIFFERS'} MA-{cpf_id} {name}: fundlens {ours:,.2f}, OCPF {theirs:,.2f} ({detail})")
+sys.exit(not same)
+PY
+```
+
+**Expected:** no output.
+
+## 1. Preflight
+
+```bash
+for c in "$W" "$API"; do docker exec "$c" python -c 'from fundlens.states import STATES; print("coverage note deployed" if "ballot_measure" in STATES["MA"].kinds else "OLD CODE")'; done
+docker exec "$W" printenv OTEL_RESOURCE_ATTRIBUTES
+docker inspect -f '{{.HostConfig.Memory}}' "$W"
+docker exec "$W" printenv DUCKDB_MEMORY_LIMIT DUCKDB_MAX_TEMP_DIRECTORY_SIZE
+f health
+docker exec "$W" python -m fundlens.deploy_gate
+echo "$(free_gib) GiB free"
+live
+gmeta
+date -u
+```
+
+**Expected:** `coverage note deployed` twice; a line ending in `service.version=<sha>`, the SHA step 5
+records; `42949672960`; `32GB` and `120GB`; `postgres: ok`, `r2: ok`, `exit=0`; `nothing is running in the worker;
+the deploy may proceed`; at least `150 GiB free`; `live` with `US` alone, 24 cycles; `gmeta` with `MA: none` on both
+lines; and a day that is not Sunday.
+
+If it prints `OLD CODE`:
+
+1. Coolify → `fundlens-worker` (first line) or `fundlens` (second line) → *Redeploy*.
+2. Wait for the deployment to finish.
+3. Run step 0's `W=` and `API=` lines again.
+4. Run this step again.
+
+## 2. 2024
+
+### 2.1 Extract, build, check
+
+```bash
+B24=$(date -u +%Y%m%dT%H%M%SZ); echo "B24=$B24" | tee -a builds.txt
+f extract --jurisdiction MA --cycle 2024 --build-id "$B24"
+f seats --jurisdiction MA --cycle 2024 --report --build-id "$B24" | grep -v '^unmatched: '
+f transform --jurisdiction MA --cycle 2024 --build-id "$B24"
+```
+
+**Expected:** `exit=0` three times, within a few minutes.
+
+- `extract`: 17 lines, none saying `failed`. `reports_2023` has 42,475 reports, `reports_2024` 42,835.
+- `seats`: `H: 163 races (3 special)`, `S: 41 races (1 special)`, 305 races in all, then `194 unmatched filings
+  recorded` (people who filed for an office with no race that cycle) and a count per office.
+- `transform`: 2,552 committees, 1,680 candidates, 812,682 contributions, 6,762 transfers, 6,571 organization
+  receipts, 2,550 reported totals.
+
+If a line of `extract` says `failed`, OCPF did not answer for that file, though the step ends `exit=0`. Run all three
+commands again before going on.
+
+If the shell is lost at any later point:
+
+1. Paste step 0's first block again.
+2. Run `. ./builds.txt`, which sets `$B24` and `$B26` again.
+
+### 2.2 Load, staged
+
+```bash
+load_ma 2024 "$B24"
+```
+
+**Expected:** about 39 minutes. `cycle: 25 rows`, `loaded build … into gold_build`, `exit=0`, then `peak … GiB: ok`
+(35.8 on 2026-12-26) and the free disk.
+
+**`OVER 38, STOP`:** do not publish. Nothing is live and the next load replaces `gold_build`. Open a ticket to
+reduce the load's memory, record the peak in the Log, and stop.
+
+### 2.3 Compare, before publishing
+
+```bash
+time f compare-gold | tee compare-2024.txt
+grep -c ': equal$' compare-2024.txt
+```
+
+**Expected:** about 10 minutes; every table `equal`, `exit=0`, then `31`.
+
+**A table that is not `equal`:** a federal figure changed. Do not publish. Keep `compare-2024.txt` and open a
+ticket. Nothing is live, and nothing needs undoing.
+
+**`exit=1` with no such table:** the comparison did not run. The lines above `exit=1` say why. A deploy of the worker
+renames its container: run step 0's `W=` line again, then this step.
+
+```bash
+py staged 2024 < check_receipts.py; echo "exit=$?"
+```
+
+**Expected:** three `MATCH` lines and `exit=0`:
+
+| Committee | 2024 receipts |
+| --- | --- |
+| `MA-15710` Healey Committee | 3,264,882.97 |
+| `MA-15563` Wu Committee | 1,941,519.62 |
+| `MA-11035` Republican State Committee | 1,059,564.65 |
+
+`DIFFERS` with OCPF higher or lower by one report: the committee filed or amended after the extract. Its page,
+`https://www.ocpf.us/filers?q=15710&section=Reports` for Healey's, shows the filing date. If that is not the
+reason, do not publish.
+
+### 2.4 Publish
+
+```bash
+f publish --jurisdiction MA --cycle 2024 --build-id "$B24"
+live
+gmeta
+states
+```
+
+**Expected:** `published build … of MA 2024`, `previous build: none`, a Cloudflare purge that is not `skipped`,
+`exit=0`; `live` with `'MA': {2024: …}` after `US`; `gmeta`'s `gold` line with 2024's build and its `gold_prev`
+line with `MA: none`; then `[('MA', [2024], ['donor', 'ballot_measure', …])]`.
+
+If the publish ends `exit=1`:
+
+1. Run `gmeta`.
+2. Run the same `f publish` line again, whether or not `gold` already has the build: a publish that stopped after its
+   swap finishes the rest, and one that stopped before it starts over.
+
+In a browser:
+
+1. Open `https://fundlens.org/ma/2024`.
+2. Check that it says `305 races`.
+3. Check that the note says `Not loaded yet, so left out rather than shown as zero: donors, ballot measures,
+   operating expenditures, …`.
+4. Open `https://fundlens.org/ma/2024/house/3rd-suffolk` and check that it shows two candidates.
+5. Open `https://fundlens.org` and check that a federal race page still loads.
+
+Wrong on the page: [roll back](#rolling-back).
+
+## 3. 2026
+
+The same four steps.
+
+### 3.1 Extract, build, check
+
+```bash
+B26=$(date -u +%Y%m%dT%H%M%SZ); echo "B26=$B26" | tee -a builds.txt
+f extract --jurisdiction MA --cycle 2026 --build-id "$B26"
+f seats --jurisdiction MA --cycle 2026 --report --build-id "$B26" | grep -v '^unmatched: '
+f transform --jurisdiction MA --cycle 2026 --build-id "$B26"
+```
+
+**Expected:** `exit=0` three times.
+
+- `extract`: 17 lines, none saying `failed`. `reports_2025` has 45,189 reports, `reports_2026` 43,069 and growing.
+- `seats`: `H: 163 races (3 special)`, `S: 41 races (1 special)`, `statewide: 6 races`, 302 races in all, then `127
+  unmatched filings recorded`.
+- `transform`: 2,451 committees, 1,592 candidates, 909,889 contributions, 6,690 transfers, 7,792 organization
+  receipts, 2,448 reported totals. December's bank reports arrive in January and add to these.
+
+### 3.2 Load, staged
+
+```bash
+load_ma 2026 "$B26"
+```
+
+**Expected:** as 2.2, with `cycle: 26 rows`. This load holds both cycles, so its peak is the one to record. **`OVER
+38, STOP`** means what it does in 2.2: 2024 stays live and 2026 waits for the ticket.
+
+### 3.3 Compare, before publishing
+
+```bash
+time f compare-gold | tee compare-2026.txt
+grep -c ': equal$' compare-2026.txt
+py staged 2026 < check_receipts.py; echo "exit=$?"
+```
+
+**Expected:** every table `equal`, `exit=0`, `31`, then three `MATCH` lines and `exit=0`. On 2026-12-28, with 2026
+from 11 bank reports each: Healey 10,703,099.62, Wu 3,102,739.77, Republican State Committee 2,031,544.46.
+
+If anything differs, do what 2.3 says.
+
+### 3.4 Publish
+
+```bash
+f publish --jurisdiction MA --cycle 2026 --build-id "$B26"
+live
+gmeta
+states
+for c in 2024 2026; do py live $c < check_receipts.py; echo "exit=$?"; done
+```
+
+**Expected:** `published build … of MA 2026`, `exit=0`; `live` and `gmeta`'s `gold` line with both builds, and its
+`gold_prev` line with 2024's alone; `states` with `[2026, 2024]`; then six `MATCH` lines, this time from the public API.
+
+In a browser:
+
+1. Open `https://fundlens.org/ma/2026`.
+2. Check that it says `302 races` and has the same note as 2024's page.
+3. Open `https://fundlens.org/ma/2026/statewide/governor` and check that it lists 18 candidates.
+4. Open `https://fundlens.org/committee/MA-15710`.
+5. Compare its reported receipts with `https://www.ocpf.us/filers?q=15710&section=Reports`.
+
+## 4. The dataset snapshot
+
+One is taken per day, and a second the same day does nothing. Take it now, with both cycles live:
+
+```bash
+time f dataset --snapshot
+```
+
+**Expected:** about 16 minutes; `took snapshot <today> of build <B26>`, `latest/: copied`, `exit=0`.
+
+Then read the files as a visitor gets them:
+
+```bash
+cat > check_dataset.py <<'PY'
+"""The newest snapshot's Massachusetts contributions, from the public bucket."""
+import json
+import tempfile
+import urllib.request
+
+import duckdb
+
+BASE = "https://data.fundlens.org/v1/latest/"
+
+
+def fetch(path):
+    request = urllib.request.Request(BASE + path, headers={"User-Agent": "data-extract/1.0"})
+    with urllib.request.urlopen(request, timeout=300) as response:
+        return response.read()
+
+
+manifest = json.loads(fetch("manifest.json"))
+state = manifest["jurisdictions"]["MA"]
+print(manifest["snapshot_date"], state["cycles"])
+for file in state["tables"]["contribution"]["files"]:
+    with tempfile.NamedTemporaryFile(suffix=".parquet") as local:
+        local.write(fetch(file["path"]))
+        local.flush()
+        [(rows, donors)] = duckdb.sql(
+            f"SELECT count(*), count(donor_id) FROM read_parquet('{local.name}')"
+        ).fetchall()
+    print(f"{file['path']}: {rows} rows, {donors} with a donor_id")
+PY
+py < check_dataset.py
+```
+
+**Expected:** today's date and both builds, then:
+
+```text
+contribution/jurisdiction=MA/cycle=2024/part-0000.parquet: 812682 rows, 0 with a donor_id
+contribution/jurisdiction=MA/cycle=2026/part-0000.parquet: 909889 rows, 0 with a donor_id
+```
+
+with the row counts 2.1 and 3.1 printed.
+
+## 5. Record the run
+
+1. Add two rows, each with step 1's SHA, to [capacity.md](../capacity.md#gold-load-with-jurisdictions) → *Gold load with jurisdictions*, from
+   2.2 and 3.2: time, aggregates and copy seconds, peak memory, free disk.
+2. Add two rows to its *Gold comparison*, from 2.3 and 3.3.
+3. Add an entry to the [Log](#log): the deployed SHA, both build ids, the six receipts figures from 3.4 beside
+   OCPF's, the snapshot's date and time, and anything that did not go as written.
+4. Commit them as one docs PR.
+
+## Rolling back
+
+`publish --rollback` swaps all of gold, federal and state, with the publish before it. It takes no `--jurisdiction`.
+`gmeta` says what it would go to: read it first.
+
+### The publish just made is wrong
+
+`gmeta`'s `gold_prev` line is the state you want: no Massachusetts after 2.4, 2024 alone after 3.4.
+
+```bash
+gmeta
+f publish --rollback
+gmeta
+live
+states
+```
+
+**Expected:** `rolled back: build … is live`, `build … is now gold_prev`, `exit=0`; `gmeta`'s two lines swapped;
+`live` without the cycle rolled back; then `[]` after 2.4, or 2024 alone after 3.4.
+
+**If it ends `exit=1`, do not run it again yet:** a rollback that already swapped would swap the bad build back in.
+
+1. Run `gmeta`, and compare it with the one printed before the rollback.
+2. If the two lines swapped, the rollback happened and only the purge failed. Run `purge`, which prints `purged`.
+3. Run `live`. If it still names the cycle rolled back, stop and ask for help before the next load.
+4. If the lines did not swap, nothing changed. Run the block again.
+
+**Forward again:** run the same block a second time. A second rollback returns to the bad publish; it never goes
+one further back.
+
+### Take Massachusetts out altogether
+
+For when `gold_prev` also holds Massachusetts: both cycles must go, or a weekly run has published since. Take the
+state out of `live.json`, then load and publish the current federal cycle from the build already live. About an
+hour. Not across a Sunday 03:00 UTC.
+
+Once `live.json` is changed, finish the procedure: the site still shows the state, but any later load leaves it out.
+
+```bash
+echo 'from fundlens import markers; from fundlens.r2 import R2; from fundlens.settings import get_settings; markers.write_live(R2.from_settings(get_settings()), {}, "MA")' | py
+live
+read -r FC FB <<< "$(pg -AtF ' ' -c "select key, value->>'build_id' from gold.meta, jsonb_each(cycles) order by key::int desc limit 1")"; echo "$FC $FB"
+f load --cycle "$FC" --build-id "$FB"
+f compare-gold
+```
+
+**Expected:** `live` with `US` alone; the current federal cycle and its build, the same as `live` has for it; a load
+of `cycle: 24 rows` (25 once 2028 is built); then every table `equal` and `exit=0`. Only then:
+
+```bash
+f publish --cycle "$FC" --build-id "$FB"
+states
+```
+
+**Expected:** `published build … of …`, `exit=0`, then `[]`. Check the site in a private window: when `$FB` was already
+the live gold build, its `ETag` does not change, so a browser that has been there can keep the old answer until the
+next weekly run.
+
+This publish also deletes the current federal cycle's older silver builds from R2, last week's among them. Rolling it
+back does not need them.
+
+The silver builds stay in R2. To put the state back before anything else publishes, `f publish --rollback`; later,
+load and publish 2024's and 2026's builds again, from 2.2 with `. ./builds.txt`.
+
+### The dataset
+
+A rollback does not touch the public bucket. The next snapshot, by hand on another day or with Sunday's run, is
+taken from what is live then. Dated snapshots already taken keep their Massachusetts files.
+
+## Log
+
+Append; never rewrite.
+
+### 2026-12-28 — Runbook written, and rehearsed in the dev stack (NEU-3132)
+
+Steps 2 to 4 and both rollbacks were run in the dev stack, on OCPF's real files of the day beside a small federal
+fixture. That is where the expected counts come from. Times, memory and disk could not be rehearsed there: the
+figures quoted are production's of 2026-12-26 (NEU-3129, [capacity.md](../capacity.md#gold-load-with-jurisdictions)).
+Nothing has been run in production yet.
+
+All six receipts figures matched OCPF's site to the cent. 2026's total from individuals, $121.7M against 2024's
+$64.5M, is real: it is a governor's year, and two candidates' own money is over $25M of it.

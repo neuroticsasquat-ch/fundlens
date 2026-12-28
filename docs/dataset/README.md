@@ -233,7 +233,8 @@ that its contributors can be joined to donors. `donor.parquet` and `crosswalk.pa
 
 ### Massachusetts
 
-No files are published yet; they appear with the first snapshot that holds them.
+Cycles 2024 and 2026, in every snapshot whose `manifest.json` lists `MA` under `jurisdictions`.
+`donor_id` is null in all of them so far.
 
 - **Source:** the [Office of Campaign and Political Finance](https://www.ocpf.us) (OCPF), from the
   files and API it publishes. Its report files start in 2002. `source` is `ocpf`.

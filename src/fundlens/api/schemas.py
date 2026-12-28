@@ -16,6 +16,9 @@ from fundlens.transform import spending
 PROBLEM_JSON = "application/problem+json"
 
 type MoneyKind = states.MoneyKind
+# What a coverage note names: the kinds of money, and `donor`, a state's givers resolved into
+# donors.
+type CoverageKind = MoneyKind | Literal["donor"]
 type Office = Literal["H", "S", "P"]
 type SearchKind = Literal["donor", "candidate", "committee", "race", "payee"]
 # An office as gold names it: an `Office` for a federal one; in a state `H` and `S` are its own
@@ -1040,9 +1043,10 @@ class StateCoverage(BaseModel):
     """A coverage note (state foundation spec §3.4): what is and is not loaded of a state's money,
     in one cycle or in every one gold holds."""
 
-    # The kinds of money its regulator publishes that each of the cycles holds, and the rest.
-    loaded: list[MoneyKind]
-    not_loaded: list[MoneyKind]
+    # The kinds of money its regulator publishes that each of the cycles holds, and the rest;
+    # `donor` is in the first once every cycle's givers are resolved.
+    loaded: list[CoverageKind]
+    not_loaded: list[CoverageKind]
     # When the newest source file was downloaded; None when the builds record none.
     source_date: date | None
 

@@ -1267,6 +1267,17 @@
         "title": "ContributionPage",
         "type": "object"
       },
+      "CoverageKind": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/MoneyKind"
+          },
+          {
+            "const": "donor",
+            "type": "string"
+          }
+        ]
+      },
       "Cycle": {
         "description": "`gold.cycle`: one cycle's totals.",
         "properties": {
@@ -2355,6 +2366,7 @@
           "contribution",
           "committee_transfer",
           "organization_receipt",
+          "ballot_measure",
           "operating_expenditure",
           "independent_expenditure",
           "electioneering_communication"
@@ -4270,7 +4282,7 @@
           },
           "loaded": {
             "items": {
-              "$ref": "#/components/schemas/MoneyKind"
+              "$ref": "#/components/schemas/CoverageKind"
             },
             "title": "Loaded",
             "type": "array"
@@ -4281,7 +4293,7 @@
           },
           "not_loaded": {
             "items": {
-              "$ref": "#/components/schemas/MoneyKind"
+              "$ref": "#/components/schemas/CoverageKind"
             },
             "title": "Not Loaded",
             "type": "array"
@@ -4323,14 +4335,14 @@
           },
           "loaded": {
             "items": {
-              "$ref": "#/components/schemas/MoneyKind"
+              "$ref": "#/components/schemas/CoverageKind"
             },
             "title": "Loaded",
             "type": "array"
           },
           "not_loaded": {
             "items": {
-              "$ref": "#/components/schemas/MoneyKind"
+              "$ref": "#/components/schemas/CoverageKind"
             },
             "title": "Not Loaded",
             "type": "array"

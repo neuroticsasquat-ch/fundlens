@@ -26,6 +26,8 @@ export const MASSACHUSETTS: State = {
   cycles: [2024, 2022],
   loaded: ["contribution", "committee_transfer", "organization_receipt"],
   not_loaded: [
+    "donor",
+    "ballot_measure",
     "operating_expenditure",
     "independent_expenditure",
     "electioneering_communication",

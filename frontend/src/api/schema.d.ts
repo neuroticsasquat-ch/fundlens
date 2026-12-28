@@ -721,6 +721,7 @@ export interface components {
             /** Next Cursor */
             next_cursor: string | null;
         };
+        CoverageKind: components["schemas"]["MoneyKind"] | "donor";
         /**
          * Cycle
          * @description `gold.cycle`: one cycle's totals.
@@ -1061,7 +1062,7 @@ export interface components {
             };
         };
         /** @enum {string} */
-        MoneyKind: "contribution" | "committee_transfer" | "organization_receipt" | "operating_expenditure" | "independent_expenditure" | "electioneering_communication";
+        MoneyKind: "contribution" | "committee_transfer" | "organization_receipt" | "ballot_measure" | "operating_expenditure" | "independent_expenditure" | "electioneering_communication";
         /** @enum {string} */
         Office: "H" | "S" | "P";
         /**
@@ -1625,11 +1626,11 @@ export interface components {
             /** Cycles */
             cycles: number[];
             /** Loaded */
-            loaded: components["schemas"]["MoneyKind"][];
+            loaded: components["schemas"]["CoverageKind"][];
             /** Name */
             name: string;
             /** Not Loaded */
-            not_loaded: components["schemas"]["MoneyKind"][];
+            not_loaded: components["schemas"]["CoverageKind"][];
             /** Source Date */
             source_date: string | null;
         };
@@ -1643,9 +1644,9 @@ export interface components {
             /** Cycle */
             cycle: number;
             /** Loaded */
-            loaded: components["schemas"]["MoneyKind"][];
+            loaded: components["schemas"]["CoverageKind"][];
             /** Not Loaded */
-            not_loaded: components["schemas"]["MoneyKind"][];
+            not_loaded: components["schemas"]["CoverageKind"][];
             /** Race Count */
             race_count: number;
             /** Source Date */
@@ -1883,6 +1884,7 @@ export type CommitteeCycle = components['schemas']['CommitteeCycle'];
 export type CommitteeTopRecipient = components['schemas']['CommitteeTopRecipient'];
 export type Contribution = components['schemas']['Contribution'];
 export type ContributionPage = components['schemas']['ContributionPage'];
+export type CoverageKind = components['schemas']['CoverageKind'];
 export type Cycle = components['schemas']['Cycle'];
 export type Dataset = components['schemas']['Dataset'];
 export type DatasetPart = components['schemas']['DatasetPart'];
