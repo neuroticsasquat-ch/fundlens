@@ -1,11 +1,9 @@
-import { Anchor, Card, Group, SimpleGrid, Stack, Text, Title } from "@mantine/core";
-import { Link } from "react-router";
+import { Stack, Text, Title } from "@mantine/core";
 import { $api } from "../api/client";
 import QueryStatus from "../components/QueryStatus";
-import StatTile from "../components/StatTile";
-import { count, isoDate, money, moneyCompact } from "../components/format";
 import { usePageTitle } from "../components/usePageTitle";
 import SearchBox from "../search/SearchBox";
+import CycleGlance from "./CycleGlance";
 
 const OFFICES = [
   { anchor: "president", name: "President" },
@@ -34,58 +32,13 @@ function HomePage() {
           current === undefined ? (
             <Text>No cycles are published yet.</Text>
           ) : (
-            <Stack gap="lg">
-              <Stack gap="xs">
-                <Text size="sm" c="dimmed">
-                  {current.cycle} cycle
-                  {meta.data && ` · data as of ${isoDate(meta.data.published_at)}`}
-                </Text>
-                <SimpleGrid cols={{ base: 1, sm: 3 }}>
-                  <StatTile
-                    label="Races"
-                    value={count(current.race_count)}
-                    to={`/cycles/${current.cycle}`}
-                  />
-                  <StatTile
-                    label="Contributions counted"
-                    value={count(current.contribution_count)}
-                    to={`/cycles/${current.cycle}`}
-                  />
-                  <StatTile
-                    label="Raised"
-                    value={moneyCompact(current.total_amount)}
-                    title={money(current.total_amount)}
-                    to={`/cycles/${current.cycle}`}
-                  />
-                </SimpleGrid>
-              </Stack>
-              <SimpleGrid cols={{ base: 1, sm: 3 }}>
-                {OFFICES.map(({ anchor, name }) => (
-                  <Card
-                    key={anchor}
-                    component={Link}
-                    to={`/cycles/${current.cycle}#${anchor}`}
-                    withBorder
-                    style={{ color: "inherit", textDecoration: "none" }}
-                  >
-                    <Title order={3}>{name}</Title>
-                    <Text size="sm" c="dimmed">
-                      Every {name} race in {current.cycle}
-                    </Text>
-                  </Card>
-                ))}
-              </SimpleGrid>
-              {earlier.length > 0 && (
-                <Group gap="xs">
-                  <Text size="sm">Earlier cycles:</Text>
-                  {earlier.map(({ cycle }) => (
-                    <Anchor key={cycle} component={Link} to={`/cycles/${cycle}`} size="sm">
-                      {cycle}
-                    </Anchor>
-                  ))}
-                </Group>
-              )}
-            </Stack>
+            <CycleGlance
+              current={current}
+              earlier={earlier.map(({ cycle }) => cycle)}
+              asOf={meta.data?.published_at}
+              path={(cycle) => `/cycles/${cycle}`}
+              offices={OFFICES}
+            />
           )
         }
       </QueryStatus>

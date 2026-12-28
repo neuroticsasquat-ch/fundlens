@@ -2,11 +2,12 @@
 
 fundlens is built from the Federal Election Commission's public bulk data. This page says what goes
 in, how money is counted, how individual donors are resolved, and how well that resolution scores
-against an independent reference.
+against an independent reference. It is about federal money, except the section on Massachusetts,
+the first state fundlens covers from its own regulator's files.
 
 ## Data sources and cycles
 
-Every figure comes from the FEC's bulk data files for each two-year cycle: committees, candidates,
+Every federal figure comes from the FEC's bulk data files for each two-year cycle: committees, candidates,
 the links between candidates and their committees, contributions from individuals, contributions
 from committees to candidates, and other committee transactions. The current cycle is rebuilt every
 week from fresh downloads; earlier cycles are built once.
@@ -132,6 +133,67 @@ paid it in each cycle, with the amount, the number of payments, and the city and
 committee reported. One name there can be two people, and one person written two ways is two
 names: the reader judges which rows are one person. That list is not indexed by search engines.
 
+## Massachusetts
+
+fundlens is adding states one at a time, starting with Massachusetts. The site's navigation links to
+its pages once its first cycle is published. State and federal money are never added together on a
+race, candidate, committee or cycle page.
+
+### Sources
+
+Every figure comes from the Massachusetts Office of Campaign and Political Finance (OCPF): its
+yearly files of every report and every item on them, its list of filers, and the lists its website
+publishes of who was on the ballot and of special elections. A cycle is the same two years as a
+federal one, and an odd-year election is in the even cycle that holds it: November 2025 is in 2026.
+
+### What is counted
+
+Many Massachusetts committees report through their bank, and file the same money up to three ways:
+a deposit report names the givers, a bank report lists every credit and debit, and a year-end report
+gives totals. Other committees itemize on periodic reports. fundlens counts each dollar from one of
+them. A late contribution report repeats gifts another report has, and a sub-item itemizes a payment
+already counted, so neither is counted again.
+
+- **Individuals' gifts** are the ones a report itemizes, less the refunds of card gifts a deposit
+  report lists. A refund on any other report is the committee's spending. Money in the candidate's
+  own name, loans the campaign received included, is self-funding, as it is federally. Bills a
+  candidate paid out of pocket and reported as a loan are not counted.
+- **Committees' gifts** name the giver by its OCPF number. One without a number counts as a
+  committee's when its name is one committee's alone, and otherwise as an organization's.
+- **Unitemized money** is a lump that names no giver. It is in a committee's reported totals and in
+  no itemized figure.
+- **Reported totals** are the committee's own reports added up, leaving out the ones that repeat
+  another. A few overlaps that only a report's free text reveals are left as filed.
+
+### Races and ballot flags
+
+The seats the state itself elects come from a calendar, as federal ones do: the six statewide offices
+every fourth year, and the Governor's Council, the Senate and the House every cycle, with any special
+elections. Nobody publishes a calendar of every city's and county's elections, so any other race,
+such as a mayor's, a city council's or a sheriff's, is here only where OCPF marks at least one filer
+as on the ballot for it. A campaign account goes on filing between elections, and without that mark
+an account alone would invent an election.
+
+A race's candidates are everyone whose latest filing in the cycle names that office and district. A
+special election's are the ones OCPF lists for it. An account's money cannot be split between the two,
+so someone who ran in both the special and the regular race, by the state's official results, is in
+the regular one alone.
+
+Where OCPF marks who was on the ballot, the race page says which candidates were. A race where it
+marks nobody shows no such column: whether they were on the ballot is unknown there, not false. That
+is every Senate and House race, since OCPF gives no mark for legislators. The marks begin in 2012 for county offices and 2017 for city councils, and cover
+most mayors only from 2021.
+
+### What is not covered
+
+- **Candidates who file with a city or town clerk** instead of OCPF. City councilors file with OCPF
+  only in the largest cities.
+- **Money not loaded yet.** The note on each Massachusetts page says which kinds of money are loaded
+  and which are not. One that is not is left out of the page, never shown as zero.
+- **Donors.** Massachusetts' givers are not resolved into donors yet, so its pages list gifts as
+  reported and have no top donors, and no donor's page or total includes a gift in the state.
+- **Election results and lobbying.**
+
 ## Known limitations
 
 - **Resolution errs in both directions.** Several people sharing a common name in one area can be
@@ -144,7 +206,8 @@ names: the reader judges which rows are one person. That list is not indexed by 
   yet cover.
 - **As reported.** Names, employers and occupations are what the filer wrote. fundlens does not
   code industries or correct a filer's mistakes.
-- **Federal races only.** No state or local races.
+- **One state.** State and local races are Massachusetts' alone, as far as its section above says. No
+  other state's are covered.
 - **Weekly.** Filings and amendments the FEC processes after a weekly build appear in the next one.
 
 ## Using the data

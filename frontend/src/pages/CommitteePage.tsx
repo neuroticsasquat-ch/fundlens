@@ -4,7 +4,9 @@ import { Link, useParams } from "react-router";
 import { $api } from "../api/client";
 import type { Committee, CommitteeCycle, TopOrganization } from "../api/client";
 import { CONTRIBUTION_PAGES, INDEPENDENT_EXPENDITURE_PAGES } from "../api/contributions";
+import { columnsWithFigures } from "../components/columns";
 import ContributionsTable from "../components/ContributionsTable";
+import { CycleCoverageNote } from "../components/CoverageNote";
 import DataTable from "../components/DataTable";
 import DebtsTable from "../components/DebtsTable";
 import IndependentExpendituresTable from "../components/IndependentExpendituresTable";
@@ -15,6 +17,8 @@ import TopDonorsTable from "../components/TopDonorsTable";
 import { count, money } from "../components/format";
 import { usePageTitle } from "../components/usePageTitle";
 import { committeeDesignation, committeeType } from "../domain/committees";
+import { FEDERAL, regulator, regulatorId } from "../domain/jurisdictions";
+import { stateName } from "../domain/states";
 import { partyColour } from "../theme";
 import CycleHeading from "./CycleHeading";
 import CommitteeSpending from "./CommitteeSpending";
@@ -267,7 +271,14 @@ function CommitteeDetail({ committee }: { committee: Committee }) {
   const cycles = committee.cycles.map((row) => row.cycle);
   const [cycle, showCycle] = useShownCycle(cycles);
   const shown = committee.cycles.find((row) => row.cycle === cycle);
-  const kind = [committeeType(committee.type), committeeDesignation(committee.designation)];
+  const { jurisdiction } = committee;
+  const federal = jurisdiction === FEDERAL;
+  const kind = [
+    // The FEC's own name says whose a federal committee is.
+    federal ? null : stateName(jurisdiction),
+    committeeType(committee.type),
+    committeeDesignation(committee.designation),
+  ];
   // Most committees take nothing from organizations; theirs is a column of zeros left out.
   const fromOrganizations = committee.cycles.some((row) => isMoney(row.total_from_organizations));
   // A committee that returned nothing has totals equal to FEC's gross figure; nothing to explain.
@@ -283,6 +294,8 @@ function CommitteeDetail({ committee }: { committee: Committee }) {
     () => cycleTotals(fromOrganizations, refunds, nonContributionAccount, independentExpenditures),
     [fromOrganizations, refunds, nonContributionAccount, independentExpenditures],
   );
+  // Of a state's committee only the kinds of money the state has loaded (spec §3.4).
+  const columns = federal ? totals.columns : columnsWithFigures(totals.columns, committee.cycles);
 
   return (
     <Stack gap="xl">
@@ -297,7 +310,7 @@ function CommitteeDetail({ committee }: { committee: Committee }) {
           {committee.is_conduit && <Badge size="lg">Conduit</Badge>}
         </Group>
         <Text c="dimmed">
-          {[...kind, `FEC ${committee.committee_id}`].filter(Boolean).join(" · ")}
+          {[...kind, regulatorId(jurisdiction, committee.committee_id)].filter(Boolean).join(" · ")}
         </Text>
         {committee.connected_org && (
           <Text c="dimmed">Connected organization: {committee.connected_org}</Text>
@@ -310,6 +323,7 @@ function CommitteeDetail({ committee }: { committee: Committee }) {
           </Text>
         )}
       </Stack>
+      {shown && <CycleCoverageNote jurisdiction={jurisdiction} cycle={shown.cycle} />}
       <section aria-labelledby="by-cycle">
         <Title order={2} id="by-cycle" mb="sm">
           Totals by cycle
@@ -320,7 +334,7 @@ function CommitteeDetail({ committee }: { committee: Committee }) {
           <Stack gap="md">
             <CycleTotalsChart rows={committee.cycles} series={totals.series} />
             <DataTable
-              columns={totals.columns}
+              columns={columns}
               rows={committee.cycles}
               rowKey={(row) => String(row.cycle)}
               rowProps={(row) => ({ id: `cycle-${row.cycle}` })}
@@ -333,8 +347,8 @@ function CommitteeDetail({ committee }: { committee: Committee }) {
                   : "“From individuals”"}
                 .
                 {/* The cycle picked below; one whose refunds are 0 has a gross figure equal to
-                    its net one, so nothing to add. */}
-                {shown && shown.total_refunds !== 0 && (
+                    its net one, so nothing to add. A state's regulator gives none to compare. */}
+                {federal && shown && shown.total_refunds !== 0 && (
                   <>
                     {" "}
                     FEC&apos;s itemized figure counts receipts before refunds: on that basis the
@@ -366,37 +380,45 @@ function CommitteeDetail({ committee }: { committee: Committee }) {
             <CycleHeading cycles={cycles} cycle={shown.cycle} onChange={showCycle} />
             <CycleRole shown={shown} />
             <ReportedPanel
+              jurisdiction={jurisdiction}
               cycle={shown.cycle}
               reported={shown.reported}
               itemizedTotal={shown.itemized_total}
               coverage={shown.coverage}
               filer="committee"
-              missing={`FEC's files have no reported totals for this committee in ${shown.cycle}.`}
+              missing={
+                `${regulator(jurisdiction).label}'s files have no reported totals for this ` +
+                `committee in ${shown.cycle}.`
+              }
               noCoverage={committee.is_conduit ? CONDUIT_COVERAGE : undefined}
             />
-            <section aria-labelledby="top-recipients">
-              <Title order={3} id="top-recipients" mb="sm">
-                Top recipients
-              </Title>
-              <DataTable
-                // Keyed, so the sort starts over in another cycle.
-                key={shown.cycle}
-                columns={RECIPIENT_COLUMNS}
-                rows={shown.top_recipients}
-                rowKey={(row) => `${row.recipient_kind}-${row.recipient_id}`}
-                emptyMessage={`No contributions to candidates or committees in ${shown.cycle}.`}
-              />
-            </section>
-            <section aria-labelledby="top-donors">
-              <Title order={3} id="top-donors" mb="sm">
-                Top donors
-              </Title>
-              <TopDonorsTable
-                key={shown.cycle}
-                rows={shown.top_donors}
-                emptyMessage={`No resolved individual donors in ${shown.cycle}.`}
-              />
-            </section>
+            {shown.total_to_candidates !== null && (
+              <section aria-labelledby="top-recipients">
+                <Title order={3} id="top-recipients" mb="sm">
+                  Top recipients
+                </Title>
+                <DataTable
+                  // Keyed, so the sort starts over in another cycle.
+                  key={shown.cycle}
+                  columns={RECIPIENT_COLUMNS}
+                  rows={shown.top_recipients}
+                  rowKey={(row) => `${row.recipient_kind}-${row.recipient_id}`}
+                  emptyMessage={`No contributions to candidates or committees in ${shown.cycle}.`}
+                />
+              </section>
+            )}
+            {(federal || shown.top_donors.length > 0) && (
+              <section aria-labelledby="top-donors">
+                <Title order={3} id="top-donors" mb="sm">
+                  Top donors
+                </Title>
+                <TopDonorsTable
+                  key={shown.cycle}
+                  rows={shown.top_donors}
+                  emptyMessage={`No resolved individual donors in ${shown.cycle}.`}
+                />
+              </section>
+            )}
             {shown.top_organizations.length > 0 && (
               <section aria-labelledby="top-organizations">
                 <Title order={3} id="top-organizations">
@@ -470,7 +492,9 @@ function CommitteeDetail({ committee }: { committee: Committee }) {
               </section>
             )}
             {/* Keyed, so its order and category filter start over in another cycle. */}
-            <CommitteeSpending key={shown.cycle} id={committee.committee_id} shown={shown} />
+            {(federal || shown.total_operating_expenditures !== null) && (
+              <CommitteeSpending key={shown.cycle} id={committee.committee_id} shown={shown} />
+            )}
           </Stack>
         </section>
       )}

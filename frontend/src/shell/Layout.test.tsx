@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { http } from "../test/api";
 import { renderApp } from "../test/app";
 import { META, TWO_CYCLES } from "../test/fixtures";
+import { massachusettsApi } from "../test/massachusetts";
 
 const twoCycles = http.get("/v1/cycles", ({ response }) => response(200).json(TWO_CYCLES));
 
@@ -85,6 +86,50 @@ describe("the shell", () => {
     await pick("2022", drawer);
     expect(router.state.location.pathname).toBe("/cycles/2022");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("lists no state until one is live, then each", async () => {
+    const { unmount } = renderApp("/");
+    await within(header()).findByRole("link", { name: "Races" });
+    const names = () =>
+      within(header())
+        .getAllByRole("link")
+        .map((link) => link.textContent);
+    expect(names()).toEqual(["fundlens", "Races"]);
+    unmount();
+
+    renderApp("/", { handlers: massachusettsApi() });
+    expect(await within(header()).findByRole("link", { name: "Massachusetts" })).toHaveAttribute(
+      "href",
+      "/ma",
+    );
+    expect(
+      await screen.findByText(/^Source: FEC and OCPF bulk data · build/),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Open navigation" }));
+    expect(
+      await within(await screen.findByRole("dialog")).findByRole("link", { name: "Massachusetts" }),
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    ["/ma", "2024", "/ma/2022"],
+    ["/ma/2024", "2024", "/ma/2022"],
+    ["/ma/2024/house/6th-worcester-special", "2024", "/ma/2022/house/6th-worcester"],
+    // Not a page of the state's, so it picks from the federal cycles, 2024 alone.
+    ["/xx", "2024", null],
+  ])("switches %s among its state's cycles", async (path, shown, target) => {
+    const { router } = renderApp(path, { handlers: massachusettsApi() });
+
+    await waitFor(() => expect(switcher()).toHaveValue(shown));
+    if (target === null) {
+      fireEvent.click(switcher());
+      await screen.findByRole("option", { name: "2024" });
+      expect(screen.queryByRole("option", { name: "2022" })).not.toBeInTheDocument();
+      return;
+    }
+    await pick("2022");
+    expect(router.state.location.pathname).toBe(target);
   });
 
   it("shows the footer links, notices and build, and the provenance once meta loads", async () => {
