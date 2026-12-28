@@ -29,7 +29,7 @@ import {
 } from "./fixtures";
 
 /**
- * The fixture API: the 2024 cycle, its races and their pages, OKAFOR's candidate page, three
+ * The fixture API: no state live (`massachusettsApi` has one), the 2024 cycle, its races and their pages, OKAFOR's candidate page, three
  * committees' pages, their 2024 contributions, independent expenditures and operating
  * expenditures on one page each, MARLOWE's donor page and his contributions on one page (the id a
  * merge retired redirecting to his), BLUE HARBOR STRATEGIES's payee page, two dataset snapshots,
@@ -38,6 +38,7 @@ import {
  */
 export const fixtureApi = (): HttpHandler[] => [
   http.get("/v1/cycles", ({ response }) => response(200).json(CYCLES)),
+  http.get("/v1/states", ({ response }) => response(200).json([])),
   http.get("/v1/meta", ({ response }) => response(200).json(META)),
   http.get("/v1/dataset", ({ response }) => response(200).json(DATASET)),
   http.get("/v1/cycles/{cycle}/races", ({ params, response }) =>

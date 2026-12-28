@@ -4,7 +4,7 @@ import { money, moneyCompact } from "../components/format";
 
 /**
  * One stacked part of a cycle's bar: "From individuals" and how to read it off a row, null for a
- * kind of money a state has not loaded, which draws nothing.
+ * kind of money a state has not loaded, which draws nothing and, where no row has it, is left out.
  */
 export type CycleSeries<T> = { name: string; value: (row: T) => number | null };
 
@@ -34,13 +34,15 @@ export function cycleTotalsOption<T extends { cycle: number }>(
       axisLabel: { color: theme.dimmed, formatter: (value: number) => moneyCompact(value) },
       splitLine: { lineStyle: { color: theme.grid } },
     },
-    series: series.map(({ name, value }) => ({
-      type: "bar",
-      name,
-      stack: "total",
-      // One cycle would otherwise be a bar the chart's whole width.
-      barMaxWidth: 64,
-      data: oldestFirst.map(value),
-    })),
+    series: series
+      .filter(({ value }) => rows.some((row) => value(row) !== null))
+      .map(({ name, value }) => ({
+        type: "bar",
+        name,
+        stack: "total",
+        // One cycle would otherwise be a bar the chart's whole width.
+        barMaxWidth: 64,
+        data: oldestFirst.map(value),
+      })),
   };
 }

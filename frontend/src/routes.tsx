@@ -10,6 +10,9 @@ import NotFound from "./pages/NotFound";
 import PayeePage from "./pages/PayeePage";
 import RacePage from "./pages/RacePage";
 import SearchPage from "./pages/SearchPage";
+import StateCyclePage from "./pages/StateCyclePage";
+import StatePage from "./pages/StatePage";
+import StateRacePage from "./pages/StateRacePage";
 import Layout from "./shell/Layout";
 import type { CycleHandle } from "./shell/cycleTarget";
 import { defaultCycleTarget, parseCycle } from "./shell/cycleTarget";
@@ -26,6 +29,8 @@ const cycleRow: CycleHandle = {
     hash: `cycle-${cycle}`,
   }),
 };
+
+const stateCycle: CycleHandle["cycleTarget"] = (cycle, params) => `/${params.state}/${cycle}`;
 
 export const routes: RouteObject[] = [
   {
@@ -54,6 +59,28 @@ export const routes: RouteObject[] = [
       { path: "/search", element: <SearchPage /> },
       { path: "/dataset", element: <DatasetPage /> },
       { path: "/methodology", element: <MethodologyPage /> },
+      // A state's pages (state foundation spec §3.4). `:state` ranks below every address above, and
+      // is a page only where it names a state `/v1/states` lists (StateRoute).
+      {
+        path: "/:state",
+        element: <StatePage />,
+        handle: { cycleTarget: stateCycle } satisfies CycleHandle,
+      },
+      {
+        path: "/:state/:cycle",
+        element: <StateCyclePage />,
+        handle: { cycle: routeCycle, cycleTarget: stateCycle } satisfies CycleHandle,
+      },
+      {
+        // Switching cycle goes to the regular race, as a federal one's does.
+        path: "/:state/:cycle/:office/:place",
+        element: <StateRacePage />,
+        handle: {
+          cycle: routeCycle,
+          cycleTarget: (cycle, { state, office, place }) =>
+            `/${state}/${cycle}/${office}/${place?.replace(/-special$/, "")}`,
+        } satisfies CycleHandle,
+      },
       { path: "*", element: <NotFound /> },
     ],
   },

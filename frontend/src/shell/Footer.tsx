@@ -1,12 +1,18 @@
 import { Anchor, Box, Group, Stack, Text } from "@mantine/core";
 import { Link } from "react-router";
 import { $api } from "../api/client";
+import { useStates } from "../api/states";
 import { isoDate } from "../components/format";
 import { buildSha } from "../config";
+import { FEDERAL, regulator } from "../domain/jurisdictions";
+
+const list = new Intl.ListFormat("en-US", { type: "conjunction" });
 
 /** Where the data came from and on what terms, and the build the bundle is. */
 function Footer() {
   const meta = $api.useQuery("get", "/v1/meta");
+  const jurisdictions = [FEDERAL, ...(useStates().data ?? []).map(({ code }) => code)];
+  const sources = list.format(jurisdictions.map((code) => regulator(code).label));
 
   return (
     <Box
@@ -37,7 +43,7 @@ function Footer() {
         </Group>
         {meta.data && (
           <Text size="xs" c="dimmed">
-            Source: FEC bulk data · build {meta.data.build_id} published{" "}
+            Source: {sources} bulk data · build {meta.data.build_id} published{" "}
             {isoDate(meta.data.published_at)}
           </Text>
         )}

@@ -5,6 +5,7 @@ import CycleSwitcher from "./CycleSwitcher";
 import Footer from "./Footer";
 import Header from "./Header";
 import RacesLink from "./RacesLink";
+import StateLinks from "./StateLinks";
 
 /** The shell every page renders inside: header, the phone drawer, the page, the footer. */
 function Layout() {
@@ -19,6 +20,7 @@ function Layout() {
         <Stack>
           <CycleSwitcher onPick={menu.close} />
           <RacesLink onClick={menu.close} />
+          <StateLinks onClick={menu.close} />
         </Stack>
       </Drawer>
       <AppShell.Main>

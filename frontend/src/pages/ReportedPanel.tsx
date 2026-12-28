@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { Link } from "react-router";
 import type { ReportedTotals } from "../api/client";
 import { money, percent, reportedMoney } from "../components/format";
+import { FEDERAL, regulator } from "../domain/jurisdictions";
 
 /** A reported total's money figures: every field but its source file and reporting period. */
 type Measure = {
@@ -79,9 +80,11 @@ function NoCoverage({
  * and owes, as filed, with its reporting period and source file, and beside them fundlens's
  * itemized total and its coverage of FEC's itemized figure. Never added to the itemized totals:
  * the two answer different questions (every-FEC-dollar spec §4). A measure the cycle's file lacks
- * is "not reported".
+ * is "not reported"; a state's is left out, since most are lines of the FEC's no state has, and so
+ * is why it has no coverage.
  */
 function ReportedPanel({
+  jurisdiction,
   cycle,
   reported,
   itemizedTotal,
@@ -91,13 +94,14 @@ function ReportedPanel({
   noCoverage,
   notes,
 }: {
+  jurisdiction: string;
   cycle: number;
   reported: ReportedTotals | null;
   itemizedTotal: number | null;
   coverage: number | null;
   /** Who reported: "campaign" or "committee", for the coverage line. */
   filer: string;
-  /** Shown instead of the figures when FEC's files have no row. */
+  /** Shown instead of the figures when the regulator's files have no row. */
   missing: string;
   /**
    * Why there is no coverage, where the panel has figures but no coverage to show and the reason
@@ -107,10 +111,12 @@ function ReportedPanel({
   /** One-line notes on how the figures were put together. */
   notes?: ReactNode;
 }) {
+  const federal = jurisdiction === FEDERAL;
+  const shown = FIGURES.filter(({ measure }) => federal || reported?.[measure] != null);
   return (
     <section aria-labelledby="reported">
       <Title order={3} id="reported" mb="sm">
-        Reported to the FEC
+        Reported to {regulator(jurisdiction).inText}
       </Title>
       {reported === null ? (
         <Stack gap="xs">
@@ -123,7 +129,7 @@ function ReportedPanel({
             Reporting period {period(reported)} · source <Code>{reported.source_file}</Code>
           </Text>
           <SimpleGrid component="dl" cols={{ base: 2, sm: 4 }} spacing="md" m={0}>
-            {FIGURES.map(({ label, measure }) => (
+            {shown.map(({ label, measure }) => (
               <Figure key={measure} label={label} value={reportedMoney(reported[measure])} />
             ))}
           </SimpleGrid>
@@ -139,7 +145,9 @@ function ReportedPanel({
               </Anchor>
             </Text>
           ) : (
-            <NoCoverage reason={noCoverage} reported={reported} cycle={cycle} filer={filer} />
+            federal && (
+              <NoCoverage reason={noCoverage} reported={reported} cycle={cycle} filer={filer} />
+            )
           )}
           {notes}
         </Stack>

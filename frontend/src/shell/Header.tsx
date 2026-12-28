@@ -3,10 +3,11 @@ import { Link } from "react-router";
 import SearchBox from "../search/SearchBox";
 import CycleSwitcher from "./CycleSwitcher";
 import RacesLink from "./RacesLink";
+import StateLinks from "./StateLinks";
 
 /**
- * Brand, cycle switcher, search and the Races link; below `sm` the switcher and the link move
- * into the drawer the Burger opens, and the search box stays.
+ * Brand, cycle switcher, search, the Races link and a link for each live state; below `sm` the
+ * switcher and the links move into the drawer the Burger opens, and the search box stays.
  */
 function Header({ menuOpened, onMenu }: { menuOpened: boolean; onMenu: () => void }) {
   return (
@@ -20,9 +21,10 @@ function Header({ menuOpened, onMenu }: { menuOpened: boolean; onMenu: () => voi
       <Box style={{ flex: 1 }}>
         <SearchBox />
       </Box>
-      <Box visibleFrom="sm">
+      <Group gap="md" wrap="nowrap" visibleFrom="sm">
         <RacesLink />
-      </Box>
+        <StateLinks />
+      </Group>
       <Burger
         opened={menuOpened}
         onClick={onMenu}

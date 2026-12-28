@@ -24,10 +24,15 @@ export function useShownCycle(cycles: number[]): [number | undefined, (cycle: nu
   return [shown, show];
 }
 
-/** Scrolls to the element the URL's hash names, on load and whenever the hash changes. */
-export function useScrollToHash() {
+/**
+ * Scrolls to the element the URL's hash names, on load and whenever the hash changes. A page whose
+ * sections arrive with its data passes `ready`, since the browser cannot scroll to them before.
+ */
+export function useScrollToHash(ready = true) {
   const { hash } = useLocation();
   useEffect(() => {
-    if (hash) document.getElementById(decodeURIComponent(hash.slice(1)))?.scrollIntoView();
-  }, [hash]);
+    if (ready && hash) {
+      document.getElementById(decodeURIComponent(hash.slice(1)))?.scrollIntoView();
+    }
+  }, [ready, hash]);
 }

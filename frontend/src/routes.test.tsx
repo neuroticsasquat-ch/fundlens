@@ -1,6 +1,7 @@
 import { fireEvent, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { renderApp } from "./test/app";
+import { massachusettsApi } from "./test/massachusetts";
 
 describe("routes", () => {
   it.each([
@@ -27,6 +28,31 @@ describe("routes", () => {
     expect(await screen.findByText("There is no page at /nowhere.")).toBeInTheDocument();
     expect(document.title).toBe("Not found · fundlens");
   });
+
+  it.each([
+    "/nowhere",
+    "/xx",
+    "/MA",
+    "/xx/2024",
+    "/nowhere/2024",
+    "/xx/2024/house/3rd-suffolk",
+    "/ma/latest",
+    "/ma/2024/house",
+    "/ma/2024/house/3rd_suffolk",
+  ])("renders NotFound for %s with Massachusetts live", async (path) => {
+    renderApp(path, { handlers: massachusettsApi() });
+
+    expect(await screen.findByText(`There is no page at ${path}.`)).toBeInTheDocument();
+  });
+
+  it.each(["/ma", "/ma/2024", "/ma/2024/house/3rd-suffolk"])(
+    "renders NotFound for %s until the state is live",
+    async (path) => {
+      renderApp(path);
+
+      expect(await screen.findByText(`There is no page at ${path}.`)).toBeInTheDocument();
+    },
+  );
 
   it("reaches the methodology and dataset pages from the footer links", async () => {
     const { router } = renderApp("/");

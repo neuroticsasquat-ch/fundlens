@@ -122,7 +122,11 @@ function spenderColumns(candidates: RaceCandidate[]): Column<RaceTopSpender>[] {
  * each kind is, and the race's biggest lines of it, one spender's spending of one kind on one
  * candidate on one side each. Nothing at all where nobody spent anything on the race.
  */
-function RaceOutsideSpending({ race }: { race: Race }) {
+function RaceOutsideSpending({
+  race,
+}: {
+  race: Pick<Race, "outside_spending" | "candidates" | "top_spenders">;
+}) {
   const kinds = useMemo(() => kindsWithSpending(race.outside_spending), [race.outside_spending]);
   const columns = useMemo(() => candidateColumns(kinds), [kinds]);
   const spenders = useMemo(() => spenderColumns(race.candidates), [race.candidates]);

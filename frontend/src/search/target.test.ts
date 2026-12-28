@@ -32,6 +32,13 @@ describe("searchTarget", () => {
     );
     expect(raceRoute("2024/house/MD-05")).toBe("/race/2024/house/MD-05");
   });
+
+  it("opens a state's race at its slug, which is its page's path", () => {
+    expect(raceRoute("ma/2024/house/3rd-suffolk")).toBe("/ma/2024/house/3rd-suffolk");
+    expect(raceRoute("ma/2024/house/6th-worcester-special")).toBe(
+      "/ma/2024/house/6th-worcester-special",
+    );
+  });
 });
 
 describe("groupByKind", () => {

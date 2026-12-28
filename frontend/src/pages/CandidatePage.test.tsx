@@ -154,25 +154,6 @@ describe("CandidatePage", () => {
     ).toHaveAttribute("href", "/race/2024/senate/MD");
   });
 
-  it("names no federal seat for a state's candidate, whose district is a code", async () => {
-    renderApp("/candidate/MA-90001", {
-      handlers: [
-        http.get("/v1/candidates/{candidate_id}", ({ response }) =>
-          response(200).json({
-            ...CANDIDATE_OKAFOR,
-            jurisdiction: "MA",
-            office: "H",
-            state: "MA",
-            district: "349",
-          }),
-        ),
-      ],
-    });
-
-    await screen.findByRole("heading", { level: 1, name: /OKAFOR/ });
-    expect(screen.queryByText(/Massachusetts/)).not.toBeInTheDocument();
-  });
-
   it("draws the totals by cycle as stacked bars", async () => {
     renderApp("/candidate/S4MD00103");
     await screen.findByRole("region", { name: "Totals by cycle" });

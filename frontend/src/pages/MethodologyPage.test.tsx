@@ -13,6 +13,7 @@ const SECTIONS = [
   "How donors are resolved",
   "How well it scores",
   "Payees",
+  "Massachusetts",
   "Known limitations",
   "Using the data",
 ];

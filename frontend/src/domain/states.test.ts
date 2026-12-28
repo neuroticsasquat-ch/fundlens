@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { RACES } from "../test/fixtures";
-import { isOffice, officeLabel, raceLabel, raceSlugLabel, stateName } from "./states";
+import {
+  isOffice,
+  officeLabel,
+  raceLabel,
+  raceSlugLabel,
+  stateName,
+  stateOfficeLabel,
+  stateRaceLabel,
+} from "./states";
 
 describe("race labels", () => {
   it("labels the five fixture races within their office", () => {
@@ -45,5 +53,22 @@ describe("race labels", () => {
       "House · Maryland 8th",
     ]);
     expect(raceSlugLabel("2024/governor/MD")).toBe("2024/governor/MD");
+  });
+
+  it("names a state's own offices and its races from their slugs", () => {
+    expect(["H", "governors_council", "register_of_deeds", "mayor"].map(stateOfficeLabel)).toEqual([
+      "House",
+      "Governor's Council",
+      "Register of Deeds",
+      "Mayor",
+    ]);
+    expect(stateRaceLabel("ma/2024/senate/1st-plymouth-and-norfolk")).toBe(
+      "1st Plymouth and Norfolk",
+    );
+    expect(stateRaceLabel("ma/2024/house/6th-worcester-special")).toBe("6th Worcester special");
+    expect(raceSlugLabel("ma/2024/governors-council/1st-district")).toBe(
+      "Governor's Council · 1st District",
+    );
+    expect(raceSlugLabel("ma/2022/statewide/secretary-of-state")).toBe("Secretary of State");
   });
 });

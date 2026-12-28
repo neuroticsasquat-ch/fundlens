@@ -1,7 +1,12 @@
 import type { SearchKind, SearchResult } from "../api/client";
+import { isStateSlug } from "../domain/states";
 
-/** The SPA route of a race's slug (`2024/senate/NE-special` → `/race/2024/senate/NE?special=1`). */
+/**
+ * The SPA route of a race's slug (`2024/senate/NE-special` → `/race/2024/senate/NE?special=1`). A
+ * state race's slug is its page's path, `-special` and all.
+ */
 export function raceRoute(slug: string): string {
+  if (isStateSlug(slug)) return `/${slug}`;
   return slug.endsWith("-special")
     ? `/race/${slug.slice(0, -"-special".length)}?special=1`
     : `/race/${slug}`;
