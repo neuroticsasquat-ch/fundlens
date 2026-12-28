@@ -10,13 +10,14 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, get_args
+from typing import Any, cast, get_args
 from urllib.parse import urlsplit
 
 import duckdb
 import httpx2
 import psycopg
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
@@ -24,6 +25,7 @@ from typer.testing import CliRunner, Result
 
 from fundlens import cli, markers, paths, states
 from fundlens.api.app import create_app
+from fundlens.api.deps import get_page_size
 from fundlens.api.routers import search
 from fundlens.paths import SilverTable
 from fundlens.publish import dataset
@@ -1075,3 +1077,269 @@ def test_searching_a_state_candidate_finds_them_with_their_jurisdiction(
     assert ("candidate", "MA-90001", "Example, Pat", "MA") in [
         (row["kind"], row["id"], row["name"], row["jurisdiction"]) for row in found
     ]
+
+
+@pytest.fixture(scope="module")
+def ma_client(staged_ma: Snapshot) -> Iterator[TestClient]:
+    """A client of the API over a live `gold` holding Massachusetts and the silver it was loaded
+    from, for the tests that only read."""
+    with scratch_database(template=staged_ma.database) as conninfo:
+        swap(conninfo)
+        with api(conninfo, staged_ma.data_dir) as client:
+            yield client
+
+
+def answer(client: TestClient, url: str, **params: Any) -> Any:
+    response = client.get(url, params=params)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_a_states_cycle_has_its_totals_and_its_own_coverage(
+    ma_client: TestClient, ma_gold: str
+) -> None:
+    [totals] = rows(
+        ma_gold,
+        "SELECT race_count, contribution_count, total_amount FROM gold_build.cycle"
+        " WHERE jurisdiction = 'MA'",
+    )
+
+    assert answer(ma_client, "/v1/states/MA/cycles/2024") == {
+        "state": "MA",
+        "cycle": 2024,
+        "race_count": totals["race_count"],
+        "contribution_count": totals["contribution_count"],
+        "total_amount": float(totals["total_amount"]),
+        "loaded": ["contribution", "committee_transfer", "organization_receipt"],
+        "not_loaded": [
+            "operating_expenditure",
+            "independent_expenditure",
+            "electioneering_communication",
+        ],
+        "source_date": "2026-12-25",
+    }
+
+
+def test_a_cycles_coverage_is_its_own_builds_not_every_cycles(
+    live_state: tuple[str, TestClient],
+) -> None:
+    conninfo, client = live_state
+    held: dict[str, dict[str, Any]] = {
+        "2022": {"build_id": STATE_BUILD, "source_dates": {}, "tables": ["contribution"]},
+        "2024": {
+            "build_id": STATE_BUILD,
+            "source_dates": {"reports": "2026-12-01"},
+            "tables": ["contribution", "operating_expenditure"],
+        },
+    }
+    execute(conninfo, "UPDATE gold.meta SET jurisdictions = %s", (Jsonb({"XX": held}),))
+
+    cycle = answer(client, "/v1/states/XX/cycles/2024")
+
+    assert cycle["loaded"] == ["contribution", "operating_expenditure"]
+    assert cycle["source_date"] == "2026-12-01"
+
+
+def test_a_states_races_come_by_office_the_seats_it_elects_first(ma_client: TestClient) -> None:
+    groups = answer(ma_client, "/v1/states/MA/cycles/2024/races")
+
+    # No statewide office is up in 2024, and one mayor was on a ballot.
+    assert [(group["office"], len(group["races"])) for group in groups] == [
+        ("governors_council", 8),
+        ("S", 40),
+        ("H", 161),
+        ("mayor", 1),
+    ]
+    council, _, house, mayors = (group["races"] for group in groups)
+    assert [race["slug"] for race in council[:2]] == [
+        "ma/2024/governors-council/1st-district",
+        "ma/2024/governors-council/2nd-district",
+    ]
+    # A county's seats are together and in number order, whatever their codes: the 5th Barnstable's
+    # is far from the 4th's, and the special follows the regular race for its seat.
+    places = [race["slug"].removeprefix("ma/2024/house/") for race in house]
+    assert places[:6] == [
+        *(f"{number}-barnstable" for number in ("1st", "2nd", "3rd", "4th", "5th")),
+        "barnstable-dukes-and-nantucket",
+    ]
+    regular = places.index("6th-worcester")
+    assert places[regular : regular + 3] == [
+        "6th-worcester",
+        "6th-worcester-special",
+        "7th-worcester",
+    ]
+    special = next(race for race in house if race["is_special"])
+    assert (special["slug"], special["candidate_count"]) == (
+        "ma/2024/house/6th-worcester-special",
+        1,
+    )
+    assert (special["total_individual"], special["total_committee"]) == (125, 280)
+    assert special["ie_support"] is None
+    assert mayors[0]["slug"] == "ma/2024/mayor/amesbury"
+
+
+def test_local_offices_follow_the_ones_the_state_elects(live_state: tuple[str, TestClient]) -> None:
+    conninfo, client = live_state
+    for race_id, office, district, slug in (
+        ("XX-a", "mayor", "2", "xx/2024/mayor/ashby"),
+        ("XX-b", "mayor", "1", "xx/2024/mayor/barre"),
+        ("XX-c", "city_council", "3", "xx/2024/city-council/ashby"),
+        ("XX-d", "statewide", "2", "xx/2024/statewide/auditor"),
+        ("XX-e", "statewide", "1", "xx/2024/statewide/governor"),
+        ("XX-f", "H", "2", "xx/2024/house/2nd-shelby"),
+        ("XX-g", "H", "3", "xx/2024/house/10th-shelby"),
+        ("XX-h", "H", "4", "xx/2024/house/1st-shelby"),
+    ):
+        execute(
+            conninfo,
+            "INSERT INTO gold.race (race_id, jurisdiction, cycle, office, state, district,"
+            " is_special, slug, candidate_count, total_individual)"
+            " VALUES (%s, 'XX', 2024, %s, 'XX', %s, false, %s, 0, 0)",
+            (race_id, office, district, slug),
+        )
+
+    groups = answer(client, "/v1/states/XX/cycles/2024/races")
+
+    assert [(group["office"], [r["slug"] for r in group["races"]]) for group in groups] == [
+        ("statewide", ["xx/2024/statewide/governor", "xx/2024/statewide/auditor"]),
+        (
+            "H",
+            [
+                "xx/2024/house/01",
+                "xx/2024/house/1st-shelby",
+                "xx/2024/house/2nd-shelby",
+                "xx/2024/house/10th-shelby",
+            ],
+        ),
+        ("city_council", ["xx/2024/city-council/ashby"]),
+        ("mayor", ["xx/2024/mayor/ashby", "xx/2024/mayor/barre"]),
+    ]
+
+
+def test_a_state_race_page_is_a_federal_ones_with_each_ballot_flag(ma_client: TestClient) -> None:
+    race = answer(ma_client, "/v1/states/MA/races/2024/mayor/amesbury")
+    federal = answer(ma_client, "/v1/races/2024/senate/MD")
+
+    assert race.keys() == federal.keys()
+    assert (race["race_id"], race["office"]) == ("MA-2024-mayor-4007", "mayor")
+    assert {c["candidate_id"]: c["on_ballot"] for c in race["candidates"]} == {
+        "MA-90002": True,
+        "MA-90006": False,
+    }
+    assert race["candidates"][0].keys() - federal["candidates"][0].keys() == {"on_ballot"}
+
+
+def test_a_state_race_where_nobody_is_flagged_says_unknown(ma_client: TestClient) -> None:
+    race = answer(ma_client, "/v1/states/MA/races/2024/house/6th-worcester-special")
+
+    [candidate] = race["candidates"]
+    assert (candidate["candidate_id"], candidate["on_ballot"]) == ("MA-90001", None)
+    assert (race["is_special"], race["total_individual"], race["total_committee"]) == (
+        True,
+        125,
+        280,
+    )
+    assert [(c["committee_id"], c["amount"]) for c in race["top_committees"]] == [
+        ("MA-90100", 230),
+        ("MA-90003", 50),
+    ]
+    assert (race["outside_spending_total"], race["top_spenders"], race["top_donors"]) == (
+        None,
+        [],
+        [],
+    )
+    empty = answer(ma_client, "/v1/states/MA/races/2024/house/1st-suffolk")
+    assert (empty["candidate_count"], empty["candidates"]) == (0, [])
+
+
+@pytest.mark.parametrize(
+    ("path", "detail"),
+    [
+        ("NY/cycles/2024", "No state NY."),
+        ("NY/cycles/2024/races", "No state NY."),
+        ("NY/races/2024/house/1st-suffolk", "No state NY."),
+        # Federal is no state.
+        ("US/cycles/2024", "No state US."),
+        ("MA/cycles/2022", "No cycle 2022 of MA."),
+        ("MA/cycles/2022/races", "No cycle 2022 of MA."),
+        ("MA/races/2024/house/99th-suffolk", "No race ma/2024/house/99th-suffolk."),
+        ("MA/races/2022/house/1st-suffolk", "No race ma/2022/house/1st-suffolk."),
+    ],
+)
+def test_an_unknown_state_cycle_or_race_is_a_404(
+    ma_client: TestClient, path: str, detail: str
+) -> None:
+    response = ma_client.get(f"/v1/states/{path}")
+
+    assert (response.status_code, response.json()["detail"]) == (404, detail)
+
+
+def test_a_state_code_is_its_two_capital_letters(ma_client: TestClient) -> None:
+    assert ma_client.get("/v1/states/ma/cycles/2024").status_code == 422
+
+
+def test_a_state_committees_and_candidates_gifts_page_from_the_states_silver(
+    ma_client: TestClient, staged_ma: Snapshot
+) -> None:
+    partition = paths.silver_partition("contribution", 2024, ma.BUILD, "MA")
+    expected = [
+        str(record)
+        for (record,) in duckdb.execute(
+            "SELECT source_record_id FROM read_parquet(?) WHERE recipient_committee_id = ?"
+            " ORDER BY date DESC NULLS LAST, source_record_id",
+            [str(staged_ma.data_dir / partition / "*.parquet"), "MA-90001"],
+        ).fetchall()
+    ]
+    app = cast(FastAPI, ma_client.app)
+    app.dependency_overrides[get_page_size] = lambda: 2
+    try:
+        for url in (
+            "/v1/committees/MA-90001/contributions",
+            "/v1/candidates/MA-90001/contributions",
+        ):
+            gifts: list[dict[str, Any]] = []
+            params: dict[str, Any] = {"cycle": 2024}
+            while True:
+                page = answer(ma_client, url, **params)
+                gifts += page["contributions"]
+                if page["next_cursor"] is None:
+                    break
+                assert len(page["contributions"]) == 2
+                params["cursor"] = page["next_cursor"]
+            assert [gift["source_record_id"] for gift in gifts] == expected, url
+            # Their individuals' $125, net, and their own $1,500.
+            assert sum(gift["amount"] for gift in gifts) == 1625, url
+            assert {gift["donor_id"] for gift in gifts} == {None}, url
+    finally:
+        app.dependency_overrides.clear()
+    assert len(expected) > 4
+
+
+def test_a_state_committees_spending_not_loaded_is_an_empty_page(ma_client: TestClient) -> None:
+    for kind in ("independent-expenditures", "expenditures"):
+        page = answer(ma_client, f"/v1/committees/MA-90001/{kind}", cycle=2024)
+        assert page == {"expenditures": [], "next_cursor": None}, kind
+    # The state's live cycles, not the federal ones.
+    missing = ma_client.get("/v1/committees/MA-90001/contributions", params={"cycle": 2022})
+    assert missing.status_code == 404
+
+
+def test_every_state_candidate_and_committee_has_a_page(
+    ma_client: TestClient, ma_gold: str
+) -> None:
+    """Whatever word its office is, and whichever kinds of report its figures add up."""
+    offices: set[str | None] = set()
+    for row in rows(
+        ma_gold, "SELECT candidate_id FROM gold_build.candidate WHERE jurisdiction='MA'"
+    ):
+        offices.add(answer(ma_client, f"/v1/candidates/{row['candidate_id']}")["office"])
+    files: set[str] = set()
+    for row in rows(
+        ma_gold, "SELECT committee_id FROM gold_build.committee WHERE jurisdiction='MA'"
+    ):
+        for cycle in answer(ma_client, f"/v1/committees/{row['committee_id']}")["cycles"]:
+            if cycle["reported"] is not None:
+                files.add(cycle["reported"]["source_file"])
+
+    assert {"H", "S", "mayor", "city_council"} <= offices
+    assert "year_end+bank" in files

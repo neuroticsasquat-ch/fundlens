@@ -72,6 +72,10 @@ All made by Tom on 2026-12-17.
   - `reconciliation` can list a state's committees, but has none of Massachusetts' while OCPF gives no itemized figure and its spending is not loaded.
 - A federal page's figures never include state money, and the reverse. The donor page, search and payees are the places the two meet.
 - API: existing routes are unchanged and federal. New: `/v1/states`, `/v1/states/{state}/cycles/{cycle}`, `/v1/states/{state}/cycles/{cycle}/races`, `/v1/states/{state}/races/{cycle}/{office}/{place}`, `/v1/states/{state}/measures/{cycle}/{number}`. `/v1/candidates/{id}`, `/v1/committees/{id}` and `/v1/donors/{id}` accept state ids and carry `jurisdiction`.
+  - `{state}` is the code `/v1/states` gives (`MA`). `{office}` and `{place}` are the slug's own segments, so a special race's place ends in `-special`; there is no `?special=1` (NEU-3130).
+  - The races come as one group per office, in the site's order below, each office's by place and then number (OCPF gives a seat added later a later code, so its codes would split a county). A race is a federal one's response with `on_ballot` on each candidate; federal responses do not have the field.
+  - A cycle's coverage is its own build's; `/v1/states` claims a kind only when every cycle holds it.
+  - `/v1/committees/{id}/contributions` and `/v1/candidates/{id}/contributions` read the state's silver for a state id. A page of spending the state has not loaded is empty.
 - Site: `/ma`, `/ma/<cycle>`, `/ma/<cycle>/<office>/<place>` (`/ma/2024/house/3rd-suffolk`), `/ma/<cycle>/question/<number>`. The first segment matches only a state `/v1/states` lists, so it never shadows another route. Candidate, committee, donor and payee pages are shared. `/ma` and `/ma/<cycle>` reuse the federal home and cycle pages' components: the cycle's totals, the coverage note, then its races grouped by office (statewide, Governor's Council, Senate, House, then local offices by place), each with its candidates' totals.
 - Coverage note: `/v1/states` says, per state, which kinds of money are loaded, the cycles and the source date. Every state page shows it.
 

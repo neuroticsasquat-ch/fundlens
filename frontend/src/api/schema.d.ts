@@ -361,10 +361,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/states/{state}/cycles/{cycle}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get State Cycle
+         * @description The state's totals in one cycle, and what that cycle's build does and does not hold.
+         */
+        get: operations["get_state_cycle_v1_states__state__cycles__cycle__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/states/{state}/cycles/{cycle}/races": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List State Races
+         * @description The cycle's races by office: statewide, Governor's Council, Senate and House, then each
+         *     local office by name. An office's races are by place and then number, so a county's districts
+         *     are together; the statewide offices keep their regulator's order.
+         */
+        get: operations["list_state_races_v1_states__state__cycles__cycle__races_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/states/{state}/races/{cycle}/{office}/{place}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get State Race */
+        get: operations["get_state_race_v1_states__state__races__cycle___office___place__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AnyOffice: string;
         /**
          * Candidate
          * @description A candidate page: `gold.candidate` and a row per cycle, newest first.
@@ -382,7 +442,7 @@ export interface components {
             leadership_pacs: components["schemas"]["LeadershipPac"][];
             /** Name */
             name: string | null;
-            office: components["schemas"]["Office"] | null;
+            office: components["schemas"]["AnyOffice"] | null;
             /** Party */
             party: string | null;
             /** State */
@@ -1212,8 +1272,7 @@ export interface components {
         };
         /**
          * Race
-         * @description A race page: the race, its candidates (most money first), its outside spending, its top
-         *     committees, top spenders and top donors.
+         * @description A federal race's page.
          */
         Race: {
             /** Candidate Count */
@@ -1310,9 +1369,7 @@ export interface components {
         };
         /**
          * RaceSummary
-         * @description `gold.race`: one race and its totals, summed over its candidates. Here and in every schema
-         *     below, a figure of a kind of money the state does not have, or has not loaded, is None, never
-         *     0; a federal one is always a figure (state foundation spec §3.4).
+         * @description A federal race and its totals.
          */
         RaceSummary: {
             /** Candidate Count */
@@ -1447,8 +1504,7 @@ export interface components {
             /** Rows */
             rows: components["schemas"]["Reconciliation"][];
         };
-        /** @enum {string} */
-        ReportedSourceFile: "committee_summary" | "committee_summary+webk" | "webk" | "weball";
+        ReportedSourceFile: string;
         /**
          * ReportedTotals
          * @description A committee's or candidate's reported totals for a cycle, as filed (CONTEXT.md;
@@ -1561,7 +1617,7 @@ export interface components {
         };
         /**
          * State
-         * @description One state gold holds (state foundation spec §3.4): its coverage note.
+         * @description One state gold holds, and its coverage over every cycle.
          */
         State: {
             /** Code */
@@ -1576,6 +1632,156 @@ export interface components {
             not_loaded: components["schemas"]["MoneyKind"][];
             /** Source Date */
             source_date: string | null;
+        };
+        /**
+         * StateCycle
+         * @description One cycle of a state: its totals, and its own coverage.
+         */
+        StateCycle: {
+            /** Contribution Count */
+            contribution_count: number;
+            /** Cycle */
+            cycle: number;
+            /** Loaded */
+            loaded: components["schemas"]["MoneyKind"][];
+            /** Not Loaded */
+            not_loaded: components["schemas"]["MoneyKind"][];
+            /** Race Count */
+            race_count: number;
+            /** Source Date */
+            source_date: string | null;
+            /** State */
+            state: string;
+            /** Total Amount */
+            total_amount: number;
+        };
+        /**
+         * StateOfficeRaces
+         * @description One office's races in a state's cycle.
+         */
+        StateOfficeRaces: {
+            office: components["schemas"]["AnyOffice"];
+            /** Races */
+            races: components["schemas"]["StateRaceSummary"][];
+        };
+        /**
+         * StateRace
+         * @description A state race's page: a federal one's, with each candidate's ballot flag.
+         */
+        StateRace: {
+            /** Candidate Count */
+            candidate_count: number;
+            /** Candidates */
+            candidates: components["schemas"]["StateRaceCandidate"][];
+            /** Cycle */
+            cycle: number;
+            /** District */
+            district: string;
+            /** Ie Oppose */
+            ie_oppose: number | null;
+            /** Ie Support */
+            ie_support: number | null;
+            /** Is Special */
+            is_special: boolean;
+            office: components["schemas"]["AnyOffice"];
+            outside_spending: components["schemas"]["OutsideSpending"];
+            /** Outside Spending Total */
+            outside_spending_total: number | null;
+            /** Race Id */
+            race_id: string;
+            /** Reported Cash On Hand */
+            reported_cash_on_hand: number | null;
+            /** Slug */
+            slug: string;
+            /** State */
+            state: string;
+            /** Top Committees */
+            top_committees: components["schemas"]["RaceTopCommittee"][];
+            /** Top Donors */
+            top_donors: components["schemas"]["RaceTopDonor"][];
+            /** Top Spenders */
+            top_spenders: components["schemas"]["RaceTopSpender"][];
+            /** Total Committee */
+            total_committee: number | null;
+            /** Total Individual */
+            total_individual: number;
+            /** Total Jfc Transfers */
+            total_jfc_transfers: number | null;
+            /** Total Operating Expenditures */
+            total_operating_expenditures: number | null;
+        };
+        /**
+         * StateRaceCandidate
+         * @description A candidate in a state's race.
+         */
+        StateRaceCandidate: {
+            /** Candidate Id */
+            candidate_id: string;
+            /** Coverage */
+            coverage: number | null;
+            /** Ie Oppose */
+            ie_oppose: number | null;
+            /** Ie Support */
+            ie_support: number | null;
+            /** Incumbent Challenger Open */
+            incumbent_challenger_open: string | null;
+            /** Itemized Total */
+            itemized_total: number | null;
+            /** Name */
+            name: string | null;
+            /** On Ballot */
+            on_ballot: boolean | null;
+            outside_spending: components["schemas"]["OutsideSpending"];
+            /** Party */
+            party: string | null;
+            /** Principal Committee Id */
+            principal_committee_id: string | null;
+            reported: components["schemas"]["RaceCandidateReported"] | null;
+            /** Self Funding */
+            self_funding: number;
+            /** Total Committee */
+            total_committee: number | null;
+            /** Total Individual */
+            total_individual: number;
+            /** Total Jfc Transfers */
+            total_jfc_transfers: number | null;
+            /** Total Operating Expenditures */
+            total_operating_expenditures: number | null;
+        };
+        /**
+         * StateRaceSummary
+         * @description A state's race and its totals (state foundation spec §3.4).
+         */
+        StateRaceSummary: {
+            /** Candidate Count */
+            candidate_count: number;
+            /** Cycle */
+            cycle: number;
+            /** District */
+            district: string;
+            /** Ie Oppose */
+            ie_oppose: number | null;
+            /** Ie Support */
+            ie_support: number | null;
+            /** Is Special */
+            is_special: boolean;
+            office: components["schemas"]["AnyOffice"];
+            /** Race Id */
+            race_id: string;
+            /** Reported Cash On Hand */
+            reported_cash_on_hand: number | null;
+            /** Slug */
+            slug: string;
+            /** State */
+            state: string;
+            /** Total Committee */
+            total_committee: number | null;
+            /** Total Individual */
+            total_individual: number;
+            /** Total Jfc Transfers */
+            total_jfc_transfers: number | null;
+            /** Total Operating Expenditures */
+            total_operating_expenditures: number | null;
         };
         /**
          * SupportOppose
@@ -1667,6 +1873,7 @@ export interface components {
     headers: never;
     pathItems: never;
 }
+export type AnyOffice = components['schemas']['AnyOffice'];
 export type Candidate = components['schemas']['Candidate'];
 export type CandidateBundler = components['schemas']['CandidateBundler'];
 export type CandidateCycle = components['schemas']['CandidateCycle'];
@@ -1726,6 +1933,11 @@ export type SpendingCategory = components['schemas']['SpendingCategory'];
 export type SpendingCategorySource = components['schemas']['SpendingCategorySource'];
 export type Sponsor = components['schemas']['Sponsor'];
 export type State = components['schemas']['State'];
+export type StateCycle = components['schemas']['StateCycle'];
+export type StateOfficeRaces = components['schemas']['StateOfficeRaces'];
+export type StateRace = components['schemas']['StateRace'];
+export type StateRaceCandidate = components['schemas']['StateRaceCandidate'];
+export type StateRaceSummary = components['schemas']['StateRaceSummary'];
 export type SupportOppose = components['schemas']['SupportOppose'];
 export type TopDonor = components['schemas']['TopDonor'];
 export type TopOrganization = components['schemas']['TopOrganization'];
@@ -2747,6 +2959,172 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["State"][];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_state_cycle_v1_states__state__cycles__cycle__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The state's code, as `/v1/states` gives it. */
+                state: string;
+                cycle: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StateCycle"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    list_state_races_v1_states__state__cycles__cycle__races_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The state's code, as `/v1/states` gives it. */
+                state: string;
+                cycle: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StateOfficeRaces"][];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_state_race_v1_states__state__races__cycle___office___place__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The state's code, as `/v1/states` gives it. */
+                state: string;
+                cycle: number;
+                /** @description `house`, `senate`, `governors-council`, … */
+                office: string;
+                /** @description The district or place: `3rd-suffolk`, and `6th-worcester-special` for a special race. */
+                place: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StateRace"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
                 };
             };
             /** @description Service Unavailable */

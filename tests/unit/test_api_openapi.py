@@ -28,6 +28,9 @@ ROUTES = {
     "/v1/reconciliation",
     "/v1/search",
     "/v1/states",
+    "/v1/states/{state}/cycles/{cycle}",
+    "/v1/states/{state}/cycles/{cycle}/races",
+    "/v1/states/{state}/races/{cycle}/{office}/{place}",
     "/v1/dataset",
 }
 

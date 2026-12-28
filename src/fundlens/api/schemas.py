@@ -18,10 +18,15 @@ PROBLEM_JSON = "application/problem+json"
 type MoneyKind = states.MoneyKind
 type Office = Literal["H", "S", "P"]
 type SearchKind = Literal["donor", "candidate", "committee", "race", "payee"]
+# An office as gold names it: an `Office` for a federal one; in a state `H` and `S` are its own
+# legislature's, and any other is a word (`governors_council`, `mayor`), of which each state has its
+# own.
+type AnyOffice = str
 # Where a row's reported figures came from (every-FEC-dollar spec §4.1, §4.2): a committee's from
 # `committee_summary` (2008 on, `+webk` where a Form 5 or 7 filer's blanks were filled), `webk`
-# (1996-2006); a candidate's summed from their committees' (`committee_summary`) or `weball`.
-type ReportedSourceFile = Literal["committee_summary", "committee_summary+webk", "webk", "weball"]
+# (1996-2006); a candidate's summed from their committees' (`committee_summary`) or `weball`. A
+# state's name the kinds of report added up (`year_end+bank`), so there is no list of them.
+type ReportedSourceFile = str
 # One of the fifteen spending categories, and what decided it (every-FEC-dollar spec §5.3).
 type SpendingCategory = spending.Category
 type SpendingCategorySource = spending.CategorySource
@@ -165,18 +170,19 @@ class Cycle(BaseModel):
     total_amount: float
 
 
-class RaceSummary(BaseModel):
+class RaceTotals(BaseModel):
     """`gold.race`: one race and its totals, summed over its candidates. Here and in every schema
     below, a figure of a kind of money the state does not have, or has not loaded, is None, never
     0; a federal one is always a figure (state foundation spec §3.4)."""
 
     race_id: str
     cycle: int
-    office: Office
     state: str
+    # A House race's number, `00` where there is none; a state's, its regulator's code.
     district: str
     is_special: bool
-    # The race's URL under `/v1/races/` and the SPA's: `2024/senate/MD`, `2024/house/MD-05`.
+    # The race's URL under `/v1/races/` and the SPA's: `2024/senate/MD`, `2024/house/MD-05`. A
+    # state's is the path of its page, `ma/2024/house/3rd-suffolk`, which names its district.
     slug: str
     candidate_count: int
     total_individual: float
@@ -192,6 +198,18 @@ class RaceSummary(BaseModel):
     # Its candidates' operating expenditures added up (every-FEC-dollar spec §5.5): None, never 0,
     # when none has a counted one in the cycle, as before 2004.
     total_operating_expenditures: float | None
+
+
+class RaceSummary(RaceTotals):
+    """A federal race and its totals."""
+
+    office: Office
+
+
+class StateRaceSummary(RaceTotals):
+    """A state's race and its totals (state foundation spec §3.4)."""
+
+    office: AnyOffice
 
 
 class ReportedTotals(BaseModel):
@@ -307,6 +325,14 @@ class RaceCandidate(BaseModel):
     coverage: float | None
 
 
+class StateRaceCandidate(RaceCandidate):
+    """A candidate in a state's race."""
+
+    # Whether the state marks them as on the ballot for the race; None where it gives no flag for
+    # any of its candidates, which is unknown and not false (ADR-0016).
+    on_ballot: bool | None
+
+
 class RaceTopCommittee(BaseModel):
     """`gold.race_top_committee`: a committee among the 100 that spent most on the race."""
 
@@ -356,9 +382,9 @@ class RaceTopDonor(BaseModel):
     candidates: list[RaceTopDonorCandidate]
 
 
-class Race(RaceSummary):
-    """A race page: the race, its candidates (most money first), its outside spending, its top
-    committees, top spenders and top donors."""
+class RacePage(BaseModel):
+    """What a race page adds to the race's totals, its candidates apart: its outside spending, its
+    top committees, top spenders and top donors."""
 
     # Its candidates' outside spending added up, by kind; an electioneering figure None where none
     # has a row.
@@ -366,12 +392,25 @@ class Race(RaceSummary):
     # How much was spent on the race by anyone but its candidates' committees: every kind, both
     # sides, a None electioneering figure as 0 (every-FEC-dollar spec §6.5).
     outside_spending_total: float | None
-    candidates: list[RaceCandidate]
     top_committees: list[RaceTopCommittee]
     # Most first; every kind, a non-committee spender's too.
     top_spenders: list[RaceTopSpender]
     # Empty on a build loaded before donors were resolved.
     top_donors: list[RaceTopDonor]
+
+
+class Race(RacePage, RaceSummary):
+    """A federal race's page."""
+
+    # Most money first.
+    candidates: list[RaceCandidate]
+
+
+class StateRace(RacePage, StateRaceSummary):
+    """A state race's page: a federal one's, with each candidate's ballot flag."""
+
+    # Most money first.
+    candidates: list[StateRaceCandidate]
 
 
 class TopDonor(BaseModel):
@@ -532,7 +571,7 @@ class Candidate(BaseModel):
     jurisdiction: str
     name: str | None
     party: str | None
-    office: Office | None
+    office: AnyOffice | None
     state: str | None
     district: str | None
     cycles: list[CandidateCycle]
@@ -997,18 +1036,38 @@ class SearchResult(BaseModel):
     score: float
 
 
-class State(BaseModel):
-    """One state gold holds (state foundation spec §3.4): its coverage note."""
+class StateCoverage(BaseModel):
+    """A coverage note (state foundation spec §3.4): what is and is not loaded of a state's money,
+    in one cycle or in every one gold holds."""
+
+    # The kinds of money its regulator publishes that each of the cycles holds, and the rest.
+    loaded: list[MoneyKind]
+    not_loaded: list[MoneyKind]
+    # When the newest source file was downloaded; None when the builds record none.
+    source_date: date | None
+
+
+class State(StateCoverage):
+    """One state gold holds, and its coverage over every cycle."""
 
     code: str
     name: str
     # Newest first.
     cycles: list[int]
-    # The kinds of money its regulator publishes that every cycle here holds, and the rest.
-    loaded: list[MoneyKind]
-    not_loaded: list[MoneyKind]
-    # When its newest source file was downloaded; None when the build records none.
-    source_date: date | None
+
+
+class StateCycle(Cycle, StateCoverage):
+    """One cycle of a state: its totals, and its own coverage."""
+
+    # The state's code, `MA`.
+    state: str
+
+
+class StateOfficeRaces(BaseModel):
+    """One office's races in a state's cycle."""
+
+    office: AnyOffice
+    races: list[StateRaceSummary]
 
 
 def problem_responses(*statuses: int) -> dict[int | str, dict[str, object]]:

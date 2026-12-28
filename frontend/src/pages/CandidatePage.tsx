@@ -13,7 +13,7 @@ import TopDonorsTable from "../components/TopDonorsTable";
 import { DASH, money } from "../components/format";
 import { usePageTitle } from "../components/usePageTitle";
 import { candidateTotal } from "../domain/candidates";
-import { officeLabel, raceLabel, raceSlugLabel } from "../domain/states";
+import { isOffice, officeLabel, raceLabel, raceSlugLabel } from "../domain/states";
 import { raceRoute } from "../search/target";
 import { partyColour } from "../theme";
 import CandidateOutsideSpending from "./CandidateOutsideSpending";
@@ -104,9 +104,12 @@ const CYCLE_SERIES: CycleSeries<CandidateCycle>[] = [
   { name: "Self-funding", value: (row) => row.self_funding },
 ];
 
-/** "Senate · Maryland", "House · Maryland 5th", "President"; null when gold has no office. */
-function seatLabel({ office, state, district }: Candidate): string | null {
-  if (office === null) return null;
+/**
+ * "Senate · Maryland", "House · Maryland 5th", "President"; null when gold has no office, or for a
+ * state's candidate, whose `H` and `S` are its own legislature's and whose district is a code.
+ */
+function seatLabel({ jurisdiction, office, state, district }: Candidate): string | null {
+  if (jurisdiction !== "US" || office === null || !isOffice(office)) return null;
   // Without a state there is no seat to name, only the office.
   if (office === "P" || state === null) return officeLabel(office);
   const seat = raceLabel({ office, state, district: district ?? "00", is_special: false });

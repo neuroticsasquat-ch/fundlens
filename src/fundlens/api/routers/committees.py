@@ -6,11 +6,12 @@ from collections.abc import Iterator
 from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query
-from psycopg.rows import dict_row
+from psycopg import Connection
+from psycopg.rows import TupleRow, dict_row
 
 from fundlens.api.contributions import CursorParam, CycleParam, contributions_page, read_page
 from fundlens.api.debts import DEBT_COLUMNS, read_debts
-from fundlens.api.deps import Conn, Itemized, PageSize
+from fundlens.api.deps import Conn, ItemizedOf, PageSize
 from fundlens.api.itemized import Sort
 from fundlens.api.loans import LOAN_COLUMNS, read_loans
 from fundlens.api.reported import pop_reported, reported_columns
@@ -162,25 +163,31 @@ def _pop_sponsor(row: dict[str, Any]) -> Sponsor | None:
     return Sponsor(candidate_id=candidate_id, name=name)
 
 
+def _jurisdiction(conn: Connection[TupleRow], committee_id: str) -> str:
+    """Whose committee it is, so whose silver its itemized rows are in; a 404 for none."""
+    row = conn.execute(
+        "SELECT jurisdiction FROM gold.committee WHERE committee_id = %s", (committee_id,)
+    ).fetchone()
+    if row is None:
+        raise HTTPException(404, f"No committee {committee_id}.")
+    return row[0]
+
+
 @router.get(
     "/committees/{committee_id}/contributions", responses=problem_responses(400, 404, 410, 422, 503)
 )
 def get_committee_contributions(
     conn: Conn,
-    itemized: Itemized,
+    itemized_of: ItemizedOf,
     page_size: PageSize,
     committee_id: str,
     cycle: CycleParam,
     cursor: CursorParam = None,
 ) -> ContributionPage:
     """The contributions the committee received in `cycle`, newest first."""
-    found = conn.execute(
-        "SELECT 1 FROM gold.committee WHERE committee_id = %s", (committee_id,)
-    ).fetchone()
-    if found is None:
-        raise HTTPException(404, f"No committee {committee_id}.")
+    reader = itemized_of(_jurisdiction(conn, committee_id))
     return contributions_page(
-        itemized,
+        reader,
         "recipient_committee_id",
         committee_id,
         cycle=cycle,
@@ -195,7 +202,7 @@ def get_committee_contributions(
 )
 def get_committee_independent_expenditures(
     conn: Conn,
-    itemized: Itemized,
+    itemized_of: ItemizedOf,
     page_size: PageSize,
     committee_id: str,
     cycle: CycleParam,
@@ -203,15 +210,9 @@ def get_committee_independent_expenditures(
 ) -> IndependentExpenditurePage:
     """The independent expenditures the committee made in `cycle`, for and against candidates,
     newest first: the rows its `ie_total` sums."""
-    found = conn.execute(
-        "SELECT 1 FROM gold.committee WHERE committee_id = %s", (committee_id,)
-    ).fetchone()
-    if found is None:
-        raise HTTPException(404, f"No committee {committee_id}.")
+    reader = itemized_of(_jurisdiction(conn, committee_id))
     page = read_page(
-        lambda: itemized.independent_expenditures(
-            cycle, committee_id, cursor=cursor, limit=page_size
-        )
+        lambda: reader.independent_expenditures(cycle, committee_id, cursor=cursor, limit=page_size)
     )
     # A page's candidates' names: one primary-key lookup of at most a page of ids.
     names: dict[str, str | None] = dict(
@@ -241,7 +242,7 @@ def get_committee_independent_expenditures(
 )
 def get_committee_expenditures(
     conn: Conn,
-    itemized: Itemized,
+    itemized_of: ItemizedOf,
     page_size: PageSize,
     committee_id: str,
     cycle: CycleParam,
@@ -257,13 +258,9 @@ def get_committee_expenditures(
     itemize it nested under it: a card bill with its charges. Only `counted` rows add up to its
     total_operating_expenditures. `category` keeps the payments of that category, their sub-items
     whatever theirs, so a category's counted rows add up to its `spending_by_category` amount."""
-    found = conn.execute(
-        "SELECT 1 FROM gold.committee WHERE committee_id = %s", (committee_id,)
-    ).fetchone()
-    if found is None:
-        raise HTTPException(404, f"No committee {committee_id}.")
+    reader = itemized_of(_jurisdiction(conn, committee_id))
     page = read_page(
-        lambda: itemized.operating_expenditures(
+        lambda: reader.operating_expenditures(
             cycle, committee_id, category=category, sort=sort, cursor=cursor, limit=page_size
         )
     )

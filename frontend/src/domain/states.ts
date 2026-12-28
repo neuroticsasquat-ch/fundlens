@@ -73,6 +73,11 @@ export function officeLabel(office: Office): string {
   return OFFICE_LABELS[office];
 }
 
+/** Whether an office is one of the three `officeLabel` names: a state has others (`mayor`). */
+export function isOffice(office: string): office is Office {
+  return Object.hasOwn(OFFICE_LABELS, office);
+}
+
 function ordinal(n: number): string {
   const tens = n % 100;
   if (tens >= 11 && tens <= 13) return `${n}th`;

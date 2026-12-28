@@ -1,46 +1,174 @@
 """`GET /v1/states`: the states gold holds, each with what is and is not loaded (state foundation
-spec §3.4). Empty until a state is live.
+spec §3.4), and under `/v1/states/{state}` a state's cycles and races. Empty until a state is live.
 
-Read from `gold.meta.jurisdictions`, the live builds `load` recorded. The row is read whole, as
-JSON, so a gold loaded before states, with no such column, lists none.
+What is held is read from `gold.meta.jurisdictions`, the live builds `load` recorded. The row is
+read whole, as JSON, so a gold loaded before states, with no such column, lists none.
+
+A state race's path is its slug (`ma/2024/house/3rd-suffolk`) under the state:
+`/v1/states/MA/races/2024/house/3rd-suffolk`, a special's `-special` suffix included.
 """
 
+import re
 from datetime import date
-from typing import Any, get_args
+from itertools import groupby
+from typing import Annotated, Any, get_args
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException, Path
+from psycopg import Connection
+from psycopg.rows import TupleRow, class_row, dict_row
 
 from fundlens import states
 from fundlens.api.deps import Conn
-from fundlens.api.schemas import State, problem_responses
+from fundlens.api.routers.cycles import RACE_COLUMNS
+from fundlens.api.routers.races import read_race
+from fundlens.api.schemas import (
+    State,
+    StateCoverage,
+    StateCycle,
+    StateOfficeRaces,
+    StateRace,
+    StateRaceSummary,
+    problem_responses,
+)
 
 router = APIRouter(prefix="/v1")
 
 KINDS: tuple[states.MoneyKind, ...] = get_args(states.MoneyKind.__value__)
+# The offices a state itself elects, in a cycle page's order (spec §3.4). Every other is local, and
+# follows them.
+STATE_OFFICES = ["statewide", "governors_council", "S", "H"]
+# A slug's place: `6th-worcester-special` is number 6 of `worcester`, a special.
+_PLACE = re.compile(r"(?:(\d+)(?:st|nd|rd|th)-)?(.+?)(?:-special)?")
+
+StateCode = Annotated[
+    str, Path(pattern=r"^[A-Z]{2}$", description="The state's code, as `/v1/states` gives it.")
+]
 
 
 @router.get("/states", responses=problem_responses(503))
 def list_states(conn: Conn) -> list[State]:
     """Every state gold holds, by code."""
-    row = conn.execute("SELECT to_jsonb(meta) FROM gold.meta AS meta").fetchone()
-    jurisdictions: dict[str, dict[str, Any]] = (
-        {} if row is None else row[0].get("jurisdictions", {})
+    return [
+        State(
+            code=code,
+            name=states.STATES[code].name,
+            cycles=sorted(map(int, cycles), reverse=True),
+            **_coverage(code, cycles).model_dump(),
+        )
+        for code, cycles in sorted(_jurisdictions(conn).items())
+    ]
+
+
+@router.get("/states/{state}/cycles/{cycle}", responses=problem_responses(404, 422, 503))
+def get_state_cycle(conn: Conn, state: StateCode, cycle: int) -> StateCycle:
+    """The state's totals in one cycle, and what that cycle's build does and does not hold."""
+    held = _held(conn, state, cycle)
+    totals = (
+        conn.cursor(row_factory=dict_row)
+        .execute(
+            "SELECT cycle, race_count, contribution_count, total_amount"
+            " FROM gold.cycle WHERE jurisdiction = %s AND cycle = %s",
+            (state, cycle),
+        )
+        .fetchone()
     )
-    return [_state(code, cycles) for code, cycles in sorted(jurisdictions.items())]
+    if totals is None:
+        raise HTTPException(404, f"No cycle {cycle} of {state}.")
+    return StateCycle(state=state, **totals, **_coverage(state, held).model_dump())
 
 
-def _state(code: str, cycles: dict[str, Any]) -> State:
-    """`code`'s coverage from its live builds: a kind is loaded only when every cycle's build
-    holds its table, so a cycle still to be rebuilt is never claimed."""
-    state = states.STATES[code]
-    offered: list[states.MoneyKind] = [kind for kind in KINDS if kind in state.kinds]
+@router.get("/states/{state}/cycles/{cycle}/races", responses=problem_responses(404, 422, 503))
+def list_state_races(conn: Conn, state: StateCode, cycle: int) -> list[StateOfficeRaces]:
+    """The cycle's races by office: statewide, Governor's Council, Senate and House, then each
+    local office by name. An office's races are by place and then number, so a county's districts
+    are together; the statewide offices keep their regulator's order."""
+    _held(conn, state, cycle)
+    races = (
+        conn.cursor(row_factory=class_row(StateRaceSummary))
+        .execute(
+            f"SELECT {RACE_COLUMNS} FROM gold.race WHERE jurisdiction = %s AND cycle = %s",
+            (state, cycle),
+        )
+        .fetchall()
+    )
+    races.sort(key=_order)
+    return [
+        StateOfficeRaces(office=office, races=list(its_races))
+        for office, its_races in groupby(races, key=lambda race: race.office)
+    ]
+
+
+@router.get(
+    "/states/{state}/races/{cycle}/{office}/{place}", responses=problem_responses(404, 422, 503)
+)
+def get_state_race(
+    conn: Conn,
+    state: StateCode,
+    cycle: int,
+    office: Annotated[
+        str, Path(pattern=r"^[a-z-]+$", description="`house`, `senate`, `governors-council`, …")
+    ],
+    place: Annotated[
+        str,
+        Path(
+            pattern=r"^[a-z0-9-]+$",
+            description="The district or place: `3rd-suffolk`, and `6th-worcester-special` for a"
+            " special race.",
+        ),
+    ],
+) -> StateRace:
+    if state not in _jurisdictions(conn):
+        raise _no_state(state)
+    slug = f"{state.lower()}/{cycle}/{office}/{place}"
+    race = read_race(conn, slug, state)
+    if race is None:
+        raise HTTPException(404, f"No race {slug}.")
+    return StateRace(**race)
+
+
+def _order(race: StateRaceSummary) -> tuple[int, str, str, int, bool]:
+    """Where a race stands in `list_state_races`."""
+    is_local = race.office not in STATE_OFFICES
+    office = len(STATE_OFFICES) if is_local else STATE_OFFICES.index(race.office)
+    if race.office == "statewide":
+        # Its districts are its offices, the governor's first; a code is a number in text.
+        return office, race.office, race.district.zfill(8), 0, race.is_special
+    place = _PLACE.fullmatch(race.slug.rpartition("/")[2])
+    # A slug's last segment is never empty.
+    assert place is not None
+    number, name = place.groups()
+    return office, race.office, name, int(number or 0), race.is_special
+
+
+def _jurisdictions(conn: Connection[TupleRow]) -> dict[str, dict[str, Any]]:
+    """Each state gold holds, by code: its cycles' live builds."""
+    row = conn.execute("SELECT to_jsonb(meta) FROM gold.meta AS meta").fetchone()
+    return {} if row is None else row[0].get("jurisdictions", {})
+
+
+def _held(conn: Connection[TupleRow], state: str, cycle: int) -> dict[str, Any]:
+    """The state's live build of `cycle`, keyed as `gold.meta` keys it; a 404 for a state or a
+    cycle gold does not hold."""
+    cycles = _jurisdictions(conn).get(state)
+    if cycles is None:
+        raise _no_state(state)
+    if str(cycle) not in cycles:
+        raise HTTPException(404, f"No cycle {cycle} of {state}.")
+    return {str(cycle): cycles[str(cycle)]}
+
+
+def _no_state(state: str) -> HTTPException:
+    return HTTPException(404, f"No state {state}.")
+
+
+def _coverage(code: str, cycles: dict[str, Any]) -> StateCoverage:
+    """`code`'s coverage from the live builds `cycles`: a kind is loaded only when every one holds
+    its table, so a cycle still to be rebuilt is never claimed."""
+    offered: list[states.MoneyKind] = [k for k in KINDS if k in states.STATES[code].kinds]
     held: list[set[str]] = [set(c["tables"]) for c in cycles.values()]
     loaded: list[states.MoneyKind] = [k for k in offered if all(k in tables for tables in held)]
     dates = [date.fromisoformat(d) for c in cycles.values() for d in c["source_dates"].values()]
-    return State(
-        code=code,
-        name=state.name,
-        cycles=sorted(map(int, cycles), reverse=True),
+    return StateCoverage(
         loaded=loaded,
         not_loaded=[kind for kind in offered if kind not in loaded],
         source_date=max(dates, default=None),

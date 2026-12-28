@@ -1,6 +1,9 @@
 {
   "components": {
     "schemas": {
+      "AnyOffice": {
+        "type": "string"
+      },
       "Candidate": {
         "description": "A candidate page: `gold.candidate` and a row per cycle, newest first.",
         "properties": {
@@ -51,7 +54,7 @@
           "office": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/Office"
+                "$ref": "#/components/schemas/AnyOffice"
               },
               {
                 "type": "null"
@@ -2995,7 +2998,7 @@
         "type": "object"
       },
       "Race": {
-        "description": "A race page: the race, its candidates (most money first), its outside spending, its top\ncommittees, top spenders and top donors.",
+        "description": "A federal race's page.",
         "properties": {
           "candidate_count": {
             "title": "Candidate Count",
@@ -3144,7 +3147,6 @@
         "required": [
           "race_id",
           "cycle",
-          "office",
           "state",
           "district",
           "is_special",
@@ -3157,12 +3159,13 @@
           "ie_oppose",
           "reported_cash_on_hand",
           "total_operating_expenditures",
+          "office",
           "outside_spending",
           "outside_spending_total",
-          "candidates",
           "top_committees",
           "top_spenders",
-          "top_donors"
+          "top_donors",
+          "candidates"
         ],
         "title": "Race",
         "type": "object"
@@ -3400,7 +3403,7 @@
         "type": "object"
       },
       "RaceSummary": {
-        "description": "`gold.race`: one race and its totals, summed over its candidates. Here and in every schema\nbelow, a figure of a kind of money the state does not have, or has not loaded, is None, never\n0; a federal one is always a figure (state foundation spec \u00a73.4).",
+        "description": "A federal race and its totals.",
         "properties": {
           "candidate_count": {
             "title": "Candidate Count",
@@ -3507,7 +3510,6 @@
         "required": [
           "race_id",
           "cycle",
-          "office",
           "state",
           "district",
           "is_special",
@@ -3519,7 +3521,8 @@
           "ie_support",
           "ie_oppose",
           "reported_cash_on_hand",
-          "total_operating_expenditures"
+          "total_operating_expenditures",
+          "office"
         ],
         "title": "RaceSummary",
         "type": "object"
@@ -3786,12 +3789,6 @@
         "type": "object"
       },
       "ReportedSourceFile": {
-        "enum": [
-          "committee_summary",
-          "committee_summary+webk",
-          "webk",
-          "weball"
-        ],
         "type": "string"
       },
       "ReportedTotals": {
@@ -4258,7 +4255,7 @@
         "type": "object"
       },
       "State": {
-        "description": "One state gold holds (state foundation spec \u00a73.4): its coverage note.",
+        "description": "One state gold holds, and its coverage over every cycle.",
         "properties": {
           "code": {
             "title": "Code",
@@ -4303,14 +4300,579 @@
           }
         },
         "required": [
-          "code",
-          "name",
-          "cycles",
           "loaded",
           "not_loaded",
-          "source_date"
+          "source_date",
+          "code",
+          "name",
+          "cycles"
         ],
         "title": "State",
+        "type": "object"
+      },
+      "StateCycle": {
+        "description": "One cycle of a state: its totals, and its own coverage.",
+        "properties": {
+          "contribution_count": {
+            "title": "Contribution Count",
+            "type": "integer"
+          },
+          "cycle": {
+            "title": "Cycle",
+            "type": "integer"
+          },
+          "loaded": {
+            "items": {
+              "$ref": "#/components/schemas/MoneyKind"
+            },
+            "title": "Loaded",
+            "type": "array"
+          },
+          "not_loaded": {
+            "items": {
+              "$ref": "#/components/schemas/MoneyKind"
+            },
+            "title": "Not Loaded",
+            "type": "array"
+          },
+          "race_count": {
+            "title": "Race Count",
+            "type": "integer"
+          },
+          "source_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Date"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "total_amount": {
+            "title": "Total Amount",
+            "type": "number"
+          }
+        },
+        "required": [
+          "loaded",
+          "not_loaded",
+          "source_date",
+          "cycle",
+          "race_count",
+          "contribution_count",
+          "total_amount",
+          "state"
+        ],
+        "title": "StateCycle",
+        "type": "object"
+      },
+      "StateOfficeRaces": {
+        "description": "One office's races in a state's cycle.",
+        "properties": {
+          "office": {
+            "$ref": "#/components/schemas/AnyOffice"
+          },
+          "races": {
+            "items": {
+              "$ref": "#/components/schemas/StateRaceSummary"
+            },
+            "title": "Races",
+            "type": "array"
+          }
+        },
+        "required": [
+          "office",
+          "races"
+        ],
+        "title": "StateOfficeRaces",
+        "type": "object"
+      },
+      "StateRace": {
+        "description": "A state race's page: a federal one's, with each candidate's ballot flag.",
+        "properties": {
+          "candidate_count": {
+            "title": "Candidate Count",
+            "type": "integer"
+          },
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/StateRaceCandidate"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
+          "cycle": {
+            "title": "Cycle",
+            "type": "integer"
+          },
+          "district": {
+            "title": "District",
+            "type": "string"
+          },
+          "ie_oppose": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ie Oppose"
+          },
+          "ie_support": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ie Support"
+          },
+          "is_special": {
+            "title": "Is Special",
+            "type": "boolean"
+          },
+          "office": {
+            "$ref": "#/components/schemas/AnyOffice"
+          },
+          "outside_spending": {
+            "$ref": "#/components/schemas/OutsideSpending"
+          },
+          "outside_spending_total": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outside Spending Total"
+          },
+          "race_id": {
+            "title": "Race Id",
+            "type": "string"
+          },
+          "reported_cash_on_hand": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reported Cash On Hand"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "top_committees": {
+            "items": {
+              "$ref": "#/components/schemas/RaceTopCommittee"
+            },
+            "title": "Top Committees",
+            "type": "array"
+          },
+          "top_donors": {
+            "items": {
+              "$ref": "#/components/schemas/RaceTopDonor"
+            },
+            "title": "Top Donors",
+            "type": "array"
+          },
+          "top_spenders": {
+            "items": {
+              "$ref": "#/components/schemas/RaceTopSpender"
+            },
+            "title": "Top Spenders",
+            "type": "array"
+          },
+          "total_committee": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Committee"
+          },
+          "total_individual": {
+            "title": "Total Individual",
+            "type": "number"
+          },
+          "total_jfc_transfers": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Jfc Transfers"
+          },
+          "total_operating_expenditures": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Operating Expenditures"
+          }
+        },
+        "required": [
+          "race_id",
+          "cycle",
+          "state",
+          "district",
+          "is_special",
+          "slug",
+          "candidate_count",
+          "total_individual",
+          "total_committee",
+          "total_jfc_transfers",
+          "ie_support",
+          "ie_oppose",
+          "reported_cash_on_hand",
+          "total_operating_expenditures",
+          "office",
+          "outside_spending",
+          "outside_spending_total",
+          "top_committees",
+          "top_spenders",
+          "top_donors",
+          "candidates"
+        ],
+        "title": "StateRace",
+        "type": "object"
+      },
+      "StateRaceCandidate": {
+        "description": "A candidate in a state's race.",
+        "properties": {
+          "candidate_id": {
+            "title": "Candidate Id",
+            "type": "string"
+          },
+          "coverage": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coverage"
+          },
+          "ie_oppose": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ie Oppose"
+          },
+          "ie_support": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ie Support"
+          },
+          "incumbent_challenger_open": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Incumbent Challenger Open"
+          },
+          "itemized_total": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Itemized Total"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "on_ballot": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On Ballot"
+          },
+          "outside_spending": {
+            "$ref": "#/components/schemas/OutsideSpending"
+          },
+          "party": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Party"
+          },
+          "principal_committee_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Principal Committee Id"
+          },
+          "reported": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RaceCandidateReported"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "self_funding": {
+            "title": "Self Funding",
+            "type": "number"
+          },
+          "total_committee": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Committee"
+          },
+          "total_individual": {
+            "title": "Total Individual",
+            "type": "number"
+          },
+          "total_jfc_transfers": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Jfc Transfers"
+          },
+          "total_operating_expenditures": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Operating Expenditures"
+          }
+        },
+        "required": [
+          "candidate_id",
+          "name",
+          "party",
+          "incumbent_challenger_open",
+          "principal_committee_id",
+          "total_individual",
+          "total_committee",
+          "total_jfc_transfers",
+          "self_funding",
+          "ie_support",
+          "ie_oppose",
+          "outside_spending",
+          "total_operating_expenditures",
+          "reported",
+          "itemized_total",
+          "coverage",
+          "on_ballot"
+        ],
+        "title": "StateRaceCandidate",
+        "type": "object"
+      },
+      "StateRaceSummary": {
+        "description": "A state's race and its totals (state foundation spec \u00a73.4).",
+        "properties": {
+          "candidate_count": {
+            "title": "Candidate Count",
+            "type": "integer"
+          },
+          "cycle": {
+            "title": "Cycle",
+            "type": "integer"
+          },
+          "district": {
+            "title": "District",
+            "type": "string"
+          },
+          "ie_oppose": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ie Oppose"
+          },
+          "ie_support": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ie Support"
+          },
+          "is_special": {
+            "title": "Is Special",
+            "type": "boolean"
+          },
+          "office": {
+            "$ref": "#/components/schemas/AnyOffice"
+          },
+          "race_id": {
+            "title": "Race Id",
+            "type": "string"
+          },
+          "reported_cash_on_hand": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reported Cash On Hand"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "total_committee": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Committee"
+          },
+          "total_individual": {
+            "title": "Total Individual",
+            "type": "number"
+          },
+          "total_jfc_transfers": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Jfc Transfers"
+          },
+          "total_operating_expenditures": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Operating Expenditures"
+          }
+        },
+        "required": [
+          "race_id",
+          "cycle",
+          "state",
+          "district",
+          "is_special",
+          "slug",
+          "candidate_count",
+          "total_individual",
+          "total_committee",
+          "total_jfc_transfers",
+          "ie_support",
+          "ie_oppose",
+          "reported_cash_on_hand",
+          "total_operating_expenditures",
+          "office"
+        ],
+        "title": "StateRaceSummary",
         "type": "object"
       },
       "SupportOppose": {
@@ -6211,6 +6773,294 @@
           }
         },
         "summary": "List States"
+      }
+    },
+    "/v1/states/{state}/cycles/{cycle}": {
+      "get": {
+        "description": "The state's totals in one cycle, and what that cycle's build does and does not hold.",
+        "operationId": "get_state_cycle_v1_states__state__cycles__cycle__get",
+        "parameters": [
+          {
+            "description": "The state's code, as `/v1/states` gives it.",
+            "in": "path",
+            "name": "state",
+            "required": true,
+            "schema": {
+              "description": "The state's code, as `/v1/states` gives it.",
+              "pattern": "^[A-Z]{2}$",
+              "title": "State",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "cycle",
+            "required": true,
+            "schema": {
+              "title": "Cycle",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StateCycle"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Get State Cycle"
+      }
+    },
+    "/v1/states/{state}/cycles/{cycle}/races": {
+      "get": {
+        "description": "The cycle's races by office: statewide, Governor's Council, Senate and House, then each\nlocal office by name. An office's races are by place and then number, so a county's districts\nare together; the statewide offices keep their regulator's order.",
+        "operationId": "list_state_races_v1_states__state__cycles__cycle__races_get",
+        "parameters": [
+          {
+            "description": "The state's code, as `/v1/states` gives it.",
+            "in": "path",
+            "name": "state",
+            "required": true,
+            "schema": {
+              "description": "The state's code, as `/v1/states` gives it.",
+              "pattern": "^[A-Z]{2}$",
+              "title": "State",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "cycle",
+            "required": true,
+            "schema": {
+              "title": "Cycle",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/StateOfficeRaces"
+                  },
+                  "title": "Response List State Races V1 States  State  Cycles  Cycle  Races Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "List State Races"
+      }
+    },
+    "/v1/states/{state}/races/{cycle}/{office}/{place}": {
+      "get": {
+        "operationId": "get_state_race_v1_states__state__races__cycle___office___place__get",
+        "parameters": [
+          {
+            "description": "The state's code, as `/v1/states` gives it.",
+            "in": "path",
+            "name": "state",
+            "required": true,
+            "schema": {
+              "description": "The state's code, as `/v1/states` gives it.",
+              "pattern": "^[A-Z]{2}$",
+              "title": "State",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "cycle",
+            "required": true,
+            "schema": {
+              "title": "Cycle",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "`house`, `senate`, `governors-council`, \u2026",
+            "in": "path",
+            "name": "office",
+            "required": true,
+            "schema": {
+              "description": "`house`, `senate`, `governors-council`, \u2026",
+              "pattern": "^[a-z-]+$",
+              "title": "Office",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The district or place: `3rd-suffolk`, and `6th-worcester-special` for a special race.",
+            "in": "path",
+            "name": "place",
+            "required": true,
+            "schema": {
+              "description": "The district or place: `3rd-suffolk`, and `6th-worcester-special` for a special race.",
+              "pattern": "^[a-z0-9-]+$",
+              "title": "Place",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StateRace"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Get State Race"
       }
     }
   }
