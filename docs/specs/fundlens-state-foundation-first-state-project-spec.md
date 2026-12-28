@@ -87,6 +87,14 @@ All made by Tom on 2026-12-17.
 
 `fundlens run --scheduled --dataset` runs the federal steps through resolve as now, then each state's extract to resolve for the current cycle, then one load, one publish and one snapshot. A state's failure is caught at its boundary, reported to Bugsink and to its own Kuma monitor (`KUMA_PUSH_STATE_MA`), and the load reads its live build. Exit codes do not change: a state's failure alone exits 0. A federal failure fails the run, as now.
 
+As built (NEU-3133):
+
+- Only `--scheduled` builds states, and only a state that has a live build. Its first build is compared with live gold and published by hand, and one taken out by hand stays out.
+- A state's build has the run's build id, so a resume finishes both, and one load and one publish take them together. Each gets its own markers and prune.
+- The monitor is pushed up only once that state's build is published. It is pushed down when the build fails, and when it was published without an API response its source should have given (§4), which the `extracted` marker records so that a resume says it too. A run whose federal steps fail says nothing about a state that built.
+- Resolve is not among a state's steps until §8's check passes.
+- The boundary covers the shared load. A load that fails with the states' new builds is run again with their live ones. If that passes, the new builds are what failed, and each of those states is reported; if it fails too, it is a federal failure. The cost is a second load, only in a week that would otherwise not have published. With several states the first load does not say which broke it, so all of them wait.
+
 ### 3.6 Dataset
 
 State files join the dataset with their first production build; `donor_id` is null until §8's check passes. They go to `v1/<snapshot>/<table>/jurisdiction=MA/cycle=<c>/`, and `manifest.json` lists them under `jurisdictions.MA` (its cycles' builds and tables), leaving `cycles` and `tables` federal. `contribution/cycle=*/` therefore reads the rows it always did. `donor.parquet` and `crosswalk.parquet` stay shared; the CHANGELOG says that `donor` totals now include state giving, and adds a `total_federal` column. A new table (§7) follows EFD §8.

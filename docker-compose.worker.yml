@@ -69,9 +69,11 @@ services:
       # `fundlens-pipeline`, as the `pipeline` service's was: SigNoz and Bugsink show a run where
       # they showed it before the worker (deploy hardening spec §7).
       OTEL_RESOURCE_ATTRIBUTES: "service.name=fundlens-pipeline,deployment.environment=production,service.version=${SOURCE_COMMIT:-unknown}"
-      # One Uptime Kuma push monitor per job family: `fundlens/weekly`, `fundlens/publish`.
+      # One Uptime Kuma push monitor per job family: `fundlens/weekly`, `fundlens/publish`, and
+      # one per state the weekly run builds (state foundation spec §3.5): `fundlens/state-ma`.
       KUMA_PUSH_WEEKLY: "${KUMA_PUSH_WEEKLY}"
       KUMA_PUSH_PUBLISH: "${KUMA_PUSH_PUBLISH}"
+      KUMA_PUSH_STATE_MA: "${KUMA_PUSH_STATE_MA}"
       # The shared server (ops docs/runbooks/prefect-server.md): http://prefect-server:4200/api,
       # and its credential as `prefect:<password>`, the password from the vault item
       # `prefect-server`. The password alone gets a 401. PREFECT_API_KEY is never set: the server

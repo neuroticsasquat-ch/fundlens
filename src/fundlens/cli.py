@@ -14,8 +14,9 @@ one whose package has no such step yet.
 import functools
 import logging
 from collections import Counter
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Collection, Generator
 from contextlib import contextmanager, nullcontext
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated
@@ -29,13 +30,13 @@ from botocore.config import Config
 from botocore.exceptions import ClientError
 from opentelemetry import trace
 
-from fundlens import __version__, paths, pipeline, states
+from fundlens import __version__, markers, paths, pipeline, states
 from fundlens.api.app import openapi_json
 from fundlens.fec import archive as fec_archive
 from fundlens.fec import extract as fec_extract
 from fundlens.fec import paper as fec_paper
 from fundlens.fec.files import ARCHIVES, CATALOGUE, current_cycle
-from fundlens.heartbeat import JobFamily, heartbeat_for
+from fundlens.heartbeat import Heartbeat, JobFamily, heartbeat_for
 from fundlens.load import compare as gold_compare
 from fundlens.load import gold as gold_load
 from fundlens.logging import configure_logging
@@ -1103,6 +1104,13 @@ def load(
 ) -> None:
     """Build the Postgres schema `gold_build` from the cycle's silver partitions, check it, and
     write the `loaded` marker (spec §5.5); `fundlens publish` swaps it in."""
+    _load(cycle, build_id, jurisdiction)
+
+
+def _load(
+    cycle: int, build_id: str | None, jurisdiction: str, *, with_states: Collection[str] = ()
+) -> None:
+    """`load`, and in the weekly run each of `with_states` from its build of the same id."""
     try:
         seat_calendar.check_cycle(cycle)
     except ValueError as exc:
@@ -1120,6 +1128,7 @@ def load(
                 limits=runner.Limits.from_settings(settings),
                 conn=conn,
                 jurisdiction=jurisdiction,
+                with_states=with_states,
             )
         except FileNotFoundError as exc:
             typer.echo(str(exc), err=True)
@@ -1209,6 +1218,8 @@ def publish(
     swapped = "published" if result.swapped else "finished publishing"
     whose = "" if jurisdiction == paths.FEDERAL else f"{jurisdiction} "
     typer.echo(f"{swapped} build {result.build_id} of {whose}{cycle}")
+    for state in result.states:
+        typer.echo(f"{swapped} build {result.build_id} of {state} {cycle}")
     typer.echo(f"previous build: {result.previous_build_id or 'none'}")
     typer.echo(f"cloudflare purge: {'done' if result.purged else 'skipped (not configured)'}")
     typer.echo(f"wrote {result.crosswalk_key}")
@@ -1308,11 +1319,122 @@ def dataset(
         _snapshot()
 
 
+@dataclass
+class _StateBuilds:
+    """The states of one scheduled run (state foundation spec §3.5): each built up to the load
+    inside a failure boundary of its own, under the run's build id, and reported to its own monitor.
+
+    Only a state with a live build is built. A state's first build is compared and published by
+    hand, and one taken out of production by hand stays out.
+    """
+
+    cycle: int
+    build_id: str
+    from_stage: pipeline.Stage | None = None
+    failed: set[str] = field(default_factory=set[str])
+
+    def build(self) -> list[str]:
+        """Build every live state; the codes of those to load. A state's crash goes no further
+        than its monitor, Bugsink and the output: the load then reads its live build."""
+        store = R2.from_settings(get_settings())
+        live = markers.read_all_live(store)
+        built: list[str] = []
+        for code, state in sorted(states.STATES.items()):
+            if state.extract is None or state.register is None:
+                continue
+            if code not in live:
+                typer.echo(f"{code}: not live, so not built")
+                continue
+            typer.echo(f"{code}: build {self.build_id} of {self.cycle}")
+            with sentry_sdk.isolation_scope() as scope:
+                scope.set_tag("jurisdiction", code)
+                try:
+                    pipeline.run(
+                        self.cycle,
+                        store,
+                        build_id=self.build_id,
+                        steps=self._steps(state),
+                        from_stage=self.from_stage,
+                        jurisdiction=code,
+                    )
+                except Exception as exc:
+                    self._fail(state, exc)
+                else:
+                    built.append(code)
+        return built
+
+    def _steps(self, state: states.State) -> dict[pipeline.Stage, Callable[[], None]]:
+        """A state's stages before the load. Its donors are not resolved yet (spec §8)."""
+        cycle, build_id, code = self.cycle, self.build_id, state.code
+
+        def extract_stage() -> None:
+            with reporting("extract", None):
+                _extract_state(state, cycle, build_id)
+
+        def transform_stage() -> None:
+            # Its races first, as the federal ones are.
+            seats(cycle=cycle, report=True, build_id=build_id, jurisdiction=code)
+            transform(cycle=cycle, build_id=build_id, jurisdiction=code)
+
+        return {"extract": extract_stage, "transform": transform_stage}
+
+    def fail_load(self, built: Collection[str], exc: Exception) -> None:
+        """Report the states whose new builds the shared load failed with and passed without."""
+        for code in built:
+            self._fail(states.STATES[code], exc, "the load failed with its new build: ")
+
+    def _fail(self, state: states.State, exc: Exception, where: str = "") -> None:
+        # A step that stops on a missing input exits with the reason as its cause, and tells
+        # Bugsink nothing. One that crashed has reported it, and the SDK drops the repeat.
+        why = exc.__cause__ if isinstance(exc, typer.Exit) and exc.__cause__ else exc
+        log.error("%s of the weekly run failed", state.name, exc_info=why)
+        with sentry_sdk.new_scope() as scope:
+            scope.set_tag("jurisdiction", state.code)
+            sentry_sdk.capture_exception(why)
+        sentry_sdk.flush()
+        self.failed.add(state.code)
+        summary = where + _exception_summary(why)
+        typer.echo(f"{state.code}: failed, so its live build stays: {summary}", err=True)
+        self._monitor(state).fail(f"{state.code}: {summary}")
+
+    def report_published(self) -> None:
+        """Push each state's monitor whose build this run, or the run it resumes, has published:
+        up, or down where its source did not give all it should. No other state's is pushed."""
+        store = R2.from_settings(get_settings())
+        for code, state in sorted(states.STATES.items()):
+            if code in self.failed or not markers.exists(
+                "published", store, cycle=self.cycle, build_id=self.build_id, jurisdiction=code
+            ):
+                continue
+            published = f"{code}: published build {self.build_id} of {self.cycle}"
+            # From the marker, so that a resume, which skips a finished extract, says it too.
+            extracted = markers.read(
+                "extracted", store, cycle=self.cycle, build_id=self.build_id, jurisdiction=code
+            )
+            if extracted is not None and extracted.not_kept:
+                missed = extracted.not_kept
+                self._monitor(state).fail(
+                    f"{published}, but {len(missed)} responses not kept: {', '.join(missed)}"
+                )
+            else:
+                self._monitor(state).ok(published)
+
+    def _monitor(self, state: states.State) -> Heartbeat:
+        return heartbeat_for(state.monitor, get_settings())
+
+
 def _stages(
-    cycle: int, build_id: str, *, scheduled: bool = False, yes: bool = False
+    cycle: int,
+    build_id: str,
+    *,
+    scheduled: bool = False,
+    yes: bool = False,
+    state_builds: _StateBuilds | None = None,
 ) -> dict[pipeline.Stage, Callable[[], None]]:
     """Each stage of `run` as the commands it is, each under its own `step` wrapper: a crash
-    reaches Bugsink tagged with the step that crashed, and `publish` pushes its own monitor."""
+    reaches Bugsink tagged with the step that crashed, and `publish` pushes its own monitor.
+    With `state_builds`, the load stage builds the states first, and loads what they built; a load
+    that fails with those builds is run again without them."""
 
     def transform_stage() -> None:
         # The seat calendar first: a transform check reads the unmatched filings it records.
@@ -1342,11 +1464,33 @@ def _stages(
         extract_archive(since=None, until=None)
         extract(cycle=cycle, file=None, build_id=build_id)
 
+    def load_stage() -> None:
+        # Outside `load`'s reporting: a state's failure is not the load's.
+        broke: Exception | None = None
+        built = state_builds.build() if state_builds is not None else []
+        if built:
+            try:
+                with tracer.start_as_current_span("fundlens load"):
+                    _load(cycle, build_id, paths.FEDERAL, with_states=built)
+                return
+            except Exception as exc:
+                broke = exc
+                typer.echo(
+                    f"load: failed with the new builds of {', '.join(built)}, so again with their"
+                    f" live ones: {_exception_summary(exc)}",
+                    err=True,
+                )
+        with reporting("load", None):
+            _load(cycle, build_id, paths.FEDERAL)
+        # Only now is it known to be the states' failure, and not the load's own.
+        if state_builds is not None and broke is not None:
+            state_builds.fail_load(built, broke)
+
     return {
         "extract": extract_stage,
         "transform": transform_stage,
         "resolve": resolve_stage,
-        "load": lambda: load(cycle=cycle, build_id=build_id),
+        "load": load_stage,
         # Told the build, so it refuses to swap in one another hand loaded since.
         "publish": lambda: publish(cycle=cycle, rollback=False, build_id=build_id),
     }
@@ -1383,8 +1527,8 @@ def run(
         bool,
         typer.Option(
             "--scheduled",
-            help="Push the `fundlens/weekly` monitor. Passed only by the Prefect deployment and"
-            " by a hand resume of a failed Sunday build.",
+            help="Push the `fundlens/weekly` monitor, and build each live state too. Passed only"
+            " by the Prefect deployment and by a hand resume of a failed Sunday build.",
         ),
     ] = False,
     yes: Annotated[
@@ -1403,6 +1547,10 @@ def run(
     Resolve is incremental: the cycle's new contributor keys, against the live model (spec
     §6.10). With no live model or working file it is `resolve --full`, except in a scheduled
     run, which stops there unless given `--yes` (NEU-2062).
+
+    With `--scheduled`, each state with a live build is then built too, under the same build id,
+    and goes into the same load and publish (state foundation spec §3.5). A state that fails keeps
+    its live build, is reported to Bugsink and its own monitor, and changes no exit code.
 
     Exit codes: 0 when every step finished, now or in an earlier run of the build; 1 when a step
     crashed (reported to Bugsink, tagged with the step) or stopped on an input it names as
@@ -1431,12 +1579,14 @@ def run(
     # reruns and resumes must neither reset its deadman nor alert as a failed Sunday.
     with reporting("run", "weekly" if scheduled else None):
         typer.echo(f"build {build_id} of {cycle}")
+        state_builds = _StateBuilds(cycle, build_id, from_stage) if scheduled else None
+        stages = _stages(cycle, build_id, scheduled=scheduled, yes=yes, state_builds=state_builds)
         try:
             ran = pipeline.run(
                 cycle,
                 R2.from_settings(get_settings()),
                 build_id=build_id,
-                steps=_stages(cycle, build_id, scheduled=scheduled, yes=yes),
+                steps=stages,
                 from_stage=from_stage,
             )
         except pipeline.SupersededBuild as exc:
@@ -1445,6 +1595,8 @@ def run(
         for stage in ran.skipped:
             typer.echo(f"{stage}: skipped, done already")
         typer.echo(f"finished build {build_id} of {cycle}: ran {', '.join(ran.ran) or 'nothing'}")
+        if state_builds is not None:
+            state_builds.report_published()
         if dataset:
             # After the `published` marker. A resumed run takes it too: a no-op once taken.
             with reporting("dataset", None):

@@ -5,8 +5,9 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from pydantic import SecretStr
 
-from fundlens.heartbeat import MAX_MESSAGE, Heartbeat, heartbeat_for
+from fundlens.heartbeat import MAX_MESSAGE, Heartbeat, JobFamily, heartbeat_for
 from fundlens.settings import get_settings
+from fundlens.states import STATES
 
 PUSH = "https://kuma.example/api/push/s3cr3tTok"
 
@@ -111,13 +112,26 @@ def test_each_family_pushes_to_its_own_monitor() -> None:
         update={
             "kuma_push_weekly": SecretStr("https://kuma.example/api/push/weekly"),
             "kuma_push_publish": SecretStr("https://kuma.example/api/push/publish"),
+            "kuma_push_state_ma": SecretStr("https://kuma.example/api/push/state-ma"),
         }
     )
 
-    for family in ("weekly", "publish"):
+    families: tuple[JobFamily, ...] = ("weekly", "publish", "state_ma")
+    for family in families:
         heartbeat_for(family, settings, send=sent.append).ok()
 
-    assert [urlsplit(url).path for url in sent] == ["/api/push/weekly", "/api/push/publish"]
+    assert [urlsplit(url).path for url in sent] == [
+        "/api/push/weekly",
+        "/api/push/publish",
+        "/api/push/state-ma",
+    ]
+
+
+def test_every_state_has_a_monitor_of_its_own() -> None:
+    monitors = [state.monitor for state in STATES.values()]
+
+    assert None not in monitors
+    assert len(set(monitors)) == len(monitors)
 
 
 def test_a_job_with_no_family_or_no_url_is_silent() -> None:

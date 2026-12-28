@@ -245,5 +245,6 @@ def extract(
         # Extract writes files, not rows; transform counts those.
         row_counts={},
         jurisdiction=JURISDICTION,
+        not_kept=tuple(result.file for result in results if result.problem is not None),
     )
     return results

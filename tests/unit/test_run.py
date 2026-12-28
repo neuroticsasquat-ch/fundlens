@@ -4,17 +4,18 @@ only with `--scheduled` (spec §5.1, §5.6; NEU-2061).
 `pipeline.run` is faked here: which steps a build runs is `tests/integration/test_pipeline.py`'s.
 """
 
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
+from typing import cast
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 import typer
 from typer.testing import CliRunner, Result
 
-from fundlens import cli, pipeline
+from fundlens import cli, pipeline, states
 from fundlens.cli import step
 from fundlens.heartbeat import Heartbeat, JobFamily
 from fundlens.r2 import R2
@@ -97,6 +98,8 @@ class FakePipeline:
 def fake_pipeline(monkeypatch: pytest.MonkeyPatch) -> FakePipeline:
     fake = FakePipeline()
     monkeypatch.setattr(pipeline, "run", fake.run)
+    # The states of a scheduled run are `tests/integration/test_weekly_states.py`'s.
+    monkeypatch.setattr(states, "STATES", {})
     return fake
 
 
@@ -345,3 +348,69 @@ def test_the_extract_stage_extracts_the_archive_before_the_bulk_files_that_write
         ("archive", {"since": None, "until": None}),
         ("extract", {"cycle": 2026, "file": None, "build_id": BUILD}),
     ]
+
+
+@pytest.fixture
+def loads(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, ...]]:
+    """The load of a scheduled run whose state `XX` built: the states each call was given, in a
+    load that breaks with any of them."""
+    calls: list[tuple[str, ...]] = []
+
+    def fake_load(
+        cycle: int, build_id: str | None, jurisdiction: str, *, with_states: Collection[str] = ()
+    ) -> None:
+        calls.append(tuple(with_states))
+        if with_states:
+            raise ValueError("race_slug: 1 row")
+
+    def built(self: cli._StateBuilds) -> list[str]:  # pyright: ignore[reportPrivateUsage]
+        return ["XX"]
+
+    state = states.State("XX", name="Exland", kinds=frozenset(), monitor="state_ma")
+    monkeypatch.setattr(states, "STATES", {"XX": state})
+    monkeypatch.setattr(cli, "_load", fake_load)
+    monkeypatch.setattr(cli._StateBuilds, "build", built)  # pyright: ignore[reportPrivateUsage]
+    return calls
+
+
+def _load_stage() -> None:
+    builds = cli._StateBuilds(2026, BUILD)  # pyright: ignore[reportPrivateUsage]
+    cli._stages(2026, BUILD, state_builds=builds)["load"]()  # pyright: ignore[reportPrivateUsage]
+
+
+def test_a_load_a_states_build_breaks_runs_again_without_it(
+    loads: list[tuple[str, ...]],
+    pushes: list[tuple[JobFamily, str]],
+    bugsink: FakeTransport,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _load_stage()
+
+    assert loads == [("XX",), ()]
+    assert pushes == [("state_ma", "down")]
+    [event] = bugsink.events
+    assert cast(dict[str, str], event["tags"])["jurisdiction"] == "XX"
+    assert "XX: failed, so its live build stays: the load failed" in capsys.readouterr().err
+
+
+def test_a_load_that_fails_without_the_states_too_is_the_federal_runs_failure(
+    monkeypatch: pytest.MonkeyPatch,
+    loads: list[tuple[str, ...]],
+    pushes: list[tuple[JobFamily, str]],
+    bugsink: FakeTransport,
+) -> None:
+    def broken_load(*args: object, with_states: Collection[str] = ()) -> None:
+        loads.append(tuple(with_states))
+        raise RuntimeError(f"disk full, with {len(with_states)} states")
+
+    monkeypatch.setattr(cli, "_load", broken_load)
+
+    with pytest.raises(RuntimeError, match="with 0 states"):
+        _load_stage()
+
+    assert loads == [("XX",), ()]
+    assert pushes == []
+    [event] = bugsink.events
+    tags = cast(dict[str, str], event["tags"])
+    assert tags["pipeline_mode"] == "load"
+    assert "jurisdiction" not in tags

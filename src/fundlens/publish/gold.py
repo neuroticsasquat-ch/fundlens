@@ -7,7 +7,9 @@ cycle's live build (`markers/live.json`, which the next `load` reads) is rewritt
 expired, the Cloudflare zone is
 purged, `app.crosswalk` snapshotted to R2, the `published` marker written and silver builds of
 the cycle older than its previous live one pruned from R2, and every local copy of the cycle's
-silver but the live build's deleted (R2 holds the rest, ADR-0002; NEU-3160). `--rollback` downloads
+silver but the live build's deleted (R2 holds the rest, ADR-0002; NEU-3160). A build of another
+jurisdiction that the load brought in under the same id, as the weekly run's do for each state,
+gets its own `published` marker and prune (state foundation spec §3.5). `--rollback` downloads
 the build it swaps back to, if the disk lacks it, since the API reads the live build's silver from
 the disk and cannot fetch it, then swaps `gold_prev` back and rewrites the manifest the same way.
 
@@ -77,7 +79,10 @@ class Published:
     # The R2 key of the crosswalk as of this publish (spec §5.5).
     crosswalk_key: str
     marker: markers.Marker
+    # Its builds' and those of `states`.
     pruned: Pruned
+    # The states whose build of the same id and cycle went live with it.
+    states: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -360,37 +365,58 @@ def publish(
     crosswalk_key = crosswalk.snapshot(
         conn, store, build_id=build_id, scratch=paths.scratch_dir(data_dir)
     )
-    loaded = markers.read(
-        "loaded", store, cycle=cycle, build_id=build_id, jurisdiction=jurisdiction
+    live_builds = _live_builds(conn, "gold")
+    # The states whose builds one load brought in with a federal one: a run gives them all its id.
+    with_states = tuple(
+        each
+        for each, builds in sorted(live_builds.items())
+        if jurisdiction == paths.FEDERAL and each != paths.FEDERAL and builds.get(cycle) == build_id
     )
-    marker = markers.write(
-        "published",
-        store,
-        cycle=cycle,
-        build_id=build_id,
-        started_at=started_at,
-        finished_at=datetime.now(UTC),
-        row_counts=loaded.row_counts if loaded else {},
-        jurisdiction=jurisdiction,
-    )
-    pruned = prune(
-        store,
-        data_dir=data_dir,
-        cycle=cycle,
-        live=build_id,
-        prev=previous,
-        jurisdiction=jurisdiction,
-    )
+    # From `gold_prev`, as a resumed publish must: the swap has put the old live builds there.
+    previous_builds = _live_builds(conn, "gold_prev")
+
+    def finish(whose: str) -> tuple[markers.Marker, Pruned]:
+        """`whose` build's `published` marker, then its prune."""
+        loaded = markers.read("loaded", store, cycle=cycle, build_id=build_id, jurisdiction=whose)
+        marker = markers.write(
+            "published",
+            store,
+            cycle=cycle,
+            build_id=build_id,
+            started_at=started_at,
+            finished_at=datetime.now(UTC),
+            row_counts=loaded.row_counts if loaded else {},
+            jurisdiction=whose,
+        )
+        prev = previous_builds.get(whose, {}).get(cycle)
+        return marker, prune(
+            store, data_dir=data_dir, cycle=cycle, live=build_id, prev=prev, jurisdiction=whose
+        )
+
+    # The build's own last: a publish is resumed until its marker is there.
+    prunes = [finish(each)[1] for each in with_states]
+    marker, pruned = finish(jurisdiction)
+    prunes.append(pruned)
     # Every other cycle's local silver older than its live build: what this prune did not reach
     # before it deleted local copies, and what a hand transform left. A cycle's newer builds stay
     # until that cycle's own publish.
     swept = 0
-    for each, cycles in _live_builds(conn, "gold").items():
-        others = {c: b for c, b in cycles.items() if (each, c) != (jurisdiction, cycle)}
+    for each, cycles in live_builds.items():
+        published = each == jurisdiction or each in with_states
+        others = {c: b for c, b in cycles.items() if not (published and c == cycle)}
         swept += _trim_local(data_dir, others, keep_newer=True, jurisdiction=each)
     if swept:
         log.info("deleted %d older local silver builds of other cycles: R2 holds them", swept)
-    return Published(build_id, previous, swapped, purged, crosswalk_key, marker, pruned)
+    return Published(
+        build_id,
+        previous,
+        swapped,
+        purged,
+        crosswalk_key,
+        marker,
+        Pruned(sum(each.builds for each in prunes), sum(each.objects for each in prunes)),
+        with_states,
+    )
 
 
 def rollback(

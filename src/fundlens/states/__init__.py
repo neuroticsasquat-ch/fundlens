@@ -37,5 +37,6 @@ STATES: dict[str, State] = {
         ),
         register=register_ma,
         extract=extract_ma,
+        monitor="state_ma",
     ),
 }

@@ -168,6 +168,9 @@ def test_an_api_that_answers_500_is_retried_then_reported(
     assert sleeps == [2.0, 4.0, 8.0, 16.0]
     assert results["districts"].key is None
     assert "500" in str(results["districts"].problem)
+    marker = markers.read("extracted", store, cycle=2024, build_id=BUILD, jurisdiction="MA")
+    assert marker is not None
+    assert marker.not_kept == ("districts",)
     assert store.list_keys("bronze/jurisdiction=MA/cycle=2024/districts/") == []
 
 

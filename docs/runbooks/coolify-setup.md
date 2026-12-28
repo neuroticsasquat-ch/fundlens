@@ -142,6 +142,7 @@ list none of the compose file's variables (it did not on 2026-10-30), so add eac
 | `SENTRY_DSN` | The `fundlens` DSN from step 4 |
 | `KUMA_PUSH_WEEKLY` | The `fundlens/weekly` push URL from step 5 |
 | `KUMA_PUSH_PUBLISH` | The `fundlens/publish` push URL from step 5 |
+| `KUMA_PUSH_STATE_MA` | Since NEU-3133, on `fundlens-worker`: the `fundlens/state-ma` push URL ([weekly.md](weekly.md#the-monitor)) |
 
 Do **not** add the non-secret variables: `R2_BUCKET`, `R2_PUBLIC_BUCKET`, `LOG_LEVEL`,
 `ADJUDICATE_MODEL`, `DUCKDB_MEMORY_LIMIT`, `DUCKDB_THREADS`, `DUCKDB_MAX_TEMP_DIRECTORY_SIZE` and `OTEL_EXPORTER_OTLP_ENDPOINT`. The

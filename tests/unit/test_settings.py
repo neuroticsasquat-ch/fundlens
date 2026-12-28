@@ -40,6 +40,7 @@ OPTIONAL = (
     "OTEL_EXPORTER_OTLP_ENDPOINT",
     "KUMA_PUSH_WEEKLY",
     "KUMA_PUSH_PUBLISH",
+    "KUMA_PUSH_STATE_MA",
     "OCPF_BULK_URL",
     "OCPF_API_URL",
 )
@@ -92,6 +93,7 @@ def test_reads_required_values_and_applies_defaults(env: pytest.MonkeyPatch) -> 
     assert settings.otel_exporter_otlp_endpoint is None
     assert settings.kuma_push_weekly is None
     assert settings.kuma_push_publish is None
+    assert settings.kuma_push_state_ma is None
 
 
 def test_secrets_are_not_rendered(env: pytest.MonkeyPatch) -> None:

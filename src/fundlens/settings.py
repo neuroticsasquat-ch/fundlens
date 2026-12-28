@@ -131,10 +131,12 @@ class Settings(BaseSettings):
     otel_exporter_otlp_endpoint: str | None = Field(
         default=None, alias="OTEL_EXPORTER_OTLP_ENDPOINT"
     )
-    # One Uptime Kuma push monitor per job family. Secret because the token in the URL is the
-    # monitor's only credential (see `logging.redact_push_token`).
+    # One Uptime Kuma push monitor per job family, a state's weekly build among them. Secret
+    # because the token in the URL is the monitor's only credential (see
+    # `logging.redact_push_token`).
     kuma_push_weekly: SecretStr | None = Field(default=None, alias="KUMA_PUSH_WEEKLY")
     kuma_push_publish: SecretStr | None = Field(default=None, alias="KUMA_PUSH_PUBLISH")
+    kuma_push_state_ma: SecretStr | None = Field(default=None, alias="KUMA_PUSH_STATE_MA")
 
 
 @lru_cache

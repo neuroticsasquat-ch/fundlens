@@ -40,12 +40,12 @@ current one are built once, by [backfill.md](backfill.md), and rebuilt only by
 | Schedule's timezone | **UTC**, the table's cron: Sunday 03:00 UTC, 04:00 on the VM's own clock (CET) or 05:00 in CEST (ops `docs/runbooks/uptime-kuma-monitors.md`, *Schedules*) |
 | A late start | A run the scheduler created that starts more than 30 min after 03:00 UTC (a worker down at 03:00 and back later) runs nothing and ends `Cancelled`, named `Missed` (`orchestration/flows/late.py`). `fundlens/weekly` then goes silent and fires at about 15:00 UTC: [A run missed](#a-run-missed). A hand run started with *Run* in the Prefect UI is never missed |
 | The cycle it builds | `run` picks it: the next even year from today's, 2026 until 2027-01-01, then 2028 (spec §5.6). From the first Sunday of 2027 the weekly run builds 2028 and 2026 is no longer rebuilt |
-| `--scheduled` | The deployment's flag. It is the only thing that makes `run` push `fundlens/weekly`, so hand runs, reruns and resumes neither reset the deadman nor alert as a failed Sunday. A hand run started with *Run* on the deployment in the Prefect UI passes it too, the deployment's command being the same, and so does a hand resume of a failed Sunday, so the monitor recovers ([A run missed](#a-run-missed)) |
+| `--scheduled` | The deployment's flag. It is the only thing that makes `run` push `fundlens/weekly`, so hand runs, reruns and resumes neither reset the deadman nor alert as a failed Sunday. It is also what makes `run` build each live state ([Massachusetts](#massachusetts)). A hand run started with *Run* on the deployment in the Prefect UI passes it too, the deployment's command being the same, and so does a hand resume of a failed Sunday, so the monitor recovers ([A run missed](#a-run-missed)) |
 | Resolution | Incremental: the cycle's new contributor keys against the live model and the working file (spec §6.10). A scheduled run never starts `resolve --full` by itself. With no live model or working file it stops with exit 1, unless also given `--yes` |
-| Push monitors | `fundlens/weekly` (pushed by `run --scheduled` and `crash-test`) and `fundlens/publish` (pushed by every `publish`, scheduled or not, and by `publish --rollback`). Both at 648000 s (7 d + 12 h), retries 0, `Discord #alerts`. Paused by [coolify-setup.md](coolify-setup.md) §12 until step 5 |
+| Push monitors | `fundlens/weekly` (pushed by `run --scheduled` and `crash-test`) and `fundlens/publish` (pushed by every `publish`, scheduled or not, and by `publish --rollback`). Both at 648000 s (7 d + 12 h), retries 0, `Discord #alerts`. Paused by [coolify-setup.md](coolify-setup.md) §12 until step 5. Since NEU-3133 also `fundlens/state-ma` (`KUMA_PUSH_STATE_MA`), with the same settings, pushed by `run --scheduled` alone: [Massachusetts](#massachusetts) |
 | Why 7 d + 12 h for both | A Sunday's push lands when the run ends, and that varies. A 7 d interval would alert on any Sunday that ended later than the one before. The 12 h grace means a Sunday that never finished alerts at about 15:00 UTC the same day |
 | A run's output | The worker's container log, `docker logs "$W"`, and SigNoz → *Logs*, service `fundlens-pipeline`: the flow's command inherits the worker's stdout and stderr. Prefect holds the flow run's state and a few lines of its own (the command, its exit code and duration), never the output. A deploy of the worker replaces its container and its log with it; SigNoz keeps it ([Reading a run's output](#reading-a-runs-output)) |
-| How long a run takes | About 45 min plus the incremental resolution: 2026's extract, seats and transform (7 + 5 + 981 s) and the load and publish of every cycle (1,402 + 157 s), `capacity.md`. Step 2 measures the incremental resolution for the first time. Then about 16 minutes for the dataset snapshot, `--dataset` (16m26s by hand on 2026-11-18, `capacity.md` → *Dataset snapshot*) |
+| How long a run takes | About 45 min plus the incremental resolution: 2026's extract, seats and transform (7 + 5 + 981 s) and the load and publish of every cycle (1,402 + 157 s), `capacity.md`. Step 2 measures the incremental resolution for the first time. Then about 16 minutes for the dataset snapshot, `--dataset` (16m26s by hand on 2026-11-18, `capacity.md` → *Dataset snapshot*). Massachusetts adds a few minutes, before the load |
 | The electronic-filing archive | The extract step first runs `fundlens extract-archive` over 2023-01-01 to today (NEU-3152; every-FEC-dollar spec §3.1): one list of FEC's bucket, then the day zips whose size or `Last-Modified` differ from bronze's newest object for the day, as new dated objects under `bronze/electronic/`. A week's run fetches the last few days and any old day FEC rewrote. The first run after the merge would fetch all 1,446 window days, 39.03 GB: run `fundlens extract-archive` by hand first, in the worker, so the Sunday run only tops it up |
 | The paper filings | The extract step then, once the cycle's bulk files are in and before the `extracted` marker, fetches the paper filings they name (NEU-3157; every-FEC-dollar spec §9): it reads the archive's days in bronze that transform has not yet (transform then finds them read), the cycle's `indiv`, `oth`, `pas2` and `oppexp`, and takes each `FILE_NUM` numbered after the archive's first filing that is in no day and not in `bronze/paper/`. Each is fetched by number from `docquery.fec.gov/paper/posted/` into `bronze/paper/<file number>/<date>.fec`; a number docquery has no paper filing for (a 404) is logged and tried again the next run. 502 numbers for 2024 at first, a few a week after. By hand, `fundlens extract-paper --cycle <even year>`; `FEC_DOCQUERY_URL` moves the server |
 | What a merge does | Three resources, and a merge touches two at most. One that changes a path in `deploy/watch-paths.txt` deploys the API's resource, which recreates `api`, and the worker's, whose pre-deployment command is the deploy gate. One that changes none of them (runbooks, specs, `frontend/`, `tests/`) deploys nothing (NEU-2715, [coolify-setup.md](coolify-setup.md) Log). A merge never touches `fundlens-db`, a resource of its own (2026-12-03, Log). While anything runs in the worker, the weekly run or a hand command, the gate refuses the worker's deploy: the run goes on, and the worker stays on its older code until it is redeployed by hand ([A refused deploy](#facts)). So no hour is closed to merging; a merge during a run only means a redeploy by hand afterwards, and step 1.1 then shows the worker behind `api`. Dependabot's auto-merge runs daily at 11:00 UTC and on Saturdays from 13:00 to 23:30 UTC (`.github/workflows/dependencies.yml`), into its own branch, never `main` |
@@ -574,8 +574,77 @@ Schedule [re-resolving with `--full`](#re-resolving-with---full) before the next
 
 ## Massachusetts
 
-The weekly run does not rebuild Massachusetts yet (NEU-3133). It carries the state's live builds forward
-unchanged. They are built, published and taken out by hand: [massachusetts.md](massachusetts.md).
+`run --scheduled` builds the current cycle of each state that has a live build, once the federal steps through
+resolve are done (NEU-3133; state foundation spec §3.5): extract, seats and transform, under the run's own build id.
+Then one load, one publish and one snapshot carry both. A state's first build, a cycle that is not the current one,
+and taking a state out are by hand: [massachusetts.md](massachusetts.md).
+
+**A state's failure is its own.** The run goes on with the state's live build, federal is published, and the exit code
+is 0, so `fundlens/weekly` is up and the Prefect run is `Completed`. Only `fundlens/state-ma`, Bugsink (tag
+`jurisdiction=MA`) and one line of the output say so: `MA: failed, so its live build stays: <why>`.
+
+What `fundlens/state-ma` says:
+
+| It is | Means |
+| --- | --- |
+| Up, `MA: published build <B> of <cycle>` | This run's Massachusetts build is live |
+| **Down**, `MA: <error>` | The build failed. The site shows the last good one. Federal is not affected |
+| **Down**, `MA: published build <B> of <cycle>, but <n> responses not kept: <files>` | The build is live, but OCPF's website API did not answer for those files, so it was built from their last good copies |
+| **Down** by timeout, no message | No Massachusetts build was published in 7 d + 12 h and none said why: the federal run failed or never started, or the state has no live build |
+
+### When `fundlens/state-ma` goes down
+
+1. If `fundlens/weekly` is down too, do [A run missed](#a-run-missed) first.
+2. Read the monitor's message, then the Bugsink event with tag `jurisdiction=MA`.
+3. Find the message in the table below and do what it says.
+4. Then wait: the next Sunday builds from scratch, and pushes the monitor up when it publishes.
+5. If readers cannot wait for Sunday, publish Massachusetts alone, under a build id of its own. Not on a Sunday.
+   About an hour, nearly all of it the load:
+
+   ```bash
+   # VM, in tmux
+   docker exec "$W" sh -c 'B=$(date -u +%Y%m%dT%H%M%SZ); A="--jurisdiction MA --cycle <C> --build-id $B"; fundlens extract $A && fundlens seats $A --report && fundlens transform $A && fundlens load $A && fundlens publish $A' 2>&1 | tee ma-<C>.log
+   ```
+
+   **Expected:** `published build … of MA <C>`. The monitor stays **down** until the next Sunday's run publishes: only
+   `run --scheduled` pushes it.
+
+Don't rerun the Sunday's build with `--from load` for this. It would publish the same build id again, so a returning
+browser keeps the old pages, and `gold_prev` would no longer hold last week's Massachusetts to roll back to.
+
+| The message has | Means | Do |
+| --- | --- | --- |
+| `URLError`, `HTTPError`, `DownloadError` | OCPF's bulk files did not answer or came cut short, after five tries | Open `https://ocpf2.blob.core.windows.net/downloads/data2/ocpf-filers.zip`. If it downloads, step 4 or 5. If not, wait |
+| `HTTPError: HTTP Error 404`, in January | OCPF has not published the new year's `ocpf-<year>-reports.zip` yet (2027's was not there on 2026-12-28) | Wait. Each Sunday tries again |
+| `BadFile` | OCPF changed a file: a member or column is missing | A ticket: `src/fundlens/states/ma/catalogue.py` |
+| `responses not kept` | The undocumented website API failed or changed shape. Bugsink says how, per file | Nothing for one Sunday. Two in a row: a ticket, `src/fundlens/states/ma/catalogue.py` |
+| `the load failed with its new build` | The build passed its own checks and broke the load it shares with federal, which was then run again without it. That Sunday's run took a second load longer | A ticket, with the rest of the message |
+| `ChecksFailed` | The build broke a check, named in the message, and nothing was uploaded | A ticket. Never publish past it |
+| `SupersededBuild` | Someone transformed a newer Massachusetts build since this run started | Find out who made it. The next Sunday's build is newer than both |
+
+**From the first Sunday of 2027 the weekly run builds 2028,** for Massachusetts as for federal, and 2026 stays as last
+published. December's bank reports and the year-end reports of 2026 arrive after that: build 2026 once more by hand,
+[massachusetts.md](massachusetts.md) step 3.
+
+### The monitor
+
+Made once, before the first run that pushes it:
+
+1. Open Kuma (`https://kuma.tail1afe5a.ts.net`).
+2. *Add New Monitor*.
+3. Monitor Type: `Push`.
+4. Friendly Name: `fundlens/state-ma`.
+5. Heartbeat Interval: `648000`.
+6. Retries: `0`.
+7. Notifications: `Discord #alerts`.
+8. Copy the Push URL.
+9. *Save*.
+10. Open Coolify → `fundlens-worker` → *Environment Variables*.
+11. Set `KUMA_PUSH_STATE_MA` to the push URL.
+12. *Redeploy* the worker, and wait for it to finish.
+
+**Expected:** `docker exec "$W" sh -c 'test -n "$KUMA_PUSH_STATE_MA" && echo set'` prints `set` (run the `W=` line of
+step 0 again first).
 
 ## A Massachusetts special election
 
@@ -996,3 +1065,15 @@ Written from `main` at `be3084f` (NEU-2062 merged). Found while writing, against
   `COOLIFY_FQDN`, `COOLIFY_RESOURCE_UUID`, `COOLIFY_URL`, `HOSTNAME` and `OTEL_RESOURCE_ATTRIBUTES`. [Checking
   the two environments agree](#checking-the-two-environments-agree) now lists them as its expected output, and
   Facts → *The two environments* says the API's UI holds no pipeline-only entry. The evidence is on NEU-2724.
+
+### 2026-12-28 — The weekly run builds Massachusetts (NEU-3133)
+
+- **`run --scheduled` builds each live state** and reports it to `fundlens/state-ma`: [Massachusetts](#massachusetts).
+- **Rehearsed in the dev stack,** with OCPF's real files of 2024 and the FEC fixture. A healthy run published both
+  under one build id. The next, with `OCPF_BULK_URL` at an address that does not resolve, published federal, kept
+  Massachusetts' build of the run before, exited 0 and pushed only `fundlens/state-ma` **down**
+  (`MA: URLError: <urlopen error [Errno -2] Name or service not known>`).
+- **OCPF's API refuses a year not begun** for the ballot flags alone (`400`, `The year must be between 1971 and 2026`,
+  asked for 2027 and 2028), so extract no longer asks for them. Otherwise every Sunday of 2027 would have pushed the
+  monitor down.
+- **Not yet run in production,** and the monitor is not made yet.
