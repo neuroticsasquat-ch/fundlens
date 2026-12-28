@@ -1,8 +1,8 @@
 import { Anchor, Paper, Text } from "@mantine/core";
 import { Link } from "react-router";
 import { $api } from "../api/client";
-import type { MoneyKind, State } from "../api/client";
-import { FEDERAL, MONEY_KIND_LABELS, regulator } from "../domain/jurisdictions";
+import type { CoverageKind, State } from "../api/client";
+import { FEDERAL, COVERAGE_LABELS, regulator } from "../domain/jurisdictions";
 import QueryStatus from "./QueryStatus";
 import { isoDate } from "./format";
 
@@ -10,7 +10,7 @@ import { isoDate } from "./format";
 export type Coverage = Pick<State, "loaded" | "not_loaded" | "source_date">;
 
 const list = new Intl.ListFormat("en-US", { type: "conjunction" });
-const kinds = (loaded: MoneyKind[]) => list.format(loaded.map((kind) => MONEY_KIND_LABELS[kind]));
+const kinds = (loaded: CoverageKind[]) => list.format(loaded.map((kind) => COVERAGE_LABELS[kind]));
 
 /**
  * Whose figures a state's page shows, and what is and is not loaded (state foundation spec §3.4).

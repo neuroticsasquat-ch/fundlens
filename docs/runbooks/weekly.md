@@ -572,6 +572,11 @@ the list:
 A `warning: <n> keys that stood were re-pointed` line in a run that finished is not a miss: the run published.
 Schedule [re-resolving with `--full`](#re-resolving-with---full) before the next Sunday.
 
+## Massachusetts
+
+The weekly run does not rebuild Massachusetts yet (NEU-3133). It carries the state's live builds forward
+unchanged. They are built, published and taken out by hand: [massachusetts.md](massachusetts.md).
+
 ## A Massachusetts special election
 
 OCPF lists who runs in a special, and they stand in it with no work by hand. It does not say who then

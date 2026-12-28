@@ -625,7 +625,9 @@ def test_states_lists_what_each_live_state_holds(state_client: TestClient) -> No
             "cycles": [2024],
             "loaded": ["contribution", "organization_receipt"],
             "not_loaded": [
+                "donor",
                 "committee_transfer",
+                "ballot_measure",
                 "operating_expenditure",
                 "independent_expenditure",
                 "electioneering_communication",
@@ -633,6 +635,24 @@ def test_states_lists_what_each_live_state_holds(state_client: TestClient) -> No
             "source_date": None,
         }
     ]
+
+
+def test_a_states_donors_are_loaded_once_its_races_have_them(
+    live_state: tuple[str, TestClient],
+) -> None:
+    conninfo, client = live_state
+
+    execute(
+        conninfo,
+        "INSERT INTO gold.race_top_donor (race_id, rank, donor_id, amount, candidates)"
+        " VALUES (%s, 1, 1, 5, '[]')",
+        (RACE,),
+    )
+
+    [state] = client.get("/v1/states").json()
+    assert "donor" in state["loaded"]
+    assert "donor" not in state["not_loaded"]
+    assert "donor" in client.get("/v1/states/XX/cycles/2024").json()["loaded"]
 
 
 def test_a_kind_is_loaded_only_when_every_cycle_holds_it(
@@ -1112,6 +1132,8 @@ def test_a_states_cycle_has_its_totals_and_its_own_coverage(
         "total_amount": float(totals["total_amount"]),
         "loaded": ["contribution", "committee_transfer", "organization_receipt"],
         "not_loaded": [
+            "donor",
+            "ballot_measure",
             "operating_expenditure",
             "independent_expenditure",
             "electioneering_communication",

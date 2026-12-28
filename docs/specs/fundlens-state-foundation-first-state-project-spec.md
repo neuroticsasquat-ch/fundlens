@@ -81,7 +81,7 @@ All made by Tom on 2026-12-17.
   - A state's page leaves out what the state has no data for: a column or chart series NULL on every row, a reported figure OCPF does not give, top donors and gift sizes until its givers are resolved. A dash is only for a figure other rows have.
   - A race shows `on_ballot` as "On the ballot" or "Not on the ballot", and has no such column where every candidate's is NULL, as in every legislative race (ADR-0016).
   - The header and the menu link each live state. Under a state's own path the cycle switcher lists the state's cycles; on a candidate's or committee's page it lists the federal ones, and the page has its own picker. With no state live, all are as they were.
-- Coverage note: `/v1/states` says, per state, which kinds of money are loaded, the cycles and the source date. Every state page shows it.
+- Coverage note: `/v1/states` says, per state, which kinds of money are loaded, whether its donors are (`donor`, once every cycle has a race with top donors) and its ballot measures (`ballot_measure`), the cycles and the source date. Every state page shows it.
 
 ### 3.5 Weekly run
 

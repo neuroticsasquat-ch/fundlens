@@ -4,6 +4,13 @@ Every change to the dataset's tables or columns, newest first: a table or column
 renamed or retyped, or a column whose meaning changed. Each entry is dated by the change's merge
 and reaches the bucket with the next snapshot. Each table's schema is at `schema/<table>.json`.
 
+## 2026-12-28 — Massachusetts, 2024 and 2026
+
+The first state files, under `jurisdiction=MA/`: the first snapshot whose `manifest.json` lists `MA`
+under `jurisdictions` has them. No column added or dropped, and no federal row changes. They hold
+receipts: no donors yet, so `donor_id` is null, and no spending. The README's
+[Massachusetts](README.md#massachusetts) section says what each table holds.
+
 ## 2026-12-26 — a state's reported totals
 
 No column added or dropped, and no federal row changes. In a state's `reported_total` files,

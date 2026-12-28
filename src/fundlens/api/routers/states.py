@@ -22,6 +22,7 @@ from fundlens.api.deps import Conn
 from fundlens.api.routers.cycles import RACE_COLUMNS
 from fundlens.api.routers.races import read_race
 from fundlens.api.schemas import (
+    CoverageKind,
     State,
     StateCoverage,
     StateCycle,
@@ -53,7 +54,7 @@ def list_states(conn: Conn) -> list[State]:
             code=code,
             name=states.STATES[code].name,
             cycles=sorted(map(int, cycles), reverse=True),
-            **_coverage(code, cycles).model_dump(),
+            **_coverage(conn, code, cycles).model_dump(),
         )
         for code, cycles in sorted(_jurisdictions(conn).items())
     ]
@@ -74,7 +75,7 @@ def get_state_cycle(conn: Conn, state: StateCode, cycle: int) -> StateCycle:
     )
     if totals is None:
         raise HTTPException(404, f"No cycle {cycle} of {state}.")
-    return StateCycle(state=state, **totals, **_coverage(state, held).model_dump())
+    return StateCycle(state=state, **totals, **_coverage(conn, state, held).model_dump())
 
 
 @router.get("/states/{state}/cycles/{cycle}/races", responses=problem_responses(404, 422, 503))
@@ -161,15 +162,34 @@ def _no_state(state: str) -> HTTPException:
     return HTTPException(404, f"No state {state}.")
 
 
-def _coverage(code: str, cycles: dict[str, Any]) -> StateCoverage:
+def _coverage(conn: Connection[TupleRow], code: str, cycles: dict[str, Any]) -> StateCoverage:
     """`code`'s coverage from the live builds `cycles`: a kind is loaded only when every one holds
-    its table, so a cycle still to be rebuilt is never claimed."""
-    offered: list[states.MoneyKind] = [k for k in KINDS if k in states.STATES[code].kinds]
+    its table, so a cycle still to be rebuilt is never claimed. Donors are loaded when every one's
+    races have them: until its givers are resolved, a state is in no donor table."""
+    offered: list[CoverageKind] = ["donor", *(k for k in KINDS if k in states.STATES[code].kinds)]
     held: list[set[str]] = [set(c["tables"]) for c in cycles.values()]
-    loaded: list[states.MoneyKind] = [k for k in offered if all(k in tables for tables in held)]
+    every = {int(cycle) for cycle in cycles}
+    has_donors = _cycles_with_donors(conn, code) >= every
+    loaded: list[CoverageKind] = [
+        kind
+        for kind in offered
+        if (has_donors if kind == "donor" else all(kind in tables for tables in held))
+    ]
     dates = [date.fromisoformat(d) for c in cycles.values() for d in c["source_dates"].values()]
     return StateCoverage(
         loaded=loaded,
         not_loaded=[kind for kind in offered if kind not in loaded],
         source_date=max(dates, default=None),
     )
+
+
+def _cycles_with_donors(conn: Connection[TupleRow], code: str) -> set[int]:
+    """The state's cycles with a race that has a top donor."""
+    return {
+        cycle
+        for (cycle,) in conn.execute(
+            "SELECT DISTINCT cycle FROM gold.race WHERE jurisdiction = %s AND EXISTS"
+            " (SELECT 1 FROM gold.race_top_donor AS top WHERE top.race_id = race.race_id)",
+            (code,),
+        )
+    }

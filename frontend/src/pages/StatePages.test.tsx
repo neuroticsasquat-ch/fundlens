@@ -29,8 +29,9 @@ const sections = () => screen.getAllByRole("heading", { level: 3 }).map((h) => h
 const NOTE =
   "Figures are from the Massachusetts Office of Campaign and Political Finance (OCPF), " +
   "downloaded 2026-12-25. Loaded: contributions from individuals, money between committees, and " +
-  "money from organizations. Not loaded yet, so left out rather than shown as zero: operating " +
-  "expenditures, independent expenditures, and electioneering communications. Methodology";
+  "money from organizations. Not loaded yet, so left out rather than shown as zero: donors, " +
+  "ballot measures, operating expenditures, independent expenditures, and electioneering " +
+  "communications. Methodology";
 
 describe("/ma", () => {
   it("shows the newest cycle's totals, the coverage note, each office and earlier cycles", async () => {
