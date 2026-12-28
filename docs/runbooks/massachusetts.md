@@ -484,3 +484,35 @@ Nothing has been run in production yet.
 
 All six receipts figures matched OCPF's site to the cent. 2026's total from individuals, $121.7M against 2024's
 $64.5M, is real: it is a governor's year, and two candidates' own money is over $25M of it.
+
+### 2026-12-28 — Both cycles published (NEU-3132)
+
+Steps 0 to 4 on `vm-01`, 20:11 to 22:13 UTC, with the worker and the API on `3d9b258`. Massachusetts 2024 and 2026 are
+live, and nothing had to be rolled back.
+
+| | 2024 | 2026 |
+| --- | --- | --- |
+| Build | `20261228T201259Z` | `20261228T205820Z` |
+| Contributions | 812,682 | 909,889 |
+| Races | 305 | 302 |
+| Unmatched filings | 194 | 127 |
+| Load | 19m46s | 20m28s |
+| Peak memory | 32.58 GiB | 32.35 GiB |
+| Free disk | 754 → 677 GiB | 752 → 674 GiB |
+| `compare-gold`, before the publish | 8m36s, 31 of 31 equal | 8m28s, 31 of 31 equal |
+
+Every count was the rehearsal's. The three committees' receipts, the same from the public API and from OCPF's site:
+
+| Committee | 2024 | 2026, to 2026-11-30 |
+| --- | --- | --- |
+| `MA-15710` Healey Committee | 3,264,882.97 | 10,703,099.62 |
+| `MA-15563` Wu Committee | 1,941,519.62 | 3,102,739.77 |
+| `MA-11035` Republican State Committee | 1,059,564.65 | 2,031,544.46 |
+
+`/ma`, `/ma/2024`, `/ma/2026`, a race of each cycle and the Healey Committee's page loaded, each saying that donors,
+ballot measures and spending are not loaded yet. Federal race pages loaded as before.
+
+The snapshot of 2026-12-28 took 12m08s and removed 2026-11-29's. Read back from `data.fundlens.org`, `contribution` has
+812,682 rows for 2024 and 909,889 for 2026, none with a `donor_id`.
+
+Loads took about half what they had on the old host, so the run was about 2 hours with the waits between steps.

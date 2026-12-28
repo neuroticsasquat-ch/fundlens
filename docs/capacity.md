@@ -393,6 +393,7 @@ retention included.
 | 2026-11-29 | `20261129T030021Z` | `c2440f1` | 16 | 6,508 | — | — | 14m40.762s | The every-FEC-dollar backfill's snapshot with every table required (NEU-2180), the first with all seven of its tables for all 24 cycles. The Sunday weekly had already taken 2026-11-29's at 04:46 UTC, before 2004, 2006 and 2008 were rebuilt, and it listed 21 cycles per table; by Tom's call its 6,487 objects under `v1/2026-11-29/` were deleted and the snapshot retaken by hand. Objects are counted after it, in `v1/2026-11-29/` and again in `v1/latest/`. The two passes' seconds were not kept: their log lines are JSON, which the saved output filtered out. |
 | 2026-12-02 | `20261202T193339Z` | `9692f44` | 16 | 6,504 + 6,508 | 328 | 411 | — | Taken in three tries (NEU-2063). The hand run's, on `6c884d0`, copied 6,504 objects in 349 s and was killed while hashing the crosswalk, before its manifest, by the redeploy of PR #287's merge at 20:38:04 UTC. A resume (`run --build-id 20261202T193339Z --scheduled --dataset`) cleared it, took it again in 328 s, then failed in the latest pass at 21:25:37 UTC: one server-side copy, `v1/latest/contribution/cycle=2016/bucket-1b-part-0000.parquet`, hit botocore's 60 s read timeout. A second resume found the snapshot taken and copied `latest/` in 411 s, `real` 7m14.384s. No wall time: three processes. |
 | 2026-12-04 | `20261204T045835Z` | `99ece76` | 16 | — | — | — | — | Taken in three tries: the latest pass failed twice on botocore's 60 s read timeout (NEU-2781). The first Prefect-started run (NEU-2722, flow run `spicy-agama`) took `v1/2026-12-04/` after publishing at 05:54:39 UTC, then failed in the latest pass at 06:18:09 UTC: one server-side copy timed out; the pool warnings at 06:16:08 and 06:17:08 fit the client's three attempts, 60 s apart. A hand resume (`run --build-id 20261204T045835Z --scheduled --dataset`) found the snapshot taken and failed the same way on `v1/latest/contribution/cycle=2020/bucket-12-part-0000.parquet`, `real` 12m24.861s. From NEU-2781 the client waits 300 s for an answer (`READ_TIMEOUT_SECONDS`, `src/fundlens/r2.py`). A second resume, on `98250d6`, found the snapshot taken and copied `latest/`, `real` 7m49.453s. The passes' seconds were not recorded. No wall time: three processes. |
+| 2026-12-28 | `20261228T205820Z` | `3d9b258` | — | — | — | — | 12m08.450s | By hand on `vm-01` (NEU-3132): the first with a state's files, Massachusetts 2024 and 2026. Neither the worker setting nor the passes' log lines were read. |
 
 ## Database move
 
@@ -477,6 +478,8 @@ beside every federal cycle. Its memory and disk were both sampled at about 10 s.
 | 2026-12-25 | `0cd8f6e` | 60 GB | failed at 19m32s | — | — | — | — | Out of spill (55.8 GiB) in `gold check gold_top_donor_not_self_funding.sql`, the last check. Nothing loaded. |
 | 2026-12-25 | `0cd8f6e` | 120 GB | 38m00s | 1,285.77 | 961.91 | 35.88 GiB | 200 → 138 GiB | Compared equal with live gold, then published. 36.76 GiB before (every-FEC-dollar backfill, 2008's load), against a 40 GiB `mem_limit`. |
 | 2026-12-26 | `7b9ea79` | 120 GB | 38m58s | 1,354.10 | 952.56 | 35.8 GiB | 191 → 128 GiB | Massachusetts 2024 (`20261226T021333Z`) beside the 24 federal cycles. Its federal tables compared equal with live gold. Not published: the API does not serve a state yet (NEU-3130). |
+| 2026-12-28 | `3d9b258` | 120 GB | 19m46s | 519.82 | 581.32 | 32.58 GiB | 754 → 677 GiB | The first on `vm-01`, production since that day (NEU-3325); the rows above are `music-box-dancer`'s. Massachusetts 2024 (`20261228T201259Z`) beside the 24 federal cycles, published (NEU-3132). |
+| 2026-12-28 | `3d9b258` | 120 GB | 20m28s | 571.27 | 568.83 | 32.35 GiB | 752 → 674 GiB | Massachusetts 2026 (`20261228T205820Z`) beside 2024 and the federal cycles, 26 in all, published (NEU-3132). |
 
 Whether the jurisdiction columns grew the spill is not established: no earlier load's spill was recorded.
 
@@ -489,6 +492,8 @@ Whether the jurisdiction columns grew the spill is not established: no earlier l
 | 2026-12-24 | `0847543` | `gold_prev` (`20261224T130946Z`) | `gold` (`20261224T145314Z`) | 7m51s | 20 of 31 | Two builds of the same day with different data, so differences are expected. |
 | 2026-12-25 | `0cd8f6e` | `gold_build` (`20261224T145314Z`) | `gold` (`20261224T145314Z`) | 9m58s | 0 of 31 | NEU-3121's load against the live gold it was built to replace. |
 | 2026-12-26 | `7b9ea79` | `gold_build` (`20261226T021333Z`) | `gold` (live) | 9m34s | 0 of 31 | NEU-3129's load, with Massachusetts 2024 in it. `race_candidate.on_ballot` was not compared: live gold did not have it yet. |
+| 2026-12-28 | `3d9b258` | `gold_build` (`20261228T201259Z`) | `gold` (`20261227T030007Z`) | 8m36s | 0 of 31 | On `vm-01`. NEU-3132's load of Massachusetts 2024, before its publish. |
+| 2026-12-28 | `3d9b258` | `gold_build` (`20261228T205820Z`) | `gold` (`20261228T201259Z`) | 8m28s | 0 of 31 | On `vm-01`. NEU-3132's load of Massachusetts 2026, before its publish. |
 
 ## Triggers
 
