@@ -117,9 +117,11 @@ def _count(con: duckdb.DuckDBPyConnection, query: str) -> int:
     return rows
 
 
-def _claim(con: duckdb.DuckDBPyConnection) -> int:
-    """The tables `member`, `claim` (each cluster and the prior id it keeps) and `fresh` (each
-    cluster keeping none, numbered); how many clusters are fresh."""
+def claim(con: duckdb.DuckDBPyConnection) -> int:
+    """From `cluster`, `contributor` and `prior` (the crosswalk as `read_crosswalk` reads it), the
+    temp tables `member`, `claim` (each cluster and the prior id it keeps) and `fresh` (each
+    cluster keeping none, numbered); how many clusters are fresh. It draws no id, so a trial can
+    ask which donor each cluster would be (`runner.resolve_trial`)."""
     con.execute(
         f"""
         CREATE OR REPLACE TEMP TABLE member AS
@@ -233,7 +235,7 @@ def assign(
             # One assignment at a time: a second would read the crosswalk this one is rewriting.
             conn.execute("LOCK TABLE app.crosswalk IN SHARE ROW EXCLUSIVE MODE")
             read_crosswalk(con, conn, table="prior", work=work)
-            fresh = _claim(con)
+            fresh = claim(con)
             # Drawn in Postgres so no id is ever handed out twice, whatever this run does next.
             _copy_to(
                 conn,

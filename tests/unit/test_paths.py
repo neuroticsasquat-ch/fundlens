@@ -44,6 +44,14 @@ BUILD = "20261102T030000Z"
         ),
         (paths.resolution_model(BUILD), f"resolution/model/{BUILD}.json"),
         (paths.resolution_run(BUILD), f"resolution/run/{BUILD}.json"),
+        (
+            paths.resolution_trial_joins(2024, "MA"),
+            "resolution/trial/jurisdiction=MA/cycle=2024/join.parquet",
+        ),
+        (
+            paths.resolution_trial_record(2024, "MA"),
+            "resolution/trial/jurisdiction=MA/cycle=2024/trial.json",
+        ),
         (paths.reference_dime_raw("4.0", 2024), "reference/dime/v4.0/contribDB_2024.csv.gz"),
         (
             paths.reference_dime("4.0", 2024),

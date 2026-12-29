@@ -307,6 +307,23 @@ def resolution_run(version: str) -> str:
     return f"{RUN_PREFIX}{version}.json"
 
 
+def _trial_dir(cycle: int, jurisdiction: str) -> str:
+    return f"resolution/trial/{_cycle_segment(cycle, jurisdiction)}"
+
+
+def resolution_trial_joins(cycle: int, jurisdiction: str) -> str:
+    """What each contributor key of a state's cycle would join, by its last trial resolve
+    (`resolve.runner.resolve_trial`): `resolution/trial/jurisdiction=<ST>/cycle=<c>/join.parquet`.
+    It names people, so it stays in the private bucket."""
+    return f"{_trial_dir(cycle, jurisdiction)}join.parquet"
+
+
+def resolution_trial_record(cycle: int, jurisdiction: str) -> str:
+    """What that trial ran with and its counts, as JSON, beside the joins:
+    `…/trial.json` (`resolve.runner.TrialRecord`)."""
+    return f"{_trial_dir(cycle, jurisdiction)}trial.json"
+
+
 def model_version_of(key: str) -> str | None:
     """The version of the saved model at `key`, or None if `key` is not one."""
     match = _MODEL_KEY.fullmatch(key)
