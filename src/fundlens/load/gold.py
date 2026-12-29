@@ -84,6 +84,7 @@ GoldTable = Literal[
     "search_entity",
     "donor",
     "donor_cycle",
+    "donor_jurisdiction",
     "donor_top_recipient",
     "donor_redirect",
     "race_top_donor",

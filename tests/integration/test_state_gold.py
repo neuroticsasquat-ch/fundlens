@@ -54,6 +54,10 @@ from tests.integration.test_transform import BUILD
 
 STATE_BUILD = "20261224T030000Z"
 KINDS: tuple[states.MoneyKind, ...] = get_args(states.MoneyKind.__value__)
+# The donor who gave most to a federal race: one whose name a federal page lists.
+TOP_FEDERAL_DONOR = (
+    "SELECT donor_id FROM gold.race_top_donor WHERE rank = 1 ORDER BY amount DESC, donor_id LIMIT 1"
+)
 RACE = "XX-2024-H-01"
 COMMON: dict[str, Any] = {"cycle": 2024, "source": "xx", "jurisdiction": "XX"}
 
@@ -893,6 +897,111 @@ def test_massachusetts_leaves_every_federal_table_as_it_was(ma_gold: str, tmp_pa
         result = cli_run("compare-gold")
 
     assert result.exit_code == 0, result.output
+
+
+# A donor of `XX` alone, and a federal donor's gift there: more than any spelling of theirs has.
+STATE_ONLY_DONOR = 900_000_001
+JOINED_GIFT = Decimal(50_000)
+
+
+@dataclass(frozen=True)
+class Joined:
+    """`XX`'s build loaded into `gold_build` with its gifts resolved, beside the federal `gold`
+    without it: one gift is a federal donor's, `donor_id`, one another's."""
+
+    conninfo: str
+    data_dir: Path
+    donor_id: int
+
+
+@pytest.fixture(scope="module")
+def joined(
+    federal_live: Snapshot, migrated_template: str, tmp_path_factory: pytest.TempPathFactory
+) -> Iterator[Joined]:
+    """For the tests that only read it."""
+
+    def steps(env: pytest.MonkeyPatch) -> None:
+        register_state(env)
+        env.setenv("DUCKDB_MEMORY_LIMIT", MEMORY_LIMIT)
+        get_settings.cache_clear()
+        [top] = rows(get_settings().database_url, TOP_FEDERAL_DONOR)
+        tables = state_rows("ACME")
+        for gift, donor_id, amount in zip(
+            tables["contribution"],
+            (top["donor_id"], STATE_ONLY_DONOR),
+            (JOINED_GIFT, Decimal(600)),
+            strict=True,
+        ):
+            gift |= {
+                "donor_id": donor_id,
+                "amount": amount,
+                "contributor_name": f"Spelling of the State, {donor_id}",
+            }
+        put_state_build(
+            R2.from_settings(get_settings()), tables, tmp_path_factory.mktemp("joined-silver")
+        )
+        result = load_state()
+        assert result.exit_code == 0, result.output
+
+    for snapshot in build_snapshot(
+        "joined-gold",
+        tmp_path_factory,
+        template=migrated_template,
+        steps=steps,
+        parent=federal_live,
+    ):
+        with scratch_database(template=snapshot.database) as conninfo:
+            [top] = rows(conninfo, TOP_FEDERAL_DONOR)
+            yield Joined(conninfo, snapshot.data_dir, top["donor_id"])
+
+
+def test_a_joined_donors_split_sums_to_their_total_and_keeps_the_federal_part(
+    joined: Joined,
+) -> None:
+    where = f"WHERE donor_id = {joined.donor_id}"
+    [alone] = rows(joined.conninfo, f"SELECT * FROM gold.donor {where}")
+    [both] = rows(joined.conninfo, f"SELECT * FROM gold_build.donor {where}")
+    split = {
+        row["jurisdiction"]: row["amount"]
+        for row in rows(joined.conninfo, f"SELECT * FROM gold_build.donor_jurisdiction {where}")
+    }
+
+    assert split == {"US": alone["total_all_cycles"], "XX": JOINED_GIFT}
+    assert both["total_all_cycles"] == sum(split.values())
+    # Only what counts their giving moves: the name federal pages show does not.
+    assert {column for column in both if both[column] != alone[column]} == {
+        "total_all_cycles",
+        "contributor_key_count",
+    }
+
+
+def test_a_state_gift_moves_no_federal_table(joined: Joined, tmp_path: Path) -> None:
+    with cli_pointed_at(conninfo=joined.conninfo, data_dir=tmp_path):
+        result = cli_run("compare-gold")
+
+    report = dict(line.split(": ", 1) for line in result.stdout.splitlines())
+    # The tables of the donor page and of search, where the jurisdictions meet (spec §3.4).
+    assert {table for table, line in report.items() if line != "equal"} == {
+        "donor",
+        "donor_top_recipient",
+        "search_entity",
+    }
+
+
+def test_a_states_top_donor_lists_fill_once_its_gifts_have_donors(joined: Joined) -> None:
+    for table, where in (
+        ("race_top_donor", f"race_id = '{RACE}'"),
+        ("candidate_top_donor", "candidate_id = 'XX-1'"),
+        ("committee_top_donor", "committee_id = 'XX-1'"),
+    ):
+        listed = rows(
+            joined.conninfo,
+            f"SELECT donor_id, amount FROM gold_build.{table} WHERE {where} ORDER BY rank",
+        )
+        assert [tuple(row.values()) for row in listed] == [
+            (joined.donor_id, JOINED_GIFT),
+            (STATE_ONLY_DONOR, Decimal(600)),
+        ], table
 
 
 # What no state has, and what Massachusetts' build does not hold until its spending is loaded.

@@ -145,7 +145,7 @@ def test_a_table_only_one_schema_has_is_named_and_fails(schemas: str) -> None:
     execute(
         schemas,
         "DROP TABLE gold_build.race",
-        "CREATE TABLE gold_build.donor_jurisdiction (donor_id bigint)",
+        "CREATE TABLE gold_build.donor_state (donor_id bigint)",
     )
 
     result = compare()
@@ -153,7 +153,7 @@ def test_a_table_only_one_schema_has_is_named_and_fails(schemas: str) -> None:
     assert result.exit_code == 1, result.output
     report = lines(result)
     assert report["race"] == "only in gold"
-    assert report["donor_jurisdiction"] == "only in gold_build"
+    assert report["donor_state"] == "only in gold_build"
 
 
 def test_other_schemas_are_compared_when_named(schemas: str) -> None:

@@ -4,6 +4,13 @@ Every change to the dataset's tables or columns, newest first: a table or column
 renamed or retyped, or a column whose meaning changed. Each entry is dated by the change's merge
 and reaches the bucket with the next snapshot. Each table's schema is at `schema/<table>.json`.
 
+## 2026-12-29 — a joined donor keeps their federal name
+
+No column added or dropped, and no value changes: no state gift is joined to a donor yet. Once one
+is, `donor`'s display columns (`display_name`, `employer`, `occupation`, `city`, `state`, `zip5`)
+come from the donor's federal contributions and attributions wherever one of them reports the
+column, and from their state contributions only where none does.
+
 ## 2026-12-28 — Massachusetts, 2024 and 2026
 
 The first state files, under `jurisdiction=MA/`: the first snapshot whose `manifest.json` lists `MA`

@@ -35,35 +35,91 @@ def test_the_cycle_total_check_fails_on_a_federal_row_holding_a_states_money() -
         assert failing == [("US", 2024, 2, 107, 1, 100)]
 
 
-def test_a_donors_cycle_is_split_by_jurisdiction() -> None:
-    with duckdb.connect() as con:
-        con.execute("CREATE SCHEMA silver")
-        con.execute(
-            "CREATE TABLE silver.contributor AS SELECT 'K' AS contributor_key, '02108' AS zip5"
-        )
-        columns = (
-            "jurisdiction, cycle, donor_id, contributor_key, contributor_name,"
-            " contributor_employer, contributor_occupation, contributor_city, contributor_state"
-        )
-        row = "1, 'K', 'DOE, JANE', 'ACME', 'CLERK', 'BOSTON', 'MA'"
-        con.execute(
-            f"CREATE TABLE silver.contribution AS SELECT * FROM (VALUES"
-            f" ('US', 2024, {row}, 100), ('MA', 2024, {row}, 40)"
-            f") AS t({columns}, amount)"
-        )
-        con.execute(
-            f"CREATE TABLE silver.jfc_attribution AS SELECT * FROM (VALUES ('US', 2022, {row}))"
-            f" AS t({columns})"
-        )
+DONOR_LINE = (
+    "jurisdiction, cycle, donor_id, contributor_key, contributor_name, contributor_employer,"
+    " contributor_occupation, contributor_city, contributor_state"
+)
 
-        run_model(con, "10_donor")
-        run_model(con, "11_donor_cycle")
+
+def donor_models(con: duckdb.DuckDBPyConnection, gifts: str, attributions: str) -> None:
+    """The donor tables a jurisdiction is split in, over silver of these rows: `DONOR_LINE`'s
+    columns, and a gift's amount."""
+    con.execute("CREATE SCHEMA silver")
+    con.execute("CREATE TABLE silver.contributor AS SELECT 'K' AS contributor_key, '02108' AS zip5")
+    con.execute(
+        f"CREATE TABLE silver.contribution AS"
+        f" SELECT * FROM (VALUES {gifts}) AS t({DONOR_LINE}, amount)"
+    )
+    con.execute(
+        f"CREATE TABLE silver.jfc_attribution AS"
+        f" SELECT * FROM (VALUES {attributions}) AS t({DONOR_LINE})"
+    )
+    for model in ("10_donor", "11_donor_cycle", "16_donor_jurisdiction"):
+        run_model(con, model)
+
+
+def test_a_donors_money_is_split_by_jurisdiction() -> None:
+    row = "1, 'K', 'DOE, JANE', 'ACME', 'CLERK', 'BOSTON', 'MA'"
+    with duckdb.connect() as con:
+        donor_models(
+            con,
+            f"('US', 2024, {row}, 100), ('US', 2020, {row}, 25), ('MA', 2024, {row}, 40)",
+            f"('US', 2022, {row})",
+        )
 
         assert con.execute("SELECT * FROM donor_cycle ORDER BY jurisdiction, cycle").fetchall() == [
             (1, "MA", 2024, Decimal("40.00"), 1),
+            (1, "US", 2020, Decimal("25.00"), 1),
             (1, "US", 2022, Decimal("0.00"), 0),
             (1, "US", 2024, Decimal("100.00"), 1),
         ]
+        assert con.execute("SELECT * FROM donor_jurisdiction ORDER BY jurisdiction").fetchall() == [
+            (1, "MA", Decimal("40.00"), 1),
+            (1, "US", Decimal("125.00"), 2),
+        ]
+        assert con.execute("SELECT total_all_cycles FROM donor").fetchall() == [(Decimal(165),)]
+
+
+def test_state_giving_renames_no_federal_donor() -> None:
+    """The state spelling has more money than either federal one, and gives the more-used federal
+    one still more; the employer only the state reports is taken, there being no federal one."""
+    with duckdb.connect() as con:
+        donor_models(
+            con,
+            "('US', 2024, 1, 'K', 'DOE, JANE', NULL, 'CLERK', 'BOSTON', 'MA', 100),"
+            " ('US', 2024, 1, 'K2', 'DOE, J', NULL, 'CLERK', 'BOSTON', 'MA', 60),"
+            " ('MA', 2024, 1, 'K2', 'DOE, J', 'ACME', 'BAKER', 'Boston', 'MA', 900),"
+            " ('MA', 2024, 1, 'K3', 'DOE, JAN', 'ACME', 'BAKER', 'Boston', 'MA', 5000),"
+            " ('MA', 2024, 2, 'K4', 'ROE, ANN', 'ZENITH', 'COOK', 'Salem', 'MA', 10)",
+            "('US', 2022, 1, 'K', 'DOE, JANE', NULL, 'CLERK', 'BOSTON', 'MA')",
+        )
+
+        assert con.execute(
+            "SELECT display_name, employer, occupation, city FROM donor ORDER BY donor_id"
+        ).fetchall() == [
+            ("DOE, JANE", "ACME", "CLERK", "BOSTON"),
+            ("ROE, ANN", "ZENITH", "COOK", "Salem"),
+        ]
+
+
+def test_the_donor_split_check_fails_on_a_total_its_parts_do_not_add_up_to() -> None:
+    with duckdb.connect() as con:
+        con.execute(
+            "CREATE TABLE donor AS SELECT * FROM (VALUES (1, 140), (2, 100), (3, 0))"
+            " AS t(donor_id, total_all_cycles)"
+        )
+        # 1 adds up, 2 leaves its state part out, 3 has no split and 4 no donor.
+        con.execute(
+            "CREATE TABLE donor_jurisdiction AS SELECT * FROM (VALUES"
+            " (1, 'US', 100), (1, 'MA', 40), (2, 'US', 60), (4, 'US', 5)"
+            ") AS t(donor_id, jurisdiction, amount)"
+        )
+
+        failing = con.execute(
+            render(SQL / "checks" / "gold_donor_jurisdiction_total.sql", {})
+        ).fetchall()
+
+        assert sorted(failing) == [(2, 100, 60), (3, 0, None), (4, None, 5)]
 
 
 def test_a_payees_cycle_is_split_by_jurisdiction() -> None:
