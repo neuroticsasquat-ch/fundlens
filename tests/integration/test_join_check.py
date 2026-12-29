@@ -1,13 +1,11 @@
 """`fundlens validate --jurisdiction XX` over a trial of the small fake state (state foundation spec
-§8, ADR-0017, NEU-3135): the sample and its labels in the bucket, the round trip through a person's
-file, the exit code, and no one named on the way."""
+§8, ADR-0017): the sample and its labels in the bucket, which model is asked what, the exit code,
+and no one named on the way."""
 
-import csv
 import json
 import logging
 from collections import Counter
 from collections.abc import Iterator
-from pathlib import Path
 
 import pytest
 from psycopg.conninfo import make_conninfo
@@ -36,20 +34,30 @@ def verdict(decision: str, confidence: float = 0.9) -> Reply:
     return Reply(content, 500, 20, 0.0001)
 
 
-class Labeller:
-    """A `Client` answering a pair by whether the state's key is `NAMESAKE`'s, a near miss, or one
-    that joined; `asks` is every request it was sent."""
+FIRST, SECOND, THIRD = (
+    Settings.model_fields[f"join_check_{role}_model"].default
+    for role in ("first", "second", "third")
+)
 
-    def __init__(self, joined: Reply | Exception, near_miss: Reply | Exception) -> None:
-        self.joined, self.near_miss = joined, near_miss
-        self.asks: list[Ask] = []
+
+class Labeller:
+    """A `Client` that is all three models: `says` holds each one's answers to the joined pair and
+    to the near miss (`NAMESAKE`'s), and `asks` every request, by the model it was sent to."""
+
+    def __init__(self, says: dict[str, tuple[Reply | Exception, Reply | Exception]]) -> None:
+        self.says = says
+        self.asks: list[tuple[str, Ask]] = []
 
     def complete(self, model: str, ask: Ask) -> Reply:
-        self.asks.append(ask)
-        answer = self.near_miss if key_of("namesake") in ask.keys else self.joined
+        self.asks.append((model, ask))
+        joined, near_miss = self.says[model]
+        answer = near_miss if key_of("namesake") in ask.keys else joined
         if isinstance(answer, Exception):
             raise answer
         return answer
+
+    def asked(self, model: str) -> int:
+        return sum(to == model for to, _ in self.asks)
 
 
 @pytest.fixture(scope="module")
@@ -82,8 +90,7 @@ def tried(
 def check_env(tried: Snapshot, monkeypatch: pytest.MonkeyPatch) -> Iterator[R2]:
     """The CLI pointed at the trial, with no label given yet. The check only reads what is there
     and writes under `LABELS`, so the tests share it, and the sample the first of them draws."""
-    labellers: tuple[paths.Labeller, ...] = ("model", "person")
-    tried.store.delete_keys([paths.resolution_labels(2024, "XX", who) for who in labellers])
+    tried.store.delete_keys([paths.resolution_labels(2024, "XX")])
     conninfo = make_conninfo(get_settings().database_url, dbname=tried.database)
     point_cli_at(monkeypatch, conninfo=conninfo, data_dir=tried.data_dir, bucket=tried.store.bucket)
     register_state(monkeypatch)
@@ -112,34 +119,38 @@ def stored_sample(store: R2) -> join_check.Sample:
     return join_check.Sample.model_validate_json(store.get(key))
 
 
-def answer_all(path: Path, answer: str) -> None:
-    with path.open(newline="") as file:
-        rows = list(csv.DictReader(file))
-    with path.open("w", newline="") as file:
-        writer = csv.DictWriter(file, list(rows[0]))
-        writer.writeheader()
-        for row in rows:
-            given = answer if row["side"] == "state" else ""
-            writer.writerow(row | {join_check.ANSWER_COLUMN: given})
-
-
-def test_the_check_from_the_draw_to_a_pass_names_no_one(
-    check_env: R2, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+def test_two_models_label_every_pair_and_a_third_settles_what_they_do_not_agree_on(
+    check_env: R2, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     caplog.set_level(logging.DEBUG, logger="fundlens")
     before = {listed.key: listed.etag for listed in check_env.list_objects("")}
-    # The model denies the join and is unsure of the near miss; a person is asked about both.
-    client = Labeller(verdict("split"), verdict("unsure"))
+    # They differ on the join, and both call the near miss two people.
+    client = Labeller(
+        {
+            FIRST: (verdict("split"), verdict("split")),
+            SECOND: (verdict("merge"), verdict("split")),
+            THIRD: (verdict("merge"), verdict("merge")),
+        }
+    )
     use(monkeypatch, client)
-    path = tmp_path / "pairs.csv"
 
-    first = validate("--export", str(path))
+    scored = validate()
 
-    assert first.exit_code == 0, first.output
-    assert "1 joined pairs" in first.output and "1 near misses of 1" in first.output
-    assert "0 same, 1 different, 1 unsure; 2 asked now" in first.output
-    assert "person: 0 of 2 pairs labelled" in first.output
-    assert "wrote 2 pairs" in first.output
+    assert scored.exit_code == 0, scored.output
+    assert "1 joined pairs" in scored.output and "1 near misses of 1" in scored.output
+    assert f"first model {FIRST} adjudicate_v1: 0 same, 2 different, 0 unsure" in scored.output
+    assert f"second model {SECOND} adjudicate_v1: 1 same, 1 different, 0 unsure" in scored.output
+    assert f"third model {THIRD} adjudicate_v1: 1 same, 0 different, 0 unsure" in scored.output
+    assert "the first two agreed on 1 of 2 pairs; the third settled 1" in scored.output
+    assert "joined: 1 same, 0 different, 0 unsure" in scored.output
+    assert "near misses: 0 same, 1 different, 0 unsure" in scored.output
+    assert "precision 1.0000 of 1 joined pairs, 95% interval 0.2065 to 1.0000" in scored.output
+    assert "passed: at least 0.95 is needed" in scored.output
+    assert [client.asked(model) for model in (FIRST, SECOND, THIRD)] == [2, 2, 1]
+    # Blind: the second and the third are sent what the first was, and nothing of its answer.
+    texts = {(ask.fingerprint, ask.system, ask.user) for _, ask in client.asks}
+    assert len(texts) == 2
+
     sample = stored_sample(check_env)
     assert Counter(pair.group for pair in sample.pairs) == {"joined": 1, "near_miss": 1}
     # The state's place in FEC's capitals, and the donor's own federal records.
@@ -147,82 +158,77 @@ def test_the_check_from_the_draw_to_a_pass_names_no_one(
     assert joined.state.city in {"ROCKVILLE", "BETHESDA"}
     assert joined.donor and key_of("exact") in {r.contributor_key for r in joined.donor}
 
-    unanswered = validate()
-    assert unanswered.exit_code == 1, unanswered.output
-    assert "not scored: 2 pairs are waiting for a person" in unanswered.output
-
-    # Their answer to the joined pair is the one that counts.
-    answer_all(path, "same")
-    scored = validate("--answers", str(path))
-
-    assert scored.exit_code == 0, scored.output
-    assert "2 of 2 pairs labelled" in scored.output
-    assert "joined: 1 same, 0 different, 0 unsure" in scored.output
-    assert "1 of 1 were the same person" in scored.output
-    assert "of 1 pairs the model was sure of, a person agreed on 0" in scored.output
-    assert "precision 1.0000 of 1 joined pairs, 95% interval 0.2065 to 1.0000" in scored.output
-    assert "passed: at least 0.95 is needed" in scored.output
     # The same trial and seed are the same sample, and nothing is asked twice.
+    again = validate()
+    assert again.exit_code == 0, again.output
     assert stored_sample(check_env) == sample
-    assert len(client.asks) == 2
-    nothing_left = validate("--export", str(tmp_path / "more.csv"))
-    assert nothing_left.exit_code == 0, nothing_left.output
-    assert "no pair is waiting for a person" in nothing_left.output
-    assert not (tmp_path / "more.csv").exists()
+    assert len(client.asks) == 5
 
     after = {listed.key: listed.etag for listed in check_env.list_objects("")}
     assert {key: tag for key, tag in after.items() if not key.startswith(LABELS)} == before
-    said = "".join([*(r.output for r in (first, unanswered, scored, nothing_left)), caplog.text])
+    said = "".join([scored.output, again.output, caplog.text])
     assert caplog.text
     assert not {name for name in SURNAMES if name in said.upper()}
 
 
 def test_a_sample_short_of_the_mark_exits_non_zero(
-    check_env: R2, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    check_env: R2, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    use(monkeypatch, Labeller(verdict("merge"), verdict("split")))
-    path = tmp_path / "pairs.csv"
-    assert validate("--export", str(path)).exit_code == 0
-    answer_all(path, "different")
+    client = Labeller(dict.fromkeys((FIRST, SECOND, THIRD), (verdict("split"), verdict("split"))))
+    use(monkeypatch, client)
 
-    result = validate("--answers", str(path))
+    result = validate()
 
     assert result.exit_code == 1, result.output
     assert "precision 0.0000 of 1 joined pairs" in result.output
     assert "failed: at least 0.95 is needed" in result.output
+    # Nothing to settle, so the third is not asked.
+    assert client.asked(THIRD) == 0
 
 
-def test_a_reply_that_is_no_verdict_goes_to_a_person_and_is_not_asked_again(
-    check_env: R2, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+def test_a_pair_both_are_unsure_of_is_settled_and_an_unsure_third_counts_against(
+    check_env: R2, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    client = Labeller(Reply("Raymond Dubois, I think", 1, 1, None), verdict("split"))
+    # One reply is no verdict and one verdict is too weak to act on: both are unsure.
+    client = Labeller(
+        {
+            FIRST: (Reply("Raymond Dubois, I think", 1, 1, None), verdict("split")),
+            SECOND: (verdict("merge", 0.7), verdict("split")),
+            THIRD: (verdict("unsure"), verdict("split")),
+        }
+    )
     use(monkeypatch, client)
 
-    first = validate("--export", str(tmp_path / "pairs.csv"))
-    again = validate("--export", str(tmp_path / "again.csv"))
+    result = validate()
 
-    assert first.exit_code == again.exit_code == 0, first.output + again.output
-    assert "0 same, 1 different, 1 unsure; 2 asked now, 1 invalid" in first.output
-    assert "0 asked now" in again.output
-    assert len(client.asks) == 2
+    assert result.exit_code == 1, result.output
+    assert "0 same, 1 different, 1 unsure; 2 asked now, 1 invalid" in result.output
+    assert client.asked(THIRD) == 1
+    assert "joined: 0 same, 0 different, 1 unsure" in result.output
+    assert "precision 0.0000 of 1 joined pairs" in result.output
+    # Asked again it would answer alike.
+    validate()
+    assert len(client.asks) == 5
 
 
 def test_a_failed_request_keeps_the_other_labels_and_quotes_no_one(
     check_env: R2, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    client = Labeller(RequestFailed("HTTP 422", "input: DUBOIS, RAYMOND"), verdict("split"))
+    good = (verdict("merge"), verdict("split"))
+    failure = RequestFailed("HTTP 422", "input: DUBOIS, RAYMOND")
+    client = Labeller({FIRST: (failure, verdict("split")), SECOND: good, THIRD: good})
     use(monkeypatch, client)
 
     failed = validate()
 
     assert failed.exit_code == 1, failed.output
-    assert "1 requests to deepseek-ai/DeepSeek-V4-Flash failed: run this again" in failed.output
+    assert f"1 requests to {FIRST} failed: run this again" in failed.output
     assert "HTTP 422" in caplog.text
     assert "DUBOIS" not in (failed.output + caplog.text).upper()
-    # The next run asks for the one with no label alone.
-    client.joined = verdict("merge")
-    assert "1 asked now" in validate().output
-    assert len(client.asks) == 3
+    # The next run asks the first for the one with no label alone.
+    client.says[FIRST] = good
+    assert validate().exit_code == 0
+    assert [client.asked(model) for model in (FIRST, SECOND, THIRD)] == [3, 2, 0]
 
 
 def test_without_a_key_the_sample_is_drawn_and_the_labels_wait(
@@ -237,41 +243,17 @@ def test_without_a_key_the_sample_is_drawn_and_the_labels_wait(
     assert len(stored_sample(check_env).pairs) == 2
 
 
-def test_answers_to_an_earlier_sample_are_kept_and_not_counted_in_this_one(
-    check_env: R2, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    use(monkeypatch, Labeller(verdict("merge"), verdict("split")))
-    path = tmp_path / "pairs.csv"
-    assert validate("--export", str(path)).exit_code == 0
-    # As a trial run again before the answers came back leaves it: a pair this sample lacks.
-    sample = stored_sample(check_env)
-    old = sample.pairs[0].model_copy(update={"id": "p-0123456789abcdef"})
-    earlier = paths.resolution_sample(2024, "XX", "earlier")
-    check_env.put(earlier, sample.model_copy(update={"pairs": (old,)}).model_dump_json().encode())
-    path.write_text(f"pair,{json.dumps(join_check.ANSWER_COLUMN)}\n{old.id},same\n")
-    try:
-        result = validate("--answers", str(path))
-    finally:
-        check_env.delete_keys([earlier])
-
-    assert "person: 0 of 2 pairs labelled" in result.output
-    assert old.id in check_env.get(paths.resolution_labels(2024, "XX", "person")).decode()
-
-
-def test_answers_to_no_sample_are_refused_before_the_model_is_asked(
-    check_env: R2, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    client = Labeller(verdict("merge"), verdict("split"))
+def test_one_model_in_two_places_is_refused(check_env: R2, monkeypatch: pytest.MonkeyPatch) -> None:
+    client = Labeller({})
     use(monkeypatch, client)
-    path = tmp_path / "pairs.csv"
-    path.write_text(f"pair,{json.dumps(join_check.ANSWER_COLUMN)}\np-0123456789abcdef,same\n")
+    monkeypatch.setenv("JOIN_CHECK_SECOND_MODEL", FIRST)
+    get_settings.cache_clear()
 
-    result = validate("--answers", str(path))
+    result = validate()
 
     assert result.exit_code == 1, result.output
-    assert "1 of 1 answers are to pairs in no sample of XX 2024" in result.output
+    assert "must be three different ones" in result.output
     assert client.asks == []
-    assert not check_env.exists(paths.resolution_labels(2024, "XX", "person"))
 
 
 def test_a_cycle_with_no_trial_says_to_run_one(

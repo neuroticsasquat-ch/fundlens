@@ -96,8 +96,7 @@ Jurisdiction = Annotated[str, typer.Option(help=_JURISDICTION_HELP, callback=_kn
 Extracting = Annotated[
     str, typer.Option(help=_JURISDICTION_HELP, callback=_state_step(lambda state: state.extract))
 ]
-# `seats` and `transform`, and `resolve --trial`, `validate`, `load` and `publish` of what they
-# built.
+# `seats` and `transform`, and `resolve`, `validate`, `load` and `publish` of what they built.
 Transforming = Annotated[
     str, typer.Option(help=_JURISDICTION_HELP, callback=_state_step(lambda state: state.register))
 ]
@@ -666,15 +665,22 @@ def resolve(
 
     `--trial` links a state's keys of one cycle against a copy of the working file and writes what
     each would join to `resolution/trial/` in R2: the crosswalk, the working file and silver stay
-    as they are (state foundation spec §8, ADR-0017). A state is resolved no other way yet."""
+    as they are (state foundation spec §8, ADR-0017). Without it, a state whose joins have passed
+    their check is resolved as a federal cycle is, at the state threshold they passed at."""
     if trial and jurisdiction == paths.FEDERAL:
         raise typer.BadParameter("--trial needs a state's --jurisdiction", param_hint="--trial")
-    if jurisdiction != paths.FEDERAL and not trial:
-        raise typer.BadParameter(
-            f"`resolve` runs for {jurisdiction} only with --trial", param_hint="--jurisdiction"
-        )
     if trial and full:
         raise typer.BadParameter("give --trial or --full, not both", param_hint="--trial")
+    if jurisdiction != paths.FEDERAL:
+        if full:
+            # It trains on federal contributors, and a state's join the donors those make.
+            raise typer.BadParameter("--full is for US only", param_hint="--full")
+        if not trial and states.STATES[jurisdiction].join_threshold is None:
+            raise typer.BadParameter(
+                f"`resolve` runs for {jurisdiction} only with --trial until its joins pass their"
+                " check",
+                param_hint="--jurisdiction",
+            )
     if full and cycle is not None:
         # `--full` resolves every cycle there is.
         raise typer.BadParameter("give --cycle or --full, not both", param_hint="--cycle")
@@ -686,7 +692,7 @@ def resolve(
         if trial:
             _resolve_trial(states.STATES[jurisdiction], cycle)
         else:
-            _resolve_incremental(cycle)
+            _resolve_incremental(cycle, jurisdiction)
         return
     if model_version is not None and build_id is not None:
         # The run's version is the reused model's: there is no second one to name.
@@ -738,24 +744,44 @@ def resolve(
     typer.echo(f"DuckDB memory limit: {result.memory_limit}")
 
 
-def _resolve_incremental(cycle: int) -> None:
+def _check_state_threshold(name: str, threshold: float, settings: Settings) -> None:
+    """Refuse a state threshold, called `name`, under the match threshold: no pair under that is
+    kept, so it would change nothing."""
+    if threshold < settings.resolve_match_threshold:
+        raise typer.BadParameter(
+            f"{name} must be at least the match threshold, {settings.resolve_match_threshold}"
+        )
+
+
+def _resolve_incremental(cycle: int, jurisdiction: str) -> None:
     """`resolve` without `--full`: `cycle`'s new keys, against the working file."""
-    try:
-        seat_calendar.check_cycle(cycle)
-    except ValueError as exc:
-        raise typer.BadParameter(str(exc), param_hint="--cycle") from exc
     settings = get_settings()
+    state_threshold: float | None = None
+    if jurisdiction == paths.FEDERAL:
+        try:
+            seat_calendar.check_cycle(cycle)
+        except ValueError as exc:
+            raise typer.BadParameter(str(exc), param_hint="--cycle") from exc
+    else:
+        state = states.STATES[jurisdiction]
+        _check_state_cycle(state, cycle)
+        state_threshold = state.join_threshold
+        # `resolve` has refused a state without one.
+        assert state_threshold is not None
+        _check_state_threshold(f"{jurisdiction}'s state threshold", state_threshold, settings)
     try:
         # Autocommit, so the crosswalk's `conn.transaction()` is a transaction of its own.
         with psycopg.connect(settings.database_url, autocommit=True) as conn:
             result = resolution.resolve_incremental(
                 R2.from_settings(settings),
                 cycle=cycle,
+                jurisdiction=jurisdiction,
                 data_dir=settings.data_dir,
                 limits=runner.Limits.from_settings(settings),
                 thresholds=resolution.Thresholds(
                     match=settings.resolve_match_threshold,
-                    cluster=settings.resolve_cluster_threshold,
+                    # What joins two keys: for a state's, the state threshold in its place.
+                    cluster=state_threshold or settings.resolve_cluster_threshold,
                 ),
                 max_keys=settings.resolve_max_cluster_keys,
                 overrides_path=settings.overrides_path,
@@ -767,7 +793,10 @@ def _resolve_incremental(cycle: int) -> None:
     except (resolution.NoBaseline, FileNotFoundError, overrides.OverridesError) as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(1) from exc
-    typer.echo(f"{result.cycle}: build {result.build}")
+    of = f"{result.cycle}" if jurisdiction == paths.FEDERAL else f"{jurisdiction} {result.cycle}"
+    typer.echo(f"{of}: build {result.build}")
+    if state_threshold is not None:
+        typer.echo(f"state threshold {state_threshold}")
     typer.echo(
         f"{result.new_keys} new contributor keys of {result.cycle_keys},"
         f" {result.returning_keys} returning to the working file,"
@@ -805,13 +834,12 @@ def _resolve_trial(state: states.State, cycle: int) -> None:
     only: the joins name people."""
     _check_state_cycle(state, cycle)
     settings = get_settings()
-    threshold = settings.resolve_state_threshold or settings.resolve_cluster_threshold
-    if threshold < settings.resolve_match_threshold:
-        # No pair under the match threshold is kept, so a lower one would change nothing.
-        raise typer.BadParameter(
-            f"RESOLVE_STATE_THRESHOLD must be at least the match threshold,"
-            f" {settings.resolve_match_threshold}"
-        )
+    threshold = (
+        settings.resolve_state_threshold
+        or state.join_threshold
+        or settings.resolve_cluster_threshold
+    )
+    _check_state_threshold("RESOLVE_STATE_THRESHOLD", threshold, settings)
     try:
         # A read-only session: Postgres itself refuses a trial that would write.
         with psycopg.connect(
@@ -1057,28 +1085,15 @@ def validate(
             f" Default: {join_check.DEFAULT_SEED}."
         ),
     ] = None,
-    export: Annotated[
-        Path | None,
-        typer.Option(
-            help="With a state's --jurisdiction: write the pairs a person has still to label to"
-            " this new CSV, and score nothing. It names people.",
-        ),
-    ] = None,
-    answers: Annotated[
-        Path | None,
-        typer.Option(
-            help="With a state's --jurisdiction: store the answers in this filled-in export first.",
-        ),
-    ] = None,
     jurisdiction: Transforming = paths.FEDERAL,
 ) -> None:
     """Score the cycle's resolved donors against DIME: pairwise precision and recall, overall and
     over the top donors, written to app.resolution_quality and printed (ADR-0009).
 
     With a state's `--jurisdiction`, whose gifts DIME cannot score, check a labelled sample of its
-    last trial's joins instead (state foundation spec §8, ADR-0017): the model labels the pairs,
-    `--export` writes those a person must label, `--answers` reads them back. Without `--export` it
-    exits 0 only when every label is in and at least 95% of the joined pairs are one person."""
+    last trial's joins instead (state foundation spec §8, ADR-0017): two models label the pairs, a
+    third settles what they do not agree on, and it exits 0 only when at least 95% of the joined
+    pairs are one person."""
     if jurisdiction != paths.FEDERAL:
         for given, name in (
             (model_version is not None, "--model-version"),
@@ -1091,13 +1106,10 @@ def validate(
             states.STATES[jurisdiction],
             cycle,
             seed=join_check.DEFAULT_SEED if seed is None else seed,
-            export=export,
-            answers=answers,
         )
         return
-    for value, name in ((seed, "--seed"), (export, "--export"), (answers, "--answers")):
-        if value is not None:
-            raise typer.BadParameter(f"{name} needs a state's --jurisdiction", param_hint=name)
+    if seed is not None:
+        raise typer.BadParameter("--seed needs a state's --jurisdiction", param_hint="--seed")
     try:
         seat_calendar.check_cycle(cycle)
     except ValueError as exc:
@@ -1143,27 +1155,13 @@ def validate(
         typer.echo(f"clusters from {working_file}; nothing written")
 
 
-def _check_joins(
-    state: states.State, cycle: int, *, seed: int, export: Path | None, answers: Path | None
-) -> None:
+def _check_joins(state: states.State, cycle: int, *, seed: int) -> None:
     """`validate` for a state: the join check. Prints counts only: its pairs name people."""
     hide_locals()
     _check_state_cycle(state, cycle)
-    if export is not None:
-        if answers is not None:
-            raise typer.BadParameter("give --export or --answers, not both", param_hint="--export")
-        if export.exists():
-            raise typer.BadParameter(
-                "the file exists, and may hold answers: name a new one", param_hint="--export"
-            )
-        if not export.parent.is_dir():
-            raise typer.BadParameter("its directory does not exist", param_hint="--export")
-    if answers is not None and not answers.is_file():
-        raise typer.BadParameter("no such file", param_hint="--answers")
     settings = get_settings()
     prompt = adjudication.Prompt.load(settings.adjudicate_prompt_path)
     try:
-        given = None if answers is None else join_check.read_answers(answers)
         # A read-only session, as the trial's: labels go to the bucket, never to `app`.
         with psycopg.connect(
             settings.database_url, autocommit=True, options="-c default_transaction_read_only=on"
@@ -1173,12 +1171,15 @@ def _check_joins(
                 jurisdiction=state.code,
                 cycle=cycle,
                 seed=seed,
-                answers=given,
                 data_dir=settings.data_dir,
                 limits=runner.Limits.from_settings(settings),
                 conn=conn,
                 client=adjudication.client_for(settings),
-                version=_adjudication(settings),
+                versions=(
+                    adjudication.Version(settings.join_check_first_model, prompt.version),
+                    adjudication.Version(settings.join_check_second_model, prompt.version),
+                    adjudication.Version(settings.join_check_third_model, prompt.version),
+                ),
                 prompt=prompt,
                 batch_size=settings.adjudicate_batch_size,
             )
@@ -1186,20 +1187,6 @@ def _check_joins(
         typer.echo(str(exc), err=True)
         raise typer.Exit(1) from exc
     _echo_sample(result)
-    if export is not None:
-        if result.waiting:
-            join_check.export(export, result.waiting)
-            typer.echo(f"wrote {len(result.waiting)} pairs for a person to label to {export}")
-        else:
-            typer.echo("no pair is waiting for a person: nothing written")
-        return
-    if result.waiting:
-        typer.echo(
-            f"not scored: {len(result.waiting)} pairs are waiting for a person (--export writes"
-            " them, --answers reads them back)",
-            err=True,
-        )
-        raise typer.Exit(1)
     _echo_join_score(result.score)
     if not result.score.passed:
         raise typer.Exit(1)
@@ -1224,14 +1211,17 @@ def _echo_sample(result: join_check.Checked) -> None:
     )
     if sample.without_records:
         typer.echo(f"{sample.without_records} keys left out: their donor has no record to compare")
-    asked = result.asked
-    cost = "n/a" if asked.cost is None else f"${asked.cost:.4f}"
+    for role, labelled in zip(("first", "second", "third"), result.models, strict=True):
+        asked = labelled.asked
+        cost = "n/a" if asked.cost is None else f"${asked.cost:.4f}"
+        typer.echo(
+            f"{role} model {labelled.version.model} {labelled.version.prompt_version}:"
+            f" {_labels(labelled.labels)}; {asked.requests} asked now, {asked.invalid} invalid"
+            f" replies, cost {cost}"
+        )
     typer.echo(
-        f"model {result.version.model} {result.version.prompt_version}: {_labels(result.model)};"
-        f" {asked.requests} asked now, {asked.invalid} invalid replies, cost {cost}"
-    )
-    typer.echo(
-        f"person: {result.assigned - len(result.waiting)} of {result.assigned} pairs labelled"
+        f"the first two agreed on {result.agreed} of {len(sample.pairs)} pairs; the third settled"
+        f" {len(sample.pairs) - result.agreed}"
     )
 
 
@@ -1242,7 +1232,6 @@ def _echo_join_score(score: join_check.JoinScore) -> None:
         f"near misses: {_labels(score.near_misses)}; {score.near_misses['same']} of"
         f" {score.near_misses.total()} were the same person"
     )
-    typer.echo(f"of {score.checked} pairs the model was sure of, a person agreed on {score.agreed}")
     typer.echo(
         f"precision {score.precision:.4f} of {score.joined.total()} joined pairs, 95% interval"
         f" {low:.4f} to {high:.4f}"
@@ -1597,7 +1586,8 @@ class _StateBuilds:
         return built
 
     def _steps(self, state: states.State) -> dict[pipeline.Stage, Callable[[], None]]:
-        """A state's stages before the load. Its donors are not resolved yet (spec §8)."""
+        """A state's stages before the load. Its donors are resolved once its joins have passed
+        their check (spec §8), against what the federal resolve before them left."""
         cycle, build_id, code = self.cycle, self.build_id, state.code
 
         def extract_stage() -> None:
@@ -1609,7 +1599,13 @@ class _StateBuilds:
             seats(cycle=cycle, report=True, build_id=build_id, jurisdiction=code)
             transform(cycle=cycle, build_id=build_id, jurisdiction=code)
 
-        return {"extract": extract_stage, "transform": transform_stage}
+        steps: dict[pipeline.Stage, Callable[[], None]] = {
+            "extract": extract_stage,
+            "transform": transform_stage,
+        }
+        if state.join_threshold is not None:
+            steps["resolve"] = lambda: resolve(cycle=cycle, jurisdiction=code)
+        return steps
 
     def fail_load(self, built: Collection[str], exc: Exception) -> None:
         """Report the states whose new builds the shared load failed with and passed without."""

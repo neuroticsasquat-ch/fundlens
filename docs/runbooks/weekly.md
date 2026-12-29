@@ -558,7 +558,7 @@ the list:
 | The run stopped with | Means | Do |
 | --- | --- | --- |
 | A traceback, exit 1, a Bugsink event `pipeline_mode=<step>` | `<step>` crashed | Fix the cause (a ticket if it is code, then merge and deploy), then step 4. FEC serving a truncated file (NEU-2321) is fixed by waiting for FEC and resuming |
-| `no live model and working file to resolve against, and a scheduled run does not start resolve --full by itself` | The working file or the live model is gone | Find out why first: `ls -l /data/fundlens/resolution/` in the worker, and step 1.2's check. Then either resume with `--yes` (`run --build-id <B> --scheduled --yes`), which resolves in full, about 2 h, then loads and publishes; or [re-resolve with `--full`](#re-resolving-with---full) steps 1–4, then step 4 here without `--yes` |
+| `no live model and working file to resolve against, and a scheduled run does not start resolve --full by itself` | The working file or the live model is gone | Find out why first: `ls -l /data/fundlens/resolution/` in the worker, and step 1.2's check. Then [re-resolve with `--full`](#re-resolving-with---full) steps 1–4, then step 4 here without `--yes`. Not `--yes` while a state is live: it resolves in full, then only the current cycle of the state again, and publishes the state's other cycles under old donor_ids |
 | `the working file was resolved with model <V>, but the live model is <L>: finish that run with fundlens resolve --full --model <V>` | A `resolve --full` stopped part way after saving its model | Finish it as the message says ([re-resolving with `--full`](#re-resolving-with---full) step 3's `--model` rerun), then its steps 4 and the resume here |
 | `the working file holds <n> keys of other cycles … that app.crosswalk does not`, or `the working file's clusters are not the crosswalk's donors (…)`, each ending `run fundlens resolve --full` | The working file and the crosswalk disagree | Only a person resolves in full over it: [re-resolving with `--full`](#re-resolving-with---full) steps 1–4, then step 4 here. `--yes` does not override this |
 | `no live model to resolve with`, `no working file to resolve against` or `the working file holds no clusters to resolve against` | Run by hand without `--scheduled`, which resolves in full by itself when it can: these come from `resolve` alone | As the row for the scheduled run's message above |
@@ -575,7 +575,7 @@ Schedule [re-resolving with `--full`](#re-resolving-with---full) before the next
 ## Massachusetts
 
 `run --scheduled` builds the current cycle of each state that has a live build, once the federal steps through
-resolve are done (NEU-3133; state foundation spec §3.5): extract, seats and transform, under the run's own build id.
+resolve are done (NEU-3133; state foundation spec §3.5): extract, seats, transform and, since NEU-3138, resolve, under the run's own build id.
 Then one load, one publish and one snapshot carry both. A state's first build, a cycle that is not the current one,
 and taking a state out are by hand: [massachusetts.md](massachusetts.md).
 
@@ -603,7 +603,7 @@ What `fundlens/state-ma` says:
 
    ```bash
    # VM, in tmux
-   docker exec "$W" sh -c 'B=$(date -u +%Y%m%dT%H%M%SZ); A="--jurisdiction MA --cycle <C> --build-id $B"; fundlens extract $A && fundlens seats $A --report && fundlens transform $A && fundlens load $A && fundlens publish $A' 2>&1 | tee ma-<C>.log
+   docker exec "$W" sh -c 'B=$(date -u +%Y%m%dT%H%M%SZ); A="--jurisdiction MA --cycle <C> --build-id $B"; fundlens extract $A && fundlens seats $A --report && fundlens transform $A && fundlens resolve --jurisdiction MA --cycle <C> && fundlens load $A && fundlens publish $A' 2>&1 | tee ma-<C>.log
    ```
 
    **Expected:** `published build … of MA <C>`. The monitor stays **down** until the next Sunday's run publishes: only
@@ -619,12 +619,13 @@ browser keeps the old pages, and `gold_prev` would no longer hold last week's Ma
 | `BadFile` | OCPF changed a file: a member or column is missing | A ticket: `src/fundlens/states/ma/catalogue.py` |
 | `responses not kept` | The undocumented website API failed or changed shape. Bugsink says how, per file | Nothing for one Sunday. Two in a row: a ticket, `src/fundlens/states/ma/catalogue.py` |
 | `the load failed with its new build` | The build passed its own checks and broke the load it shares with federal, which was then run again without it. That Sunday's run took a second load longer | A ticket, with the rest of the message |
+| `NoBaseline` | Its donors could not be resolved: the working file and the crosswalk disagree. The federal resolve just before it found no such thing | A ticket, with the message |
 | `ChecksFailed` | The build broke a check, named in the message, and nothing was uploaded | A ticket. Never publish past it |
 | `SupersededBuild` | Someone transformed a newer Massachusetts build since this run started | Find out who made it. The next Sunday's build is newer than both |
 
 **From the first Sunday of 2027 the weekly run builds 2028,** for Massachusetts as for federal, and 2026 stays as last
 published. December's bank reports and the year-end reports of 2026 arrive after that: build 2026 once more by hand,
-[massachusetts.md](massachusetts.md) step 3.
+[massachusetts.md](massachusetts.md) step 3, its `resolve` included.
 
 ### The monitor
 
@@ -797,6 +798,23 @@ ran.
    `resolve: left the working file uncompacted at <n> GiB, the copy failed: <error>` means the copy did not fit
    (most likely the disk): the run still finished and the working file is valid, only large. Go on, and file a
    ticket with the error and `free_gb`'s output.
+
+   **Then each live Massachusetts cycle again.** `--full` reads federal cycles alone, so its new working file has none
+   of the state's keys, and their silver has the old donor_ids. Skip this and step 5 publishes gifts under donors
+   that may have been merged away:
+
+   ```bash
+   # VM, in tmux
+   for c in 2024 2026; do docker exec "$W" fundlens resolve --jurisdiction MA --cycle "$c" 2>&1 | grep -v '^{'; echo "exit=${PIPESTATUS[0]}"; done | tee resolve-ma.log
+   ```
+
+   **Expected:** for each, `MA <c>: build <its live build>`, nearly all of its keys `returning to the working file`,
+   `crosswalk: … 0 keys re-pointed …` and `exit=0`. Add a cycle to the list once it is live.
+
+   **If either says `warning: … keys that stood were re-pointed`:** a donor the new model split kept its id on the
+   state's side, so a key of another cycle, perhaps a federal one, has a new id its silver does not. The loop alone
+   does not repair that. Run `resolve --full --model "$M"` (the command above, with `--model` for `--build-id`), then
+   this loop once more, about 2 h. A second warning: stop before step 5, and open a ticket.
 4. **Validate 2024,** so `/v1/meta` and the methodology page keep resolution's quality figures under the new
    model ([refreshing-dime.md](refreshing-dime.md) §5):
 

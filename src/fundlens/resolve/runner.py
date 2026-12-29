@@ -20,7 +20,9 @@ DuckDB runs under the pipeline's memory limit and
 spills under `scratch/`, and each phase's wall time is logged.
 
 `resolve_incremental` (spec §6.10, NEU-2062) resolves only one cycle's keys the crosswalk has
-not seen, against that working file and with the live model, untrained: the weekly run's.
+not seen, against that working file and with the live model, untrained: the weekly run's. It is also
+how a state's keys are resolved, once its joins have passed their check (state foundation spec §8,
+NEU-3138): `--full` reads federal cycles alone.
 
 `resolve_trial` (state foundation spec §8, ADR-0017, NEU-3134) links a state's keys the same way
 against a copy of that working file, and writes only what each would join, to R2.
@@ -47,6 +49,7 @@ from splink import DuckDBAPI, Linker
 
 from fundlens import markers, paths
 from fundlens.memory import peak_resident_gib
+from fundlens.paths import SilverTable
 from fundlens.r2 import R2
 from fundlens.resolve import adjudicate, crosswalk, model, nicknames, overrides
 from fundlens.resolve.adjudicate import UNADJUDICATED_TABLE
@@ -158,23 +161,34 @@ def _cache_partition(store: R2, prefix: str, keys: list[str], *, data_dir: Path)
     return paths.local_path(data_dir, prefix)
 
 
-def _local_partition(store: R2, cycle: int, build_id: str, *, data_dir: Path) -> Path:
+def _local_partition(
+    store: R2, cycle: int, build_id: str, *, data_dir: Path, jurisdiction: str = paths.FEDERAL
+) -> Path:
     """The cycle's `contributor` partition on local disk, downloaded first if not cached.
 
-    Raises `FileNotFoundError` when the build has no `contributor` partition, or no
+    Raises `FileNotFoundError` when the build has no `contributor` partition, or a federal one no
     `jfc_attribution` one: a build transformed before JFC attributions (NEU-2078) has neither
-    that table nor `contributor.attribution_count`, and must be transformed again.
+    that table nor `contributor.attribution_count`, and must be transformed again. No state has
+    joint fundraising attributions.
     """
-    prefix = paths.silver_partition("contributor", cycle, build_id)
-    keys = store.list_keys(prefix + "/")
-    attributions = store.list_keys(paths.silver_partition("jfc_attribution", cycle, build_id) + "/")
-    for table, present in (("contributor", keys), ("jfc_attribution", attributions)):
+    federal = jurisdiction == paths.FEDERAL
+    required: list[SilverTable] = ["contributor", *(["jfc_attribution"] if federal else [])]
+    prefixes = {
+        table: paths.silver_partition(table, cycle, build_id, jurisdiction) for table in required
+    }
+    keys = {table: store.list_keys(prefix + "/") for table, prefix in prefixes.items()}
+    for table, present in keys.items():
         if not present:
-            raise FileNotFoundError(
-                f"no silver {table} partition for build {build_id} of {cycle}:"
-                f" run `fundlens transform --cycle {cycle} --build-id {build_id}`"
+            of, option = (
+                (f"{cycle}", "")
+                if federal
+                else (f"{jurisdiction} {cycle}", f" --jurisdiction {jurisdiction}")
             )
-    return _cache_partition(store, prefix, keys, data_dir=data_dir)
+            raise FileNotFoundError(
+                f"no silver {table} partition for build {build_id} of {of}:"
+                f" run `fundlens transform{option} --cycle {cycle} --build-id {build_id}`"
+            )
+    return _cache_partition(store, prefixes["contributor"], keys["contributor"], data_dir=data_dir)
 
 
 def _count(con: duckdb.DuckDBPyConnection, partition: Path) -> int:
@@ -533,9 +547,10 @@ class NoBaseline(Exception):
 _BASELINE_TABLES = frozenset({CONTRIBUTOR_TABLE, EDGE_TABLE, COMPONENT_TABLE, CLUSTER_TABLE})
 # The temp tables and tables `resolve_incremental` works in, dropped when it is done.
 _NEW_KEYS, _NEW_CONTRIBUTORS, _NEW_EDGES, _KNOWN = "new_key", "new_contributor", "new_edge", "known"
-# The returning keys of the run under way, kept in the working file until its crosswalk commits,
-# so a run that dies first leaves the next one the keys to forget (`_forget_returning`).
-_RETURNING_TABLE = "returning_key"
+# The keys the run under way is linking, and whether each is returning, kept in the working file
+# until its crosswalk commits, so a run that dies first leaves the next one, of any cycle and
+# jurisdiction, the keys to forget (`_forget_pending`).
+_PENDING_TABLE = "pending_key"
 # The model version the working file's clusters were made with (`_stamp`).
 _STAMP_TABLE = "resolved_with"
 
@@ -572,6 +587,22 @@ class Linked:
     assigned: crosswalk.Assigned
     memory_limit: str
     phase_s: dict[str, float] = field(default_factory=dict[str, float])
+
+
+def _newest_build(store: R2, cycle: int, jurisdiction: str) -> str:
+    """The newest transformed build of `jurisdiction`'s `cycle`; `FileNotFoundError` naming the
+    command that makes one if there is none."""
+    build = transformed_builds(store, jurisdiction).get(cycle)
+    if build is None:
+        of, option = (
+            (f"{cycle}", "")
+            if jurisdiction == paths.FEDERAL
+            else (f"{jurisdiction} {cycle}", f" --jurisdiction {jurisdiction}")
+        )
+        raise FileNotFoundError(
+            f"no transformed build of {of}: run `fundlens transform{option} --cycle {cycle}`"
+        )
+    return build
 
 
 def _live_model(store: R2) -> tuple[str, dict[str, Any]]:
@@ -685,19 +716,27 @@ def _forget(con: duckdb.DuckDBPyConnection, keys: str) -> None:
     )
 
 
-def _forget_returning(con: duckdb.DuckDBPyConnection) -> int:
-    """Remove from the working file the returning keys a run that died before its crosswalk
-    committed left in it, recorded in `returning_key`; how many. `_forget_unknown` cannot find
-    them, since the crosswalk holds them, and left in place they would sit in clusters no
-    donor_id stands for, or in `contributor` with no cluster (NEU-2465)."""
+def _forget_pending(con: duckdb.DuckDBPyConnection) -> int:
+    """Remove from the working file the keys a run that died before its crosswalk committed left in
+    it, recorded in `pending_key`; how many. Left in place they would sit in clusters no donor_id
+    stands for, or in `contributor` with no cluster (NEU-2465), and `_forget_unknown` would not
+    find a returning key, which the crosswalk (the temp table `known`) holds, and would refuse a
+    new one of another cycle: a state's resolve that dies must not stop the next federal one.
+
+    A new key the crosswalk does hold is left: that run died once its crosswalk had committed."""
     tables = {name for (name,) in con.execute("SHOW TABLES").fetchall()}
-    if _RETURNING_TABLE not in tables:
+    if _PENDING_TABLE not in tables:
         return 0
-    [(left,)] = con.execute(f"SELECT count(*) FROM {_RETURNING_TABLE}").fetchall()
+    con.execute(
+        f"CREATE OR REPLACE TEMP TABLE unassigned AS SELECT contributor_key FROM {_PENDING_TABLE}"
+        f" WHERE is_returning OR contributor_key NOT IN (SELECT contributor_key FROM {_KNOWN})"
+    )
+    [(left,)] = con.execute("SELECT count(*) FROM unassigned").fetchall()
     if left:
-        _forget(con, _RETURNING_TABLE)
-        log.info("resolve: forgot %d returning keys an earlier run left unassigned", left)
-    con.execute(f"DROP TABLE {_RETURNING_TABLE}")
+        _forget(con, "unassigned")
+        log.info("resolve: forgot %d keys an earlier run left unassigned", left)
+    con.execute("DROP TABLE unassigned")
+    con.execute(f"DROP TABLE {_PENDING_TABLE}")
     return left
 
 
@@ -831,6 +870,7 @@ def resolve_incremental(
     store: R2,
     *,
     cycle: int,
+    jurisdiction: str = paths.FEDERAL,
     data_dir: Path,
     limits: Limits,
     thresholds: Thresholds,
@@ -852,8 +892,8 @@ def resolve_incremental(
     and against each other (`_link`), never the keys already there against each other, and join
     the working file's tables: `contributor`, `edge`, then `cluster` and `component` by
     `attach`, which leaves every cluster standing, so a new key joins a donor or forms a new
-    one. Until the crosswalk commits, the returning keys are also kept in `returning_key`, so
-    the next run can forget them should this one die first (`_forget_returning`). The overrides
+    one. Until the crosswalk commits, the new and returning keys are also kept in `pending_key`,
+    so the next run can forget them should this one die first (`_forget_pending`). The overrides
     file at `overrides_path` and the confident verdicts of `adjudication` are applied again, as
     `resolve_full` applies them; the crosswalk gives each new key its donor_id, writing only the
     rows that change; and only this cycle's build gets its silver rewritten with donor_ids and
@@ -863,17 +903,18 @@ def resolve_incremental(
     A key that stood keeps the attributes and totals of the run that resolved it: its totals
     weigh only which id a cluster keeps should one hold two (§6.6).
 
+    A state's `jurisdiction` is resolved the same way, its cities and states in FEC's capitals
+    (`_write_contributors`), with the state threshold its join check passed at as
+    `thresholds.cluster`: what a trial at that threshold said (`resolve_trial`), but for the
+    overrides and verdicts. A `resolve --full` since leaves its keys returning ones.
+
     Raises `NoBaseline` when there is no live model, no working file with clusters, or one
     whose clusters are not the crosswalk's donors; `FileNotFoundError` when `cycle` has no
     transformed build; and `OverridesError` as `resolve_full` does.
     """
     asserted = overrides.load(overrides_path)
     version, saved = _live_model(store)
-    build = transformed_builds(store).get(cycle)
-    if build is None:
-        raise FileNotFoundError(
-            f"no transformed build of {cycle}: run `fundlens transform --cycle {cycle}`"
-        )
+    build = _newest_build(store, cycle, jurisdiction)
     database = _working_file(data_dir)
     started_at = datetime.now(UTC)
     times: dict[str, float] = {}
@@ -883,19 +924,24 @@ def resolve_incremental(
         _open_baseline(con, version)
         [(memory_limit,)] = con.execute("SELECT current_setting('memory_limit')").fetchall()
         with _phase("load", times):
-            partition = _local_partition(store, cycle, build, data_dir=data_dir)
-            crosswalk.read_crosswalk(con, conn, table=_KNOWN, work=scratch / f"known-{build}")
-            _forget_unknown(con, cycle)
-            _forget_returning(con)
-            _check_baseline(con)
-            # Against the working file, not the crosswalk: `_forget_unknown` has left it no key
-            # the crosswalk lacks, so this is every new key and every returning one.
-            linked_keys = _load_new(con, partition)
-            con.execute(
-                f"CREATE TABLE {_RETURNING_TABLE} AS"
-                f" FROM {_NEW_KEYS} SEMI JOIN {_KNOWN} USING (contributor_key)"
+            partition = _local_partition(
+                store, cycle, build, data_dir=data_dir, jurisdiction=jurisdiction
             )
-            [(returning_keys,)] = con.execute(f"SELECT count(*) FROM {_RETURNING_TABLE}").fetchall()
+            crosswalk.read_crosswalk(con, conn, table=_KNOWN, work=scratch / f"known-{build}")
+            _forget_pending(con)
+            _forget_unknown(con, cycle)
+            _check_baseline(con)
+            # Against the working file, not the crosswalk: the two above have left it no key the
+            # crosswalk lacks, so this is every new key and every returning one.
+            linked_keys = _load_new(con, partition, fold_place=jurisdiction != paths.FEDERAL)
+            con.execute(
+                f"CREATE TABLE {_PENDING_TABLE} AS SELECT contributor_key,"
+                f" contributor_key IN (SELECT contributor_key FROM {_KNOWN}) AS is_returning"
+                f" FROM {_NEW_KEYS}"
+            )
+            [(returning_keys,)] = con.execute(
+                f"SELECT count(*) FROM {_PENDING_TABLE} WHERE is_returning"
+            ).fetchall()
             new_keys = linked_keys - returning_keys
             cycle_keys = _count(con, partition)
         db_api = DuckDBAPI(con)
@@ -931,11 +977,16 @@ def resolve_incremental(
             con.execute("CHECKPOINT")
         with _phase("crosswalk", times):
             assigned = crosswalk.assign(con, conn, build_id=build, scratch=scratch)
-            # The crosswalk holds every returning key's id now: nothing is left to forget.
-            con.execute(f"DROP TABLE {_RETURNING_TABLE}")
+            # The crosswalk holds every key's id now: nothing is left to forget.
+            con.execute(f"DROP TABLE {_PENDING_TABLE}")
         with _phase("silver", times):
             contributions = crosswalk.onto_silver(
-                con, store, cycle=cycle, build_id=build, data_dir=data_dir
+                con,
+                store,
+                cycle=cycle,
+                build_id=build,
+                data_dir=data_dir,
+                jurisdiction=jurisdiction,
             )
     markers.write(
         "resolved",
@@ -945,6 +996,7 @@ def resolve_incremental(
         started_at=started_at,
         finished_at=datetime.now(UTC),
         row_counts={CLUSTER_TABLE: cycle_keys, "contribution": contributions},
+        jurisdiction=jurisdiction,
     )
     record = RunRecord(
         release=release,
@@ -953,11 +1005,12 @@ def resolve_incremental(
     )
     store.put(paths.resolution_run(version), record.model_dump_json().encode())
     log.info(
-        "resolved %d new and %d returning contributor keys of %d in %d (model %s, %.2f s;"
+        "resolved %d new and %d returning contributor keys of %d in %s %d (model %s, %.2f s;"
         " DuckDB memory limit %s)",
         new_keys,
         returning_keys,
         cycle_keys,
+        jurisdiction,
         cycle,
         version,
         sum(times.values()),
@@ -1026,14 +1079,14 @@ class Trial:
 
 def _check_settled(con: duckdb.DuckDBPyConnection) -> None:
     """Raise `NoBaseline` if an incremental run that died before its crosswalk committed left keys
-    in the working file: ones the crosswalk (`known`) lacks, or returning ones. That run's own
-    next start forgets them (`_forget_unknown`, `_forget_returning`), which a trial, on its copy,
+    in the working file: ones the crosswalk (`known`) lacks, or returning ones. The next
+    run's start forgets them (`_forget_pending`, `_forget_unknown`), which a trial, on its copy,
     cannot do for it."""
     tables = {name for (name,) in con.execute("SHOW TABLES").fetchall()}
     [(unknown,)] = con.execute(
         f"SELECT count(*) FROM {CONTRIBUTOR_TABLE} ANTI JOIN {_KNOWN} USING (contributor_key)"
     ).fetchall()
-    if unknown or _RETURNING_TABLE in tables:
+    if unknown or _PENDING_TABLE in tables:
         raise NoBaseline(
             "a resolve stopped before its crosswalk was written, and the working file holds its"
             f" keys ({unknown} the crosswalk lacks): run that `fundlens resolve` again first"
@@ -1169,17 +1222,9 @@ def resolve_trial(
     transformed build of `jurisdiction`.
     """
     version, saved = _live_model(store)
-    build = transformed_builds(store, jurisdiction).get(cycle)
-    transform = f"run `fundlens transform --jurisdiction {jurisdiction} --cycle {cycle}`"
-    if build is None:
-        raise FileNotFoundError(f"no transformed build of {jurisdiction} {cycle}: {transform}")
-    prefix = paths.silver_partition("contributor", cycle, build, jurisdiction)
-    parts = store.list_keys(prefix + "/")
-    if not parts:
-        raise FileNotFoundError(
-            f"no silver contributor partition for build {build} of {jurisdiction} {cycle}:"
-            f" {transform}"
-        )
+    build = _newest_build(store, cycle, jurisdiction)
+    # Before the working file is copied, so a build without it costs seconds.
+    partition = _local_partition(store, cycle, build, data_dir=data_dir, jurisdiction=jurisdiction)
     working_file = _working_file(data_dir)
     started = time.perf_counter()
     times: dict[str, float] = {}
@@ -1197,7 +1242,6 @@ def resolve_trial(
             _open_baseline(con, version)
             [(memory_limit,)] = con.execute("SELECT current_setting('memory_limit')").fetchall()
             with _phase("load", times):
-                partition = _cache_partition(store, prefix, parts, data_dir=data_dir)
                 crosswalk.read_crosswalk(con, conn, table=_KNOWN, work=work)
                 _check_settled(con)
                 _check_baseline(con)

@@ -8,6 +8,7 @@ import pytest
 from fundlens.resolve import runner
 
 # The private checks `resolve_incremental` makes before it links anything.
+forget_pending = runner._forget_pending  # pyright: ignore[reportPrivateUsage]
 forget_unknown = runner._forget_unknown  # pyright: ignore[reportPrivateUsage]
 check_baseline = runner._check_baseline  # pyright: ignore[reportPrivateUsage]
 check_stamp = runner._check_stamp  # pyright: ignore[reportPrivateUsage]
@@ -75,6 +76,37 @@ def test_a_key_of_another_cycle_the_crosswalk_lacks_is_no_baseline_and_nothing_i
         forget_unknown(con, CYCLE)
 
     assert con.execute("SELECT count(*) FROM contributor").fetchall() == [(2,)]
+
+
+def test_the_keys_a_dead_run_was_linking_are_forgotten_whatever_their_cycle() -> None:
+    # A state's 2024 resolve died: `b` new, and `c` returning, both joined to the donor of `d`.
+    # The next run is a federal one, of `CYCLE`.
+    con = working_file(
+        {"a": "a", "b": "b", "c": "b", "d": "b"}, {"a": 1, "c": 2, "d": 2}, {"b": 2024, "c": 2024}
+    )
+    con.execute(
+        "CREATE TABLE pending_key AS SELECT * FROM (VALUES ('b', false), ('c', true))"
+        " AS pending (contributor_key, is_returning)"
+    )
+
+    assert forget_pending(con) == 2
+    assert forget_unknown(con, CYCLE) == 0
+
+    assert con.execute("SELECT contributor_key, cluster_id FROM cluster ORDER BY 1").fetchall() == [
+        ("a", "a"),
+        ("d", "d"),
+    ]
+    assert ("pending_key",) not in con.execute("SHOW TABLES").fetchall()
+    check_baseline(con)
+
+
+def test_a_new_key_whose_crosswalk_had_committed_is_kept() -> None:
+    con = working_file({"a": "a", "b": "a"}, {"a": 1, "b": 1})
+    con.execute("CREATE TABLE pending_key AS SELECT 'b' AS contributor_key, false AS is_returning")
+
+    assert forget_pending(con) == 0
+
+    assert con.execute("SELECT count(*) FROM cluster").fetchall() == [(2,)]
 
 
 @pytest.mark.parametrize(

@@ -29,8 +29,8 @@ function JoinChecks({ checks }: { checks: JoinCheck[] }) {
       <Text size="sm" c="dimmed">
         A state&apos;s gifts have no FEC ids, so DIME cannot score them. Instead, a sample of the
         joins between a state&apos;s givers and federal donors, weighted to common names and large
-        totals, was labelled by a language model, and every pair it was unsure of, with a random
-        50 of the rest, was checked by a person. Precision is the share of the sampled joins that
+        totals, was labelled by two language models separately, and a third settled the pairs they
+        did not agree on. No person checked the labels. Precision is the share of the sampled joins that
         are one person. A state&apos;s donors are published only at 95% or more.
       </Text>
     </Stack>

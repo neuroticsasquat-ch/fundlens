@@ -7,8 +7,8 @@ block at a time. Append to the [Log](#log) at the bottom; never rewrite it.
 **Why one cycle at a time.** A load rebuilds all of gold from every *live* build plus the one it is given. 2026's
 load holds 2024 only once 2024 is published.
 
-**What readers see until later milestones:** receipts, without donors, ballot measures or spending. Every page
-says so.
+**What readers see until later milestones:** receipts, without ballot measures or spending, and without donors until
+[Donors](#donors) is done. Every page says so.
 
 **Not in this runbook:** the weekly run, which since NEU-3133 builds the current cycle of a state that is live
 ([weekly.md](weekly.md#massachusetts)). Any other cycle it carries forward unchanged. Cycles before 2024 are not
@@ -185,9 +185,12 @@ B24=$(date -u +%Y%m%dT%H%M%SZ); echo "B24=$B24" | tee -a builds.txt
 f extract --jurisdiction MA --cycle 2024 --build-id "$B24"
 f seats --jurisdiction MA --cycle 2024 --report --build-id "$B24" | grep -v '^unmatched: '
 f transform --jurisdiction MA --cycle 2024 --build-id "$B24"
+f resolve --jurisdiction MA --cycle 2024
 ```
 
-**Expected:** `exit=0` three times, within a few minutes.
+**Expected:** `exit=0` four times. `resolve` prints what [D2](#d2-resolve-both-cycles) says, on `$B24`. **Never go on
+without it:** the load takes a build that was not resolved, and publishes it without donors. (The first run, on
+2026-12-28, had no `resolve`: the joins had not been checked.)
 
 - `extract`: 17 lines, none saying `failed`. `reports_2023` has 42,475 reports, `reports_2024` 42,835.
 - `seats`: `H: 163 races (3 special)`, `S: 41 races (1 special)`, 305 races in all, then `194 unmatched filings
@@ -195,7 +198,7 @@ f transform --jurisdiction MA --cycle 2024 --build-id "$B24"
 - `transform`: 2,552 committees, 1,680 candidates, 812,682 contributions, 6,762 transfers, 6,571 organization
   receipts, 2,550 reported totals.
 
-If a line of `extract` says `failed`, OCPF did not answer for that file, though the step ends `exit=0`. Run all three
+If a line of `extract` says `failed`, OCPF did not answer for that file, though the step ends `exit=0`. Run all four
 commands again before going on.
 
 If the shell is lost at any later point:
@@ -287,9 +290,10 @@ B26=$(date -u +%Y%m%dT%H%M%SZ); echo "B26=$B26" | tee -a builds.txt
 f extract --jurisdiction MA --cycle 2026 --build-id "$B26"
 f seats --jurisdiction MA --cycle 2026 --report --build-id "$B26" | grep -v '^unmatched: '
 f transform --jurisdiction MA --cycle 2026 --build-id "$B26"
+f resolve --jurisdiction MA --cycle 2026
 ```
 
-**Expected:** `exit=0` three times.
+**Expected:** `exit=0` four times, `resolve` on `$B26`, as in 2.1.
 
 - `extract`: 17 lines, none saying `failed`. `reports_2025` has 45,189 reports, `reports_2026` 43,069 and growing.
 - `seats`: `H: 163 races (3 special)`, `S: 41 races (1 special)`, `statewide: 6 races`, 302 races in all, then `127
@@ -317,7 +321,10 @@ py staged 2026 < check_receipts.py; echo "exit=$?"
 **Expected:** every table `equal`, `exit=0`, `31` (`32` since NEU-3136), then three `MATCH` lines and `exit=0`. On 2026-12-28, with 2026
 from 11 bank reports each: Healey 10,703,099.62, Wu 3,102,739.77, Republican State Committee 2,031,544.46.
 
-If anything differs, do what 2.3 says.
+**Once [Donors](#donors) is done,** a rebuild differs in three tables and `compare-gold` ends `exit=1`: `donor`,
+`donor_top_recipient` and `search_entity`, which hold state giving too. The rest are `equal`.
+
+If anything else differs, do what 2.3 says.
 
 ### 3.4 Publish
 
@@ -403,6 +410,123 @@ with the row counts 2.1 and 3.1 printed.
    OCPF's, the snapshot's date and time, and anything that did not go as written.
 4. Commit them as one docs PR.
 
+## Donors
+
+Joins Massachusetts' givers to donors and publishes them (NEU-3138; state foundation spec §8). Run it once, after the
+[join check](#the-join-check) has passed and its threshold is deployed as Massachusetts' `join_threshold`. From then on
+the weekly run resolves the current cycle itself. **Not on a Sunday**, and not within 5 hours of one. About 1 h 30 min,
+then the weekly command the next day.
+
+**It cannot be fully undone.** Rolling back takes the donors off the site, but the keys stay in `app.crosswalk` under
+the donor_ids they were given. No federal gift changes donor.
+
+### D1. Preflight
+
+After step 0:
+
+```bash
+docker exec "$W" python -c 'from fundlens.states import STATES; print("join threshold", STATES["MA"].join_threshold)'
+docker exec "$W" python -m fundlens.deploy_gate
+echo "$(free_gib) GiB free"
+live
+gmeta
+date -u
+```
+
+**Expected:** the threshold in the [Log](#log), not `None`; `nothing is running in the worker; the deploy may proceed`;
+at least `150 GiB free`; `live` with `'MA': {2024: …, 2026: …}`; `gmeta`'s `gold` line with the same two builds; not a
+Sunday.
+
+### D2. Resolve both cycles
+
+```bash
+f resolve --jurisdiction MA --cycle 2024
+f resolve --jurisdiction MA --cycle 2026
+```
+
+**Expected:** for each, `MA <cycle>: build …`, the build `live` has for it; `state threshold …`, D1's; `… new
+contributor keys of …`; `crosswalk: … new donors, 0 keys re-pointed, 0 redirects`; `exit=0`.
+
+- A build that is not `live`'s: a later one was transformed and never published. Stop: D3 would load the live one,
+  without donors.
+- `warning: … keys that stood were re-pointed`: an override or a verdict is new since the last federal run. Stop, and
+  see [weekly.md](weekly.md#re-resolving-with---full).
+- `exit=1`, or a lost shell: run the same line again. It forgets what the dead run left and starts over.
+
+The live site does not change yet, but a gift's row in the API may already carry its donor_id.
+
+### D3. Load and compare
+
+One load reads both cycles:
+
+```bash
+B26=$(pg -Atc "select jurisdictions->'MA'->'2026'->>'build_id' from gold.meta"); echo "$B26"
+load_ma 2026 "$B26"
+time f compare-gold | tee compare-donors.txt
+grep -v ': equal$' compare-donors.txt
+for c in 2024 2026; do py staged $c < check_receipts.py; echo "exit=$?"; done
+```
+
+**Expected:** `loaded build …`, `peak … GiB: ok`; then `compare-gold` with `exit=1`, since exactly three tables
+differ: `donor`, `donor_top_recipient` and `search_entity`, the ones a donor's federal and state giving share. Then six
+`MATCH` lines, except where a committee filed since the extract (2.3).
+
+**Any other table that is not `equal`:** a federal figure changed.
+
+1. Do not publish.
+2. [Turn the schedule off](weekly.md#facts) (*The schedule*). D2 wrote the donor_ids onto the live builds, so the next
+   weekly run would load and publish them.
+3. Keep `compare-donors.txt` and open a ticket. The schedule stays off until it is fixed.
+
+**`OVER 38, STOP`** means what it does in 2.2, and the schedule goes off here too.
+
+### D4. Publish
+
+```bash
+f publish --jurisdiction MA --cycle 2026 --build-id "$B26"
+gmeta
+states
+pg -c "select jurisdiction, count(*) as donors, sum(amount) from gold.donor_jurisdiction group by 1 order by 1"
+pg -Atc "select 'https://fundlens.org/donor/' || donor_id from gold.donor_jurisdiction group by 1, donor_id having count(*) = 2 order by min(amount) desc limit 3"
+```
+
+**Expected:** `published build … of MA 2026`, `exit=0`; `states` without `donor` in what is not loaded; a row for `MA`
+beside `US`; three donor pages.
+
+If the publish ends `exit=1`, run the same line again:
+
+- `published build …`: done.
+- `no loaded build for MA 2026`: the swap had happened, and only what follows it failed. Run `purge`, which prints
+  `purged`, and go on. D5 takes the crosswalk's snapshot again.
+
+In a private browser window, since the build ids have not changed and a window that has been there may keep its old
+pages:
+
+1. Open the first of the three pages.
+2. Check that it splits the total between federal and Massachusetts, and lists gifts of both.
+3. Open `https://fundlens.org/ma/2026/statewide/governor` and check that it has top donors.
+4. Open `https://fundlens.org/ma/2024` and check that the note no longer lists donors as not loaded.
+5. Open `https://fundlens.org/methodology` and check the Massachusetts figure beside DIME's.
+
+Wrong on the page: [take the donors off](#the-donors-are-wrong).
+
+### D5. The weekly command, by hand, and the snapshot
+
+On the next UTC day that is not a Sunday: a snapshot is taken once a day, and that day's may have been taken before
+D4. About 1 h 30 min. It pushes the monitors, as a Sunday does:
+
+```bash
+time docker exec "$W" opentelemetry-instrument fundlens run --scheduled --dataset --cycle 2026 2>&1 | tee weekly-donors.txt; echo "exit=${PIPESTATUS[0]}"
+grep -v '^{' weekly-donors.txt | grep -E '^MA|^warning|returning|state threshold|published build|snapshot'
+py < check_dataset.py | awk '/^contribution/ { split($1, p, "/"); rows[p[3]] += $2; donors[p[3]] += $4; next } { print } END { for (c in rows) print c, rows[c], "rows,", donors[c], "with a donor_id" }'
+```
+
+**Expected:** `MA 2026: build …` with `state threshold …` and a line of `… new contributor keys of …`; no `MA: failed`;
+`published build …` twice; `took snapshot <today>`; `exit=0`; then a line each for 2024 and 2026 whose two numbers are
+equal: every row has a `donor_id`. The files are now one per bucket, 256 a cycle at most.
+
+Then record the run in the [Log](#log), counts only, and D3's load in [capacity.md](../capacity.md).
+
 ## The trial of donors
 
 Which federal donors Massachusetts' contributors would join (NEU-3134; state foundation spec §8). It changes nothing
@@ -429,68 +553,38 @@ To try a higher state threshold, which the command's output then names:
 docker exec -e RESOLVE_STATE_THRESHOLD=0.99 "$W" fundlens resolve --jurisdiction MA --cycle 2024 --trial 2>>stderr.log
 ```
 
-Each run replaces the cycle's last trial.
+Each run replaces the cycle's last trial. The setting is a trial's alone: the donors that are published are resolved at the
+`join_threshold` in `src/fundlens/states/__init__.py`, which is also what a trial uses when the setting is unset.
 
 ## The join check
 
-Whether the trial's joins can be trusted (NEU-3135; state foundation spec §8, ADR-0017): 200 joined pairs and 200 near
-misses of the last trial, labelled by the adjudication model and then by a person. At least 95% of the joined pairs must
-be one person. It changes nothing the site, the dataset or the weekly run reads. **Not on a Sunday**, as for the trial,
-and best on the day of the trial: the first run reads the donors as the working file has them then. The model is billed,
-for 400 short requests at most; a pair it has labelled is never asked again.
+Whether the trial's joins can be trusted (NEU-3135, NEU-3138; state foundation spec §8, ADR-0017): 200 joined pairs
+and 200 near misses of the last trial, each labelled by two models, with a third settling what they do not agree on. At
+least 95% of the joined pairs must be one person. Nobody labels anything by hand. It changes nothing the site, the
+dataset or the weekly run reads. **Not on a Sunday**, as for the trial, and best on the day of the trial: the first run
+reads the donors as the working file has them then. The models are billed, for 1,200 short requests at most; a pair a
+model has labelled is never put to it again. It prints counts only: the labels name people and stay in the private bucket.
 
-It prints counts only. **The exported file names people: never put a row of it in git, a PR or Linear.**
+After step 0:
 
-1. After step 0, draw the sample, have the model label it, and write the pairs a person must label:
+```bash
+f validate --jurisdiction MA --cycle 2024
+```
 
-   ```bash
-   f validate --jurisdiction MA --cycle 2024 --export /tmp/ma-pairs.csv
-   (umask 077; docker exec "$W" cat /tmp/ma-pairs.csv > ma-pairs.csv)
-   ```
+**Expected:** `sample …: 200 joined pairs (… exact, … linked) of … joined keys, 200 near misses of …`; a line of counts
+for each of the three models, with few or no `invalid replies`; `the first two agreed on … of 400 pairs; the third
+settled …`; `precision … of 200 joined pairs, 95% interval … to …`; then `passed` and `exit=0`, or `failed` and
+`exit=1`.
 
-   **Expected:** `sample …: 200 joined pairs (… exact, … linked) of … joined keys, 200 near misses of …`, the model's
-   counts, `person: 0 of … pairs labelled`, `wrote … pairs for a person to label`, `exit=0`.
-   `… requests to … failed` or `every request of a batch failed`: run it again. It asks only for the pairs it has no
-   label for.
-2. On the Mac, fetch the file:
+- `… requests to … failed` or `every request of a batch failed`: run it again. It asks only for what it has no label for.
+- Most of one model's replies `invalid`: the score means nothing. Set another in `JOIN_CHECK_FIRST_MODEL`,
+  `JOIN_CHECK_SECOND_MODEL` or `JOIN_CHECK_THIRD_MODEL`, and run it again. `docker exec -e JOIN_CHECK_THIRD_MODEL=<model>
+  "$W" fundlens validate --jurisdiction MA --cycle 2024` sets one for one run.
 
-   ```bash
-   scp vm-01:fundlens-ma/ma-pairs.csv ~/Downloads/ma-pairs.csv
-   ```
+If it passed, the threshold becomes the state's `join_threshold`, and [Donors](#donors) publishes the joins.
 
-3. Open it in a spreadsheet. Each pair is a `state` row, then the donor's `federal donor` rows, then a blank row.
-4. On each `state` row, fill the second column: `same`, `different` or `unsure`. Change nothing else.
-5. Save it as CSV over the same file, and send it back:
-
-   ```bash
-   scp ~/Downloads/ma-pairs.csv vm-01:fundlens-ma/ma-answers.csv
-   ```
-
-6. On `vm-01`, store the answers and score the sample:
-
-   ```bash
-   chmod 600 ma-answers.csv
-   docker exec -i "$W" sh -c 'umask 077; cat > /tmp/ma-answers.csv' < ma-answers.csv
-   f validate --jurisdiction MA --cycle 2024 --answers /tmp/ma-answers.csv
-   ```
-
-   **Expected:** every pair labelled, `precision … of 200 joined pairs, 95% interval … to …`, then `passed` and `exit=0`,
-   or `failed` and `exit=1`. `not scored: … pairs are waiting for a person`: some answers are blank. Run
-   `docker exec "$W" rm -f /tmp/ma-pairs.csv`, then repeat from 1. Only the blank ones are exported again.
-7. Delete the copies. The labels are in the private bucket.
-
-   ```bash
-   docker exec "$W" rm -f /tmp/ma-pairs.csv /tmp/ma-answers.csv; rm -f ma-pairs.csv ma-answers.csv
-   ```
-
-   On the Mac:
-
-   ```bash
-   rm ~/Downloads/ma-pairs.csv
-   ```
-
-If it failed, run the trial again with a higher state threshold (above), then this check from 1, before the next weekly
-run if you can. A pair drawn again keeps its label unless its donor has gained or lost a key since.
+If it failed, run the trial again with a higher state threshold (above), then this check, before the next weekly
+run if you can. A pair drawn again keeps its labels unless its donor has gained or lost a key since.
 
 ## Rolling back
 
@@ -521,6 +615,32 @@ states
 
 **Forward again:** run the same block a second time. A second rollback returns to the bad publish; it never goes
 one further back.
+
+### The donors are wrong
+
+After [D4](#d4-publish), and before anything else publishes. Both of `gmeta`'s lines name the same builds, so it cannot
+tell the two apart: count the state's donors instead.
+
+1. [Turn the schedule off](weekly.md#facts) (*The schedule*). The live builds' silver has the donor_ids, so any later
+   load brings the donors back.
+2. Count, roll back, and count again:
+
+   ```bash
+   madonors() { for s in gold gold_prev; do pg -Atc "select '$s', count(*) from $s.donor_jurisdiction where jurisdiction = 'MA'"; done; }
+   madonors
+   f publish --rollback
+   madonors
+   states
+   ```
+
+   **Expected:** `gold` with donors and `gold_prev` with 0; `rolled back: …`, `exit=0`; the two swapped; `states` with
+   `donor` among what is not loaded.
+3. Open a ticket. The schedule stays off until it is fixed.
+
+**If the rollback ends `exit=1`,** run `madonors` before anything else. `gold` with 0: it happened, so run `purge`. `gold`
+with donors: it did not, so run the rollback again.
+
+A gift's row in the API keeps its donor_id, which it reads from the silver.
 
 ### Take Massachusetts out altogether
 

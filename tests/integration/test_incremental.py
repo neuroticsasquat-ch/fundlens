@@ -432,7 +432,7 @@ def test_a_key_back_after_the_working_file_lost_it_takes_its_donor_id_again(
         tables = {name for (name,) in con.execute("SHOW TABLES").fetchall()}
     # Once each, though the run that died had written them to `contributor` too.
     assert clustered == len(RETURNING)
-    assert "returning_key" not in tables
+    assert "pending_key" not in tables
 
 
 def test_the_build_they_return_in_carries_their_donor_ids_on_silver(rejoined: Rejoined) -> None:

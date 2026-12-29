@@ -172,7 +172,7 @@ def test_a_working_file_a_dead_resolve_left_its_keys_in_is_refused() -> None:
     settled = linked_file(clusters={"a": "a"}, known={"a": 1}, new=[], edges=[])
     check_settled(settled)
 
-    settled.execute("CREATE TABLE returning_key AS SELECT 'a' AS contributor_key")
+    settled.execute("CREATE TABLE pending_key AS SELECT 'a' AS contributor_key")
     with pytest.raises(runner.NoBaseline, match="run that `fundlens resolve` again first"):
         check_settled(settled)
 
