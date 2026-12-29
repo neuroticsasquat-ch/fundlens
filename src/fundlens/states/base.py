@@ -83,6 +83,9 @@ class State:
     # connection; and `race`, in its silver columns, which `seats` writes.
     register: Callable[[duckdb.DuckDBPyConnection, Inputs], None] | None = None
     extract: Extract | None = None
+    # The state threshold (CONTEXT.md) its join check passed at (spec §8, ADR-0017): its donors are
+    # resolved at it. None until the check has passed; while None, `resolve` runs only as a trial.
+    join_threshold: float | None = None
     # The push monitor the weekly run reports its build to (spec §3.5); None reports to none.
     monitor: JobFamily | None = None
 

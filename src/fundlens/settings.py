@@ -60,9 +60,11 @@ class Settings(BaseSettings):
     # Both are tuned against DIME (spec §6.9, §13).
     resolve_match_threshold: float = Field(default=0.9, alias="RESOLVE_MATCH_THRESHOLD")
     resolve_cluster_threshold: float = Field(default=0.95, alias="RESOLVE_CLUSTER_THRESHOLD")
-    # The state threshold (state foundation spec §8, ADR-0017): what a state's contributor key needs
-    # to join a donor, instead of the cluster threshold. Unset, it is the cluster threshold. Raised
-    # if a labelled sample of a state's joins falls short; federal clusters never read it.
+    # The state threshold a trial runs with (state foundation spec §8, ADR-0017): what a state's
+    # contributor key needs to join a donor, instead of the cluster threshold. Unset, it is the one
+    # the state's joins passed at, else the cluster threshold. Raised if a labelled sample of a
+    # state's joins falls short. Only a trial reads it: a state is resolved at its own
+    # `State.join_threshold`, and federal clusters read neither.
     resolve_state_threshold: float | None = Field(
         default=None, gt=0, le=1, alias="RESOLVE_STATE_THRESHOLD"
     )
@@ -89,6 +91,17 @@ class Settings(BaseSettings):
     )
     # Requests in flight at once; each batch's verdicts are written as it returns.
     adjudicate_batch_size: int = Field(default=10, ge=1, alias="ADJUDICATE_BATCH_SIZE")
+
+    # The join check's three labellers (state foundation spec §8, ADR-0017), asked with
+    # adjudication's prompt: the first two label every pair, the third settles what they do not
+    # agree on. By three developers, so that one's blind spot is not all three's.
+    join_check_first_model: str = Field(
+        default="deepseek-ai/DeepSeek-V4-Flash", alias="JOIN_CHECK_FIRST_MODEL"
+    )
+    join_check_second_model: str = Field(
+        default="Qwen/Qwen3.8-Max", alias="JOIN_CHECK_SECOND_MODEL"
+    )
+    join_check_third_model: str = Field(default="zai-org/GLM-5.3", alias="JOIN_CHECK_THIRD_MODEL")
 
     # Where FEC publishes its bulk files (spec §4); a fake server's address in the tests.
     fec_bulk_url: str = Field(

@@ -277,7 +277,7 @@ The match probability at or above which a scored pair joins its two contributor 
 _Avoid_: link threshold, match threshold (that is the lower bar, below which a pair is not kept at all)
 
 **State threshold**:
-The match probability at or above which a scored pair joins a state's contributor key to a donor, or to another of the state's keys (`RESOLVE_STATE_THRESHOLD`). The cluster threshold unless set, and raised when a labelled sample of a state's joins falls short. It never re-clusters a donor that stood.
+The match probability at or above which a scored pair joins a state's contributor key to a donor, or to another of the state's keys. The one a labelled sample of the state's joins passed at is its `join_threshold` in `states/__init__.py`, and its donors are resolved at it. A trial's is `RESOLVE_STATE_THRESHOLD`, raised when a sample falls short; unset, the state's `join_threshold`, else the cluster threshold. It never re-clusters a donor that stood.
 _Avoid_: federal join threshold, cluster threshold (that is linkage's own)
 
 **Trial**:
@@ -292,7 +292,7 @@ In a trial, a contributor key's strongest scored pair with a donor it did not jo
 _Avoid_: state validation, audit
 
 **Pair label**:
-What a labeller says of one sampled pair, a state's contributor key and a federal donor: the same person, different people, or unsure. The model labels every pair; a person labels those it is unsure of and 50 of the rest, and their label wins. Kept in the private bucket. Not an adjudication: no resolve applies it.
+What a labeller says of one sampled pair, a state's contributor key and a federal donor: the same person, different people, or unsure. Two models each label every pair, and a third settles what they do not agree on. Kept in the private bucket. Not an adjudication: no resolve applies it.
 _Avoid_: verdict (that is an adjudication's), reference label (that is DIME's)
 
 **Crosswalk**:

@@ -254,9 +254,10 @@ def _require_inputs(
             )
         if paths.rewrite_sentinel(cycle, build_id, jurisdiction) in keys:
             # Its parts are a mix of two layouts, which would count every row twice.
+            again = "--full" if federal else f"--jurisdiction {jurisdiction} --cycle {cycle}"
             raise FileNotFoundError(
                 f"the donor_id rewrite of silver {table} for build {build_id} of {of} died"
-                " part way: run `fundlens resolve --full` again"
+                f" part way: run `fundlens resolve {again}` again"
             )
         if not any(key.endswith(".parquet") for key in keys):
             raise FileNotFoundError(

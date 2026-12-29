@@ -44,6 +44,7 @@ from psycopg.abc import Query
 from psycopg.rows import TupleRow
 
 from fundlens import paths
+from fundlens.paths import SilverTable
 from fundlens.r2 import R2
 from fundlens.resolve.cluster import CLUSTER_TABLE
 from fundlens.transform.runner import CHUNK_BYTES, ROW_GROUP_ROWS, literal
@@ -319,7 +320,15 @@ def _with_donor_id(con: duckdb.DuckDBPyConnection, files: str) -> str:
     return ", ".join(select)
 
 
-def local_partition(store: R2, prefix: str, *, cycle: int, build_id: str, data_dir: Path) -> Path:
+def local_partition(
+    store: R2,
+    prefix: str,
+    *,
+    cycle: int,
+    build_id: str,
+    data_dir: Path,
+    jurisdiction: str = paths.FEDERAL,
+) -> Path:
     """The partition at `prefix` on local disk. A cached one is read as it is, never topped up
     from R2, which may hold a rewrite that died part way (module docstring).
 
@@ -331,11 +340,20 @@ def local_partition(store: R2, prefix: str, *, cycle: int, build_id: str, data_d
     keys = store.list_keys(prefix + "/")
     if not keys:
         raise FileNotFoundError(f"no silver partition at {prefix}")
-    if paths.rewrite_sentinel(cycle, build_id) in keys:
+    if paths.rewrite_sentinel(cycle, build_id, jurisdiction) in keys:
+        of, option, resolve = (
+            (f"{cycle}", "", "resolve --full")
+            if jurisdiction == paths.FEDERAL
+            else (
+                f"{jurisdiction} {cycle}",
+                f" --jurisdiction {jurisdiction}",
+                f"resolve --jurisdiction {jurisdiction} --cycle {cycle}",
+            )
+        )
         raise RuntimeError(
-            f"a donor_id rewrite of silver contribution {cycle} build {build_id} died part way"
-            f" and no local copy is left: run `fundlens transform --cycle {cycle} --build-id"
-            f" {build_id}`, then `fundlens resolve --full` again"
+            f"a donor_id rewrite of silver contribution {of} build {build_id} died part way"
+            f" and no local copy is left: run `fundlens transform{option} --cycle {cycle}"
+            f" --build-id {build_id}`, then `fundlens {resolve}` again"
         )
     for key in keys:
         store.download_to(key, paths.local_path(data_dir, key))
@@ -383,42 +401,53 @@ def _current(con: duckdb.DuckDBPyConnection, contributors: Path) -> bool:
 
 
 def onto_silver(
-    con: duckdb.DuckDBPyConnection, store: R2, *, cycle: int, build_id: str, data_dir: Path
+    con: duckdb.DuckDBPyConnection,
+    store: R2,
+    *,
+    cycle: int,
+    build_id: str,
+    data_dir: Path,
+    jurisdiction: str = paths.FEDERAL,
 ) -> int:
     """Rewrite the `contribution`, `jfc_attribution` and then `contributor` partitions of one
-    build of `cycle` with each row's donor_id from the working file's `crosswalk`, contribution in
-    `bucket=<hex2>` directories, unless `contributor` already carries them; the contribution rows.
+    build of `jurisdiction`'s `cycle` with each row's donor_id from the working file's `crosswalk`,
+    contribution in `bucket=<hex2>` directories, unless `contributor` already carries them; the
+    contribution rows. No state has `jfc_attribution`.
 
     Raises `RuntimeError`, before anything is uploaded, if a row's key has no donor_id, or if a
     rewrite that died left R2 unreadable and no local copy (`local_partition`).
     """
-    sentinel = paths.rewrite_sentinel(cycle, build_id)
-    contributors = local_partition(
-        store,
-        paths.silver_partition("contributor", cycle, build_id),
-        cycle=cycle,
-        build_id=build_id,
-        data_dir=data_dir,
-    )
-    if _current(con, contributors) and not store.exists(sentinel):
-        contributions = local_partition(
+    federal = jurisdiction == paths.FEDERAL
+    of = f"{cycle}" if federal else f"{jurisdiction} {cycle}"
+
+    def local_of(table: SilverTable) -> Path:
+        return local_partition(
             store,
-            paths.silver_partition("contribution", cycle, build_id),
+            paths.silver_partition(table, cycle, build_id, jurisdiction),
             cycle=cycle,
             build_id=build_id,
             data_dir=data_dir,
+            jurisdiction=jurisdiction,
         )
+
+    sentinel = paths.rewrite_sentinel(cycle, build_id, jurisdiction)
+    contributors = local_of("contributor")
+    if _current(con, contributors) and not store.exists(sentinel):
+        contributions = local_of("contribution")
         rows = _count(
             con,
             f"SELECT * FROM read_parquet({literal(contributions / '**' / '*.parquet')},"
             " hive_partitioning = false)",
         )
-        log.info("donor_id onto silver %d build %s: already current", cycle, build_id)
+        log.info("donor_id onto silver %s build %s: already current", of, build_id)
         return rows
     rows = 0
-    for table in ("contribution", "jfc_attribution", "contributor"):
-        prefix = paths.silver_partition(table, cycle, build_id)
-        local = local_partition(store, prefix, cycle=cycle, build_id=build_id, data_dir=data_dir)
+    tables: list[SilverTable] = ["contribution", "jfc_attribution", "contributor"]
+    if not federal:
+        tables.remove("jfc_attribution")
+    for table in tables:
+        prefix = paths.silver_partition(table, cycle, build_id, jurisdiction)
+        local = local_of(table)
         files = literal(local / "**" / "*.parquet")
         staged = local.with_name(local.name + ".rewrite")
         shutil.rmtree(staged, ignore_errors=True)
@@ -453,13 +482,13 @@ def onto_silver(
         if written != read:
             shutil.rmtree(staged, ignore_errors=True)
             raise RuntimeError(
-                f"{table} {cycle} build {build_id}: {read - written} of {read} rows have a"
+                f"{table} {of} build {build_id}: {read - written} of {read} rows have a"
                 " contributor key the crosswalk does not hold"
             )
         _swap_in(store, staged, local, prefix, sentinel if table == "contribution" else None)
         if table == "contribution":
             rows = written
-    log.info("donor_id onto silver %d build %s: %d contributions", cycle, build_id, rows)
+    log.info("donor_id onto silver %s build %s: %d contributions", of, build_id, rows)
     return rows
 
 

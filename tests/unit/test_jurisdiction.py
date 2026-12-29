@@ -78,13 +78,14 @@ def test_a_command_with_no_state_step_refuses_a_state(command: str, fake_state: 
 @pytest.mark.parametrize(
     ("args", "refusal"),
     [
-        (["--jurisdiction", "XX"], "`resolve` runs for XX only with --trial"),
+        (["--jurisdiction", "XX"], "`resolve` runs for XX only with --trial until its joins pass"),
+        (["--jurisdiction", "XX", "--full"], "--full is for US only"),
         (["--trial"], "--trial needs a state's --jurisdiction"),
         (["--jurisdiction", "XX", "--trial", "--full"], "give --trial or --full, not both"),
         (["--jurisdiction", "XX", "--trial", "--cycle", "2023"], "cycle 2023 is not an even year"),
     ],
 )
-def test_a_state_is_resolved_only_as_a_trial_and_only_a_state_is(
+def test_an_unchecked_state_is_resolved_only_as_a_trial_and_only_a_state_is(
     args: list[str], refusal: str, fake_state: None
 ) -> None:
     result = CliRunner().invoke(cli.app, ["resolve", *args], env={"COLUMNS": "200"})
@@ -116,18 +117,9 @@ def test_a_state_threshold_under_the_match_threshold_is_refused(
     ("args", "refusal"),
     [
         (["--seed", "2"], "--seed needs a state's --jurisdiction"),
-        (["--export", "/tmp/none.csv"], "--export needs a state's --jurisdiction"),
-        (["--answers", "/tmp/none.csv"], "--answers needs a state's --jurisdiction"),
         (["--jurisdiction", "XX", "--clusters"], "--clusters is for US only"),
         (["--jurisdiction", "XX", "--top", "5"], "--top is for US only"),
         (["--jurisdiction", "XX", "--model-version", "v"], "--model-version is for US only"),
-        (["--jurisdiction", "XX", "--answers", "/no/such.csv"], "no such file"),
-        (["--jurisdiction", "XX", "--export", "/no/such.csv"], "its directory does not exist"),
-        (["--jurisdiction", "XX", "--export", "/"], "the file exists, and may hold answers"),
-        (
-            ["--jurisdiction", "XX", "--export", "/tmp/a.csv", "--answers", "/tmp/b.csv"],
-            "give --export or --answers, not both",
-        ),
     ],
 )
 def test_validate_takes_a_states_options_for_a_state_and_dimes_for_us(

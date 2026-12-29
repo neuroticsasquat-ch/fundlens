@@ -22,6 +22,7 @@ from typer.testing import CliRunner, Result
 
 from fundlens import cli, markers, paths, states
 from fundlens.heartbeat import Heartbeat, JobFamily
+from fundlens.load.compare import compare
 from fundlens.paths import SilverTable
 from fundlens.r2 import R2
 from fundlens.settings import Settings, get_settings
@@ -37,7 +38,9 @@ from tests.integration.conftest import (
     scratch_database,
 )
 from tests.integration.test_resolve import MEMORY_LIMIT
+from tests.integration.test_state_resolve import contribution_rows
 from tests.integration.test_transform import BUILD
+from tests.integration.test_trial import PEOPLE, contributor_rows, key_of
 
 CYCLE = 2024
 # Each state's live build, older than the run's.
@@ -48,12 +51,17 @@ FAILS_AT_EXTRACT = "BB"
 FAILS_ITS_CHECKS = "CC"
 FAILS_AT_TRANSFORM = "DD"
 LACKS_A_RESPONSE = "EE"
+# Its joins have passed their check, so its donors are resolved; the others' have not.
+RESOLVED = "GG"
+# So have this one's, and its build has no `contributor` to resolve.
+FAILS_AT_RESOLVE = "HH"
 # Registered, and never published.
 NOT_LIVE = "FF"
-FAILED = (FAILS_AT_EXTRACT, FAILS_ITS_CHECKS, FAILS_AT_TRANSFORM)
-WITH_LIVE_BUILD = (WORKS, *FAILED, LACKS_A_RESPONSE)
+FAILED = (FAILS_AT_EXTRACT, FAILS_ITS_CHECKS, FAILS_AT_TRANSFORM, FAILS_AT_RESOLVE)
+WITH_LIVE_BUILD = (WORKS, *FAILED, LACKS_A_RESPONSE, RESOLVED)
 
-# The one silver model of every fake state: its committees, from `filer`, which `register` makes.
+# The one silver model of every fake state but `RESOLVED`: its committees, from `filer`, which
+# `register` makes.
 COMMITTEE = """
 CREATE TABLE committee AS
 SELECT
@@ -90,6 +98,22 @@ def _committee_model() -> str:
     )
 
 
+def _create_gifts(con: duckdb.DuckDBPyConnection) -> None:
+    """`RESOLVED`'s gifts and givers, `test_trial`'s people, as its two models read them."""
+    for table, rows in (
+        ("contribution", contribution_rows(RESOLVED)),
+        ("contributor", contributor_rows()),
+    ):
+        columns = ", ".join(f'"{name}" {kind}' for name, kind in _columns(table))
+        con.execute(f"CREATE TABLE given_{table} ({columns})")
+        names = ", ".join(rows[0])
+        marks = ", ".join("?" for _ in rows[0])
+        con.executemany(
+            f"INSERT INTO given_{table} ({names}) VALUES ({marks})",
+            [list(row.values()) for row in rows],
+        )
+
+
 def _extract(code: str) -> states.Extract:
     def extract(
         cycle: int, store: R2, *, build_id: str, data_dir: Path, settings: Settings
@@ -123,6 +147,8 @@ def _register(code: str) -> Callable[[duckdb.DuckDBPyConnection, states.Inputs],
         con.execute(f"CREATE TABLE filer AS SELECT * FROM (VALUES {ids}) AS filer (id)")
         _create_empty(con, "race")
         _create_empty(con, "candidate")
+        if code == RESOLVED:
+            _create_gifts(con)
 
     return register
 
@@ -219,10 +245,16 @@ def _weekly(federal: Snapshot, work: Path, purpose: str) -> Generator[Weekly]:
                 register=_register(code),
                 extract=_extract(code),
                 monitor=cast(JobFamily, code),
+                join_threshold=0.95 if code in (RESOLVED, FAILS_AT_RESOLVE) else None,
             )
             (sql_dir / "silver" / code.lower()).mkdir()
             model = sql_dir / "silver" / code.lower() / "01_committee.sql"
             model.write_text(_committee_model())
+        for name in ("04_contribution", "07_contributor"):
+            table = name.partition("_")[2]
+            (sql_dir / "silver" / RESOLVED.lower() / f"{name}.sql").write_text(
+                f"CREATE TABLE {table} AS SELECT * FROM given_{table};\n"
+            )
         env.setattr(states, "STATES", registered)
         for code in WITH_LIVE_BUILD:
             _put_live_build(store, code, work)
@@ -309,6 +341,7 @@ def test_a_state_failing_at_any_step_keeps_its_live_build(finished: Finished, co
         (FAILS_ITS_CHECKS, "ChecksFailed: "),
         # The step only exits 1, saying why on stderr.
         (FAILS_AT_TRANSFORM, "FileNotFoundError: no filers in the state's bronze"),
+        (FAILS_AT_RESOLVE, "FileNotFoundError: no silver contributor partition for build"),
     ],
 )
 def test_a_state_that_fails_tells_bugsink_once_and_its_own_monitor(
@@ -343,6 +376,39 @@ def test_a_state_that_is_built_goes_live_with_the_federal_cycle(finished: Finish
     ]
 
 
+def test_a_state_whose_joins_passed_their_check_goes_live_with_its_donors(
+    finished: Finished,
+) -> None:
+    weekly = finished.weekly
+
+    assert weekly.live_gold()[RESOLVED] == BUILD
+    resolved = {
+        code
+        for code in WITH_LIVE_BUILD
+        if markers.exists("resolved", weekly.store, cycle=CYCLE, build_id=BUILD, jurisdiction=code)
+    }
+    assert resolved == {RESOLVED}
+    with psycopg.connect(weekly.conninfo) as conn:
+        split = conn.execute(
+            "SELECT array_agg(jurisdiction ORDER BY jurisdiction) FROM gold.donor_jurisdiction"
+            " WHERE donor_id IN"
+            " (SELECT donor_id FROM app.crosswalk WHERE contributor_key = ANY(%s))"
+            " GROUP BY donor_id ORDER BY 1",
+            ([key_of(person) for person in PEOPLE],),
+        ).fetchall()
+    # One donor gave in both; the namesake and the newcomer are the state's own.
+    assert split == [([RESOLVED],), ([RESOLVED],), ([RESOLVED, "US"],)]
+
+
+def test_joined_donors_change_only_the_rows_every_jurisdiction_shares(finished: Finished) -> None:
+    # What `compare-gold` says before the publish of docs/runbooks/massachusetts.md, *Donors*.
+    with psycopg.connect(finished.weekly.conninfo) as conn:
+        compared = compare(conn, "gold", "gold_prev")
+
+    changed = {table.table for table in compared if not table.equal}
+    assert changed == {"donor", "donor_top_recipient", "search_entity"}
+
+
 def test_a_state_published_without_a_response_of_its_source_pushes_its_monitor_down(
     finished: Finished,
 ) -> None:
@@ -371,6 +437,7 @@ def test_a_resume_with_nothing_left_to_do_reports_only_the_states_it_published(
     assert "load: skipped, done already" in result.output
     assert {(code, status) for code, status, _ in finished.weekly.pushes} == {
         (WORKS, "up"),
+        (RESOLVED, "up"),
         # Its extract was skipped, and its build still lacks the response.
         (LACKS_A_RESPONSE, "down"),
         ("weekly", "up"),

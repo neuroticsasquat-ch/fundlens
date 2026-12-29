@@ -117,7 +117,7 @@ describe("MethodologyPage", () => {
 
     const [, row] = within(await tableWith("Joined pairs checked")).getAllByRole("row");
     expect(row).toHaveTextContent("Massachusetts96.5%200");
-    expect(screen.getByText(/language model/)).toHaveTextContent(/checked by a person/);
+    expect(screen.getByText(/language models/)).toHaveTextContent(/No person checked/);
   });
 
   it("links the dataset page inside the app and the repository outside it", async () => {
