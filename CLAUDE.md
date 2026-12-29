@@ -35,39 +35,39 @@ Production is three Coolify resources: the API (`docker-compose.prod.yml`, `api`
 
 Backend: Python 3.13, uv, ruff, pyright strict, pytest, typer, FastAPI, psycopg 3 (plain SQL), Alembic (`app` schema only), DuckDB, Splink. Postgres 18. Orchestration: Prefect, pinned to the shared server's tag, tested with `task test:flows`. Frontend: pnpm, Vite, React, TypeScript, TanStack Query, ECharts, oxlint, vitest, Node 24.
 
-Everything runs in the container: never run `pytest`, `ruff`, `pyright`, `alembic`, `python` or `pnpm` on the host — use `task` targets, which `docker compose exec` into the service. Pre-commit hooks run inside containers too. `task format` before committing; stage files by name.
+On a dev machine everything runs in the container (a cloud session uses `run-check` instead, below): never run `pytest`, `ruff`, `pyright`, `alembic`, `python` or `pnpm` on the host — use `task` targets, which `docker compose exec` into the service. Pre-commit hooks run inside containers too. `task format` before committing; stage files by name.
 
 ## Cloud sessions
 
-A fresh cloud VM has Docker, compose and `task` installed, but the daemon is stopped (`service docker start` fails there on `ulimit`) and outbound TLS is re-signed by the session's proxy, so the image build fails at `pip install uv` until its base image trusts that CA. Once per VM, from the repo root:
+A cloud session has no `task` and no dev containers: run every check on the VM through `run-check`, which the environment's setup script installs. It prepares the checkout as CI does (Postgres 18, MinIO and its buckets, `.github/ci/env`, the locked dependencies, migrations), then runs the command. Don't start `dockerd`, build the image or run `docker compose` first.
 
 ```sh
-(dockerd >/tmp/dockerd.log 2>&1 &)
-timeout 30 sh -c 'until docker info >/dev/null 2>&1; do sleep 1; done'
-
-# Shadow the base image locally with one that trusts the proxy's CA; the Dockerfile stays as it is.
-docker build -q -t python:3.13-slim -f - /root/.ccr <<'EOF'
-FROM python:3.13-slim
-COPY ca-bundle.crt /usr/local/share/ca-certificates/agent-proxy.crt
-RUN cat /usr/local/share/ca-certificates/agent-proxy.crt >> /etc/ssl/certs/ca-certificates.crt
-ENV SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt \
-    PIP_CERT=/etc/ssl/certs/ca-certificates.crt \
-    REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt \
-    NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt
-EOF
-
-task up
+run-check uv run ruff check
+run-check uv run ruff format --check   # without --check to format before committing
+run-check uv run pyright
+run-check uv run alembic check
+run-check uv run pytest [path]         # the whole suite takes about 3.5 minutes
+(cd frontend && run-check pnpm lint)   # likewise typecheck, test and build
 ```
 
-`task up` also creates the MinIO buckets; `task buckets` is internal and cannot be called by itself. Then the checks:
+`run-check` does not prepare `orchestration/`, a uv project of its own:
 
 ```sh
-task lint
-task typecheck
-task test
+uv sync --locked --project orchestration
+run-check .venv/bin/pyright -p orchestration --pythonpath orchestration/.venv/bin/python
+run-check orchestration/.venv/bin/python -m pytest orchestration/tests
 ```
 
-The environment's network policy must allow `cgr.dev` (MinIO), `deb.debian.org` (apt) and `extensions.duckdb.org` (DuckDB's httpfs) on top of the default package hosts.
+After an API contract change, in place of `task fe:generate`:
+
+```sh
+run-check uv run fundlens api --export-openapi > openapi.json
+run-check sh frontend/scripts/generate-api.sh < openapi.json
+```
+
+Exit 97 with `run-check: environment failure:` means the environment broke, not the check; the boot log is `/var/log/run-check-setup.log`. `run-check --help` lists the steps. The script's source is `environments/setup.sh` in the relay repo: change it there, never on the VM. The pre-commit hooks call `task`, so they are not installed here: run the checks yourself before pushing.
+
+The environment's network policy must allow `cgr.dev` (MinIO) and `extensions.duckdb.org` (DuckDB's httpfs) on top of the default package hosts.
 
 ## Branch flow
 
