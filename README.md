@@ -2,7 +2,7 @@
 
 [![Dataset: CC BY 4.0](https://img.shields.io/badge/dataset-CC%20BY%204.0-blue)](https://data.fundlens.org/v1/README.md)
 
-Free public campaign-finance platform: donor, candidate and committee money for every federal
+Free open public campaign-finance platform: donor, candidate and committee money for every federal
 race since 1980, presented by race, with individual donors resolved across name, employer and
 address variants. The resolved dataset is the product; the web app at
 [fundlens.org](https://fundlens.org) is its demo.
