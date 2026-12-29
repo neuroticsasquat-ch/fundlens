@@ -403,6 +403,34 @@ with the row counts 2.1 and 3.1 printed.
    OCPF's, the snapshot's date and time, and anything that did not go as written.
 4. Commit them as one docs PR.
 
+## The trial of donors
+
+Which federal donors Massachusetts' contributors would join (NEU-3134; state foundation spec §8). It changes nothing
+the site, the dataset or the weekly run reads, so it can be run again at any time but one: **not on a Sunday**, since
+the weekly run cannot open the working file while the trial copies it. It needs a transformed build of the cycle,
+free disk for a copy of the working file (about 14 GB), and no deploy of the worker while it runs.
+
+After step 0:
+
+```bash
+f resolve --jurisdiction MA --cycle 2024 --trial
+```
+
+**Expected:** `trial of MA 2024: build …`, the keys and joins, `wrote resolution/trial/jurisdiction=MA/cycle=2024/…`
+twice, the seconds and peak memory, `exit=0`. It prints counts only. `join.parquet` names people: never copy a row of
+it into git, a PR or Linear.
+
+`a resolve stopped before its crosswalk was written`: the last weekly resolve did not finish. Finish it first
+([weekly.md](weekly.md)).
+
+To try a higher state threshold, which the command's output then names:
+
+```bash
+docker exec -e RESOLVE_STATE_THRESHOLD=0.99 "$W" fundlens resolve --jurisdiction MA --cycle 2024 --trial 2>>stderr.log
+```
+
+Each run replaces the cycle's last trial.
+
 ## Rolling back
 
 `publish --rollback` swaps all of gold, federal and state, with the publish before it. It takes no `--jurisdiction`.

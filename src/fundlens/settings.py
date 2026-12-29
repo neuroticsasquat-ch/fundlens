@@ -60,6 +60,12 @@ class Settings(BaseSettings):
     # Both are tuned against DIME (spec §6.9, §13).
     resolve_match_threshold: float = Field(default=0.9, alias="RESOLVE_MATCH_THRESHOLD")
     resolve_cluster_threshold: float = Field(default=0.95, alias="RESOLVE_CLUSTER_THRESHOLD")
+    # The state threshold (state foundation spec §8, ADR-0017): what a state's contributor key needs
+    # to join a donor, instead of the cluster threshold. Unset, it is the cluster threshold. Raised
+    # if a labelled sample of a state's joins falls short; federal clusters never read it.
+    resolve_state_threshold: float | None = Field(
+        default=None, gt=0, le=1, alias="RESOLVE_STATE_THRESHOLD"
+    )
     # The cluster cap (NEU-2122, ADR-0010): re-clustering leaves no cluster of more keys than
     # this. Tuned against DIME by `fundlens recluster` (docs/runbooks/refreshing-dime.md §8).
     resolve_max_cluster_keys: int = Field(default=200, ge=2, alias="RESOLVE_MAX_CLUSTER_KEYS")

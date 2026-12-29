@@ -276,6 +276,17 @@ _Avoid_: max cluster size, size limit
 The match probability at or above which a scored pair joins its two contributor keys into one component (`RESOLVE_CLUSTER_THRESHOLD`). A pair between the match threshold and it is kept as an edge but joins nothing. Tuned against the reference labels, like the cluster cap.
 _Avoid_: link threshold, match threshold (that is the lower bar, below which a pair is not kept at all)
 
+**State threshold**:
+The match probability at or above which a scored pair joins a state's contributor key to a donor, or to another of the state's keys (`RESOLVE_STATE_THRESHOLD`). The cluster threshold unless set, and raised when a labelled sample of a state's joins falls short. It never re-clusters a donor that stood.
+_Avoid_: federal join threshold, cluster threshold (that is linkage's own)
+
+**Trial**:
+A state's contributor keys resolved against a copy of the working file, to see which donors they would join before any of it is public: `fundlens resolve --jurisdiction <ST> --trial`. It writes each key's join and best near miss to the private bucket and changes nothing else.
+_Avoid_: dry run, rehearsal
+
+**Near miss**:
+In a trial, a contributor key's strongest scored pair with a donor it did not join: under the state threshold, or refused by re-clustering.
+
 **Crosswalk**:
 The persistent mapping from contributor key to donor ID, so weekly rebuilds do not reshuffle donor URLs. A new cluster inherits the donor ID its members already carry; only never-seen keys get new IDs.
 

@@ -21,11 +21,15 @@ spills under `scratch/`, and each phase's wall time is logged.
 
 `resolve_incremental` (spec §6.10, NEU-2062) resolves only one cycle's keys the crosswalk has
 not seen, against that working file and with the live model, untrained: the weekly run's.
+
+`resolve_trial` (state foundation spec §8, ADR-0017, NEU-3134) links a state's keys the same way
+against a copy of that working file, and writes only what each would join, to R2.
 """
 
 import json
 import logging
 import os
+import shutil
 import time
 from collections.abc import Generator
 from contextlib import contextmanager
@@ -42,6 +46,7 @@ from pydantic import BaseModel
 from splink import DuckDBAPI, Linker
 
 from fundlens import markers, paths
+from fundlens.memory import peak_resident_gib
 from fundlens.r2 import R2
 from fundlens.resolve import adjudicate, crosswalk, model, nicknames, overrides
 from fundlens.resolve.adjudicate import UNADJUDICATED_TABLE
@@ -130,16 +135,27 @@ def run_record(store: R2, version: str) -> RunRecord | None:
     return RunRecord.model_validate_json(raw)
 
 
-def transformed_builds(store: R2) -> dict[int, str]:
-    """Every cycle with a transformed federal build, and its newest one, in cycle order."""
+def transformed_builds(store: R2, jurisdiction: str = paths.FEDERAL) -> dict[int, str]:
+    """Every cycle with a transformed build of `jurisdiction`, and its newest one, in cycle
+    order."""
     builds: dict[int, str] = {}
     for key in store.list_keys(paths.MARKERS_PREFIX):
-        if not key.endswith("/transformed.json") or paths.jurisdiction_of(key) != paths.FEDERAL:
+        if not key.endswith("/transformed.json") or paths.jurisdiction_of(key) != jurisdiction:
             continue
         cycle, build = paths.cycle_of(key), paths.build_of(key)
         if cycle is not None and build is not None:
             builds[cycle] = max(builds.get(cycle, build), build)
     return dict(sorted(builds.items()))
+
+
+def _cache_partition(store: R2, prefix: str, keys: list[str], *, data_dir: Path) -> Path:
+    """The silver partition `prefix`, whose objects are `keys`, on local disk, each downloaded
+    first if not cached."""
+    for key in keys:
+        local = paths.local_path(data_dir, key)
+        if not local.exists():
+            store.download_to(key, local)
+    return paths.local_path(data_dir, prefix)
 
 
 def _local_partition(store: R2, cycle: int, build_id: str, *, data_dir: Path) -> Path:
@@ -158,11 +174,7 @@ def _local_partition(store: R2, cycle: int, build_id: str, *, data_dir: Path) ->
                 f"no silver {table} partition for build {build_id} of {cycle}:"
                 f" run `fundlens transform --cycle {cycle} --build-id {build_id}`"
             )
-    for key in keys:
-        local = paths.local_path(data_dir, key)
-        if not local.exists():
-            store.download_to(key, local)
-    return paths.local_path(data_dir, prefix)
+    return _cache_partition(store, prefix, keys, data_dir=data_dir)
 
 
 def _count(con: duckdb.DuckDBPyConnection, partition: Path) -> int:
@@ -183,10 +195,23 @@ def _load_contributors(con: duckdb.DuckDBPyConnection, partitions: list[Path]) -
 
 
 def _write_contributors(
-    con: duckdb.DuckDBPyConnection, table: str, partitions: list[Path], *, only: str | None = None
+    con: duckdb.DuckDBPyConnection,
+    table: str,
+    partitions: list[Path],
+    *,
+    only: str | None = None,
+    fold_place: bool = False,
 ) -> None:
     """The table `table`, in `contributor`'s columns (`_load_contributors`), of the keys of
-    `partitions`, or only those in the table `only`."""
+    `partitions`, or only those in the table `only`.
+
+    With `fold_place`, cities and states are put in FEC's capitals. Silver keeps them as reported,
+    and a state's regulator reports `Boston` where FEC reports `BOSTON`: the model compares them
+    exactly, so unfolded no state key would ever agree with a federal one on its city."""
+    city, state = (
+        (f"upper(trim(chosen.{name}))" if fold_place else f"chosen.{name}")
+        for name in ("city", "state")
+    )
     files = "[" + ", ".join(literal(part / "*.parquet") for part in partitions) + "]"
     keys = "" if only is None else f"WHERE contributor_key IN (SELECT contributor_key FROM {only})"
     linked = sorted(nicknames.pairs())
@@ -234,8 +259,8 @@ def _write_contributors(
             surname.last_name_soundex,
             chosen.zip5,
             left(chosen.zip5, 3) AS zip3,
-            chosen.city,
-            chosen.state,
+            {city} AS city,
+            {state} AS state,
             chosen.employer_norm,
             chosen.occupation_norm,
             chosen.contributions AS contribution_count,
@@ -549,6 +574,34 @@ class Linked:
     phase_s: dict[str, float] = field(default_factory=dict[str, float])
 
 
+def _live_model(store: R2) -> tuple[str, dict[str, Any]]:
+    """The live model's version, and the model; `NoBaseline` if there is none."""
+    version = model.live_version(store)
+    if version is None:
+        raise NoBaseline("no live model to resolve with: run `fundlens resolve --full`")
+    return version, _saved_model(store, version)
+
+
+def _working_file(data_dir: Path) -> Path:
+    """The working file; `NoBaseline` if there is none."""
+    database = paths.resolution_database(data_dir)
+    if not database.exists():
+        raise NoBaseline("no working file to resolve against: run `fundlens resolve --full`")
+    return database
+
+
+def _open_baseline(con: duckdb.DuckDBPyConnection, version: str) -> None:
+    """Make `con`, the working file or a copy of it, ready to link with the live model `version`;
+    `NoBaseline` if it holds no clusters, or clusters another model made (`_check_stamp`)."""
+    tables = {name for (name,) in con.execute("SHOW TABLES").fetchall()}
+    if not _BASELINE_TABLES <= tables:
+        raise NoBaseline(
+            "the working file holds no clusters to resolve against: run `fundlens resolve --full`"
+        )
+    model.register(con)
+    _check_stamp(con, version, tables)
+
+
 def _stamp(con: duckdb.DuckDBPyConnection, version: str) -> None:
     """Record in the working file the model version its clusters were made with."""
     con.execute(
@@ -710,12 +763,36 @@ def _check_baseline(con: duckdb.DuckDBPyConnection) -> None:
         )
 
 
+def _load_new(con: duckdb.DuckDBPyConnection, partition: Path, *, fold_place: bool = False) -> int:
+    """The keys of `partition` that the working file's `contributor` does not hold, as the temp
+    table `new_key`, and their rows in `contributor`'s columns, as the table `new_contributor`
+    (`_write_contributors`); how many."""
+    con.execute(
+        f"""
+        CREATE OR REPLACE TEMP TABLE {_NEW_KEYS} AS
+        SELECT DISTINCT contributor_key
+        FROM read_parquet({literal(partition / "*.parquet")}, hive_partitioning = false)
+        ANTI JOIN {CONTRIBUTOR_TABLE} USING (contributor_key)
+        """
+    )
+    con.execute(f"DROP TABLE IF EXISTS {_NEW_CONTRIBUTORS}")
+    _write_contributors(con, _NEW_CONTRIBUTORS, [partition], only=_NEW_KEYS, fold_place=fold_place)
+    [(rows,)] = con.execute(f"SELECT count(*) FROM {_NEW_KEYS}").fetchall()
+    return rows
+
+
 def _link(
     linker: Linker, db_api: DuckDBAPI, con: duckdb.DuckDBPyConnection, *, match_threshold: float
 ) -> int:
     """Score the new keys against every key that stood and against each other with the saved
     model, writing each pair at or above `match_threshold` once (`contributor_key_l` the lower) to
-    the table `new_edge`; its row count. The pairs among keys that stood are never scored again."""
+    the table `new_edge`; its row count. The pairs among keys that stood are never scored again.
+    The new keys and their edges then join the working file's `contributor` and `edge`."""
+    [(new_keys,)] = con.execute(f"SELECT count(*) FROM {_NEW_CONTRIBUTORS}").fetchall()
+    if not new_keys:
+        # Splink cannot block an empty table.
+        con.execute(f"CREATE OR REPLACE TABLE {_NEW_EDGES} AS FROM {EDGE_TABLE} LIMIT 0")
+        return 0
     # Splink's stub leaves one of `register`'s input types unknown, as `model.linker` says.
     new = db_api.register(_NEW_CONTRIBUTORS)  # pyright: ignore[reportUnknownMemberType]
     stood = db_api.register(CONTRIBUTOR_TABLE)  # pyright: ignore[reportUnknownMemberType]
@@ -744,6 +821,8 @@ def _link(
     )
     for predictions in (between, within):
         predictions.drop_table_from_database_and_remove_from_cache()
+    con.execute(f"INSERT INTO {CONTRIBUTOR_TABLE} BY NAME FROM {_NEW_CONTRIBUTORS}")
+    con.execute(f"INSERT INTO {EDGE_TABLE} BY NAME FROM {_NEW_EDGES}")
     [(edges,)] = con.execute(f"SELECT count(*) FROM {_NEW_EDGES}").fetchall()
     return edges
 
@@ -789,31 +868,19 @@ def resolve_incremental(
     transformed build; and `OverridesError` as `resolve_full` does.
     """
     asserted = overrides.load(overrides_path)
-    version = model.live_version(store)
-    if version is None:
-        raise NoBaseline("no live model to resolve with: run `fundlens resolve --full`")
+    version, saved = _live_model(store)
     build = transformed_builds(store).get(cycle)
     if build is None:
         raise FileNotFoundError(
             f"no transformed build of {cycle}: run `fundlens transform --cycle {cycle}`"
         )
-    saved = _saved_model(store, version)
-    database = paths.resolution_database(data_dir)
-    if not database.exists():
-        raise NoBaseline("no working file to resolve against: run `fundlens resolve --full`")
+    database = _working_file(data_dir)
     started_at = datetime.now(UTC)
     times: dict[str, float] = {}
     scratch = paths.scratch_dir(data_dir)
     scratch.mkdir(parents=True, exist_ok=True)
     with duckdb.connect(database, config=limits.duckdb_config(scratch)) as con:
-        tables = {name for (name,) in con.execute("SHOW TABLES").fetchall()}
-        if not _BASELINE_TABLES <= tables:
-            raise NoBaseline(
-                "the working file holds no clusters to resolve against: run"
-                " `fundlens resolve --full`"
-            )
-        model.register(con)
-        _check_stamp(con, version, tables)
+        _open_baseline(con, version)
         [(memory_limit,)] = con.execute("SELECT current_setting('memory_limit')").fetchall()
         with _phase("load", times):
             partition = _local_partition(store, cycle, build, data_dir=data_dir)
@@ -823,35 +890,18 @@ def resolve_incremental(
             _check_baseline(con)
             # Against the working file, not the crosswalk: `_forget_unknown` has left it no key
             # the crosswalk lacks, so this is every new key and every returning one.
-            con.execute(
-                f"""
-                CREATE OR REPLACE TEMP TABLE {_NEW_KEYS} AS
-                SELECT DISTINCT contributor_key
-                FROM read_parquet({literal(partition / "*.parquet")}, hive_partitioning = false)
-                ANTI JOIN {CONTRIBUTOR_TABLE} USING (contributor_key)
-                """
-            )
-            con.execute(f"DROP TABLE IF EXISTS {_NEW_CONTRIBUTORS}")
-            _write_contributors(con, _NEW_CONTRIBUTORS, [partition], only=_NEW_KEYS)
+            linked_keys = _load_new(con, partition)
             con.execute(
                 f"CREATE TABLE {_RETURNING_TABLE} AS"
                 f" FROM {_NEW_KEYS} SEMI JOIN {_KNOWN} USING (contributor_key)"
             )
-            [(linked_keys,)] = con.execute(f"SELECT count(*) FROM {_NEW_KEYS}").fetchall()
             [(returning_keys,)] = con.execute(f"SELECT count(*) FROM {_RETURNING_TABLE}").fetchall()
             new_keys = linked_keys - returning_keys
             cycle_keys = _count(con, partition)
         db_api = DuckDBAPI(con)
         linker = model.linker(db_api, CONTRIBUTOR_TABLE, saved)
         with _phase("link", times):
-            # Splink cannot block an empty table.
-            if linked_keys:
-                edges = _link(linker, db_api, con, match_threshold=thresholds.match)
-            else:
-                con.execute(f"CREATE OR REPLACE TABLE {_NEW_EDGES} AS FROM {EDGE_TABLE} LIMIT 0")
-                edges = 0
-            con.execute(f"INSERT INTO {CONTRIBUTOR_TABLE} BY NAME FROM {_NEW_CONTRIBUTORS}")
-            con.execute(f"INSERT INTO {EDGE_TABLE} BY NAME FROM {_NEW_EDGES}")
+            edges = _link(linker, db_api, con, match_threshold=thresholds.match)
             # An override may name a key new this week, so after the new keys are in.
             overrides.check(con, conn, asserted)
         with _phase("attach", times):
@@ -928,6 +978,284 @@ def resolve_incremental(
         memory_limit,
         times,
     )
+
+
+class TrialRecord(BaseModel):
+    """What a state's trial resolve ran with and found, saved beside its joins
+    (`paths.resolution_trial_record`). Counts only: it names no one."""
+
+    jurisdiction: str
+    cycle: int
+    # The state's transformed build whose keys were linked, and the live model that linked them.
+    build_id: str
+    model_version: str
+    # The deployed release (commit) that ran it; None where none is known (dev, CI).
+    release: str | None
+    match_threshold: float
+    # The state threshold (CONTEXT.md).
+    state_threshold: float
+    max_cluster_keys: int
+    # The build's contributor keys: those the crosswalk holds already, those linkage joins to a
+    # donor, and those that would be a new donor's.
+    keys: int
+    exact: int
+    linked: int
+    unjoined: int
+    # Of `linked`, keys with no pair of their own at the state threshold with a key of the donor:
+    # another of the state's keys joins them to it.
+    linked_through_state_keys: int
+    # Of `linked` and `unjoined`, keys with a pair with a donor they did not join.
+    near_misses: int
+    # The donors `exact` and `linked` keys are on.
+    donors: int
+    seconds: float
+    # The process's peak resident memory (`fundlens.memory`).
+    peak_memory_gib: float
+
+
+@dataclass(frozen=True)
+class Trial:
+    """What `resolve_trial` did."""
+
+    record: TrialRecord
+    joins_key: str
+    record_key: str
+    memory_limit: str
+    phase_s: dict[str, float]
+
+
+def _check_settled(con: duckdb.DuckDBPyConnection) -> None:
+    """Raise `NoBaseline` if an incremental run that died before its crosswalk committed left keys
+    in the working file: ones the crosswalk (`known`) lacks, or returning ones. That run's own
+    next start forgets them (`_forget_unknown`, `_forget_returning`), which a trial, on its copy,
+    cannot do for it."""
+    tables = {name for (name,) in con.execute("SHOW TABLES").fetchall()}
+    [(unknown,)] = con.execute(
+        f"SELECT count(*) FROM {CONTRIBUTOR_TABLE} ANTI JOIN {_KNOWN} USING (contributor_key)"
+    ).fetchall()
+    if unknown or _RETURNING_TABLE in tables:
+        raise NoBaseline(
+            "a resolve stopped before its crosswalk was written, and the working file holds its"
+            f" keys ({unknown} the crosswalk lacks): run that `fundlens resolve` again first"
+        )
+
+
+def _write_joins(
+    con: duckdb.DuckDBPyConnection, partition: Path, path: Path, *, state_threshold: float
+) -> None:
+    """The trial's joins, one row per contributor key of `partition`, as Parquet at `path`:
+
+    - `outcome`: `exact` (the crosswalk already holds the key), `linked` (linkage joins it to a
+      donor) or `none` (it would be a new donor's);
+    - `donor_id`: the donor of an exact or linked key;
+    - `match_probability`, `matched_key`, `through_state_key`: the pair that joins a linked key:
+      its strongest with a key of the donor's, or, when none of those reaches `state_threshold`,
+      its strongest with another of the state's keys, which joins it to the donor;
+    - `near_miss_probability`, `near_miss_key`, `near_miss_donor_id`: a linked or unjoined key's
+      strongest pair with a donor's key outside its cluster, at or above the match threshold. One
+      at or above the state threshold was refused: a vetoed pair, the cluster cap, or a stronger
+      pair with another donor.
+
+    A new key's donor is the one the crosswalk would give its cluster (`crosswalk.claim`)."""
+    con.execute(f"CREATE OR REPLACE TEMP VIEW prior AS FROM {_KNOWN}")
+    crosswalk.claim(con)
+    con.execute(
+        f"""
+        COPY (
+            WITH
+                -- The new keys the crosswalk does not hold, and the donor each one's cluster is.
+                placed AS (
+                    SELECT c.contributor_key, c.cluster_id, claim.donor_id
+                    FROM {CLUSTER_TABLE} AS c
+                    JOIN {_NEW_KEYS} USING (contributor_key)
+                    LEFT JOIN claim USING (cluster_id)
+                    ANTI JOIN {_KNOWN} AS held ON held.contributor_key = c.contributor_key
+                ),
+                ends AS (
+                    SELECT contributor_key_l AS contributor_key, contributor_key_r AS other_key,
+                        match_probability
+                    FROM {_NEW_EDGES}
+                    UNION ALL
+                    SELECT contributor_key_r, contributor_key_l, match_probability
+                    FROM {_NEW_EDGES}
+                ),
+                scored AS (
+                    SELECT
+                        p.contributor_key,
+                        e.other_key,
+                        e.match_probability,
+                        k.donor_id AS other_donor_id,
+                        o.cluster_id = p.cluster_id AS is_joined
+                    FROM placed AS p
+                    JOIN ends AS e USING (contributor_key)
+                    JOIN {CLUSTER_TABLE} AS o ON o.contributor_key = e.other_key
+                    LEFT JOIN {_KNOWN} AS k ON k.contributor_key = e.other_key
+                ),
+                joining AS (
+                    SELECT * FROM scored
+                    WHERE is_joined AND match_probability >= {state_threshold!r}::DOUBLE
+                    QUALIFY row_number() OVER (
+                        PARTITION BY contributor_key
+                        ORDER BY other_donor_id IS NULL, match_probability DESC, other_key
+                    ) = 1
+                ),
+                missed AS (
+                    SELECT * FROM scored
+                    WHERE NOT is_joined AND other_donor_id IS NOT NULL
+                    QUALIFY row_number() OVER (
+                        PARTITION BY contributor_key ORDER BY match_probability DESC, other_key
+                    ) = 1
+                )
+            SELECT
+                b.contributor_key,
+                CASE
+                    WHEN k.donor_id IS NOT NULL THEN 'exact'
+                    WHEN p.donor_id IS NOT NULL THEN 'linked'
+                    ELSE 'none'
+                END AS outcome,
+                coalesce(k.donor_id, p.donor_id) AS donor_id,
+                j.match_probability,
+                j.other_key AS matched_key,
+                j.other_donor_id IS NULL AND j.other_key IS NOT NULL AS through_state_key,
+                m.match_probability AS near_miss_probability,
+                m.other_key AS near_miss_key,
+                m.other_donor_id AS near_miss_donor_id
+            FROM (
+                SELECT DISTINCT contributor_key
+                FROM read_parquet({literal(partition / "*.parquet")}, hive_partitioning = false)
+            ) AS b
+            LEFT JOIN {_KNOWN} AS k USING (contributor_key)
+            LEFT JOIN placed AS p USING (contributor_key)
+            -- Unjoined keys pair up too, into a donor that would be new: no join to report.
+            LEFT JOIN joining AS j
+                ON j.contributor_key = b.contributor_key AND p.donor_id IS NOT NULL
+            LEFT JOIN missed AS m ON m.contributor_key = b.contributor_key
+            ORDER BY b.contributor_key
+        ) TO {literal(path)} (FORMAT parquet, COMPRESSION zstd)
+        """
+    )
+
+
+def resolve_trial(
+    store: R2,
+    *,
+    jurisdiction: str,
+    cycle: int,
+    data_dir: Path,
+    limits: Limits,
+    match_threshold: float,
+    state_threshold: float,
+    max_keys: int,
+    conn: Connection[TupleRow],
+    release: str | None,
+) -> Trial:
+    """What `jurisdiction`'s contributor keys of `cycle` would join, were its newest transformed
+    build resolved now (state foundation spec §8, ADR-0017): each key's donor, or none, written to
+    R2 with its match probability and best near miss (`_write_joins`), then the trial's record.
+    One trial a cycle is kept, the last.
+
+    The keys are linked as `resolve_incremental` links a week's, with the live model and the same
+    clustering, but in a copy of the working file under `scratch/`, removed afterwards. Nothing
+    else is written: not the crosswalk (`conn` is only read), the working file, silver or a
+    marker, and no donor_id is drawn. Overrides and adjudications are not applied again: the
+    donors that stood carry those the last resolve applied.
+
+    `state_threshold` is the least match probability at which a state's key joins anything, a
+    donor or another of the state's keys. Both, so that a raised one cannot be got round: a key
+    whose own pair with a donor is too weak would else join it through a second state key.
+
+    Raises `NoBaseline` as `resolve_incremental` does, and when a run that stopped part way left
+    its keys in the working file (`_check_settled`); `FileNotFoundError` when `cycle` has no
+    transformed build of `jurisdiction`.
+    """
+    version, saved = _live_model(store)
+    build = transformed_builds(store, jurisdiction).get(cycle)
+    transform = f"run `fundlens transform --jurisdiction {jurisdiction} --cycle {cycle}`"
+    if build is None:
+        raise FileNotFoundError(f"no transformed build of {jurisdiction} {cycle}: {transform}")
+    prefix = paths.silver_partition("contributor", cycle, build, jurisdiction)
+    parts = store.list_keys(prefix + "/")
+    if not parts:
+        raise FileNotFoundError(
+            f"no silver contributor partition for build {build} of {jurisdiction} {cycle}:"
+            f" {transform}"
+        )
+    working_file = _working_file(data_dir)
+    started = time.perf_counter()
+    times: dict[str, float] = {}
+    scratch = paths.scratch_dir(data_dir)
+    work = scratch / f"trial-{jurisdiction}-{cycle}"
+    # One a killed trial left would hold the working file's size on disk.
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir(parents=True)
+    config = limits.duckdb_config(scratch)
+    joins = work / "join.parquet"
+    try:
+        with _phase("copy", times):
+            _copy_database(working_file, work / "resolve.duckdb", config=config)
+        with duckdb.connect(work / "resolve.duckdb", config=config) as con:
+            _open_baseline(con, version)
+            [(memory_limit,)] = con.execute("SELECT current_setting('memory_limit')").fetchall()
+            with _phase("load", times):
+                partition = _cache_partition(store, prefix, parts, data_dir=data_dir)
+                crosswalk.read_crosswalk(con, conn, table=_KNOWN, work=work)
+                _check_settled(con)
+                _check_baseline(con)
+                _load_new(con, partition, fold_place=True)
+            db_api = DuckDBAPI(con)
+            linker = model.linker(db_api, CONTRIBUTOR_TABLE, saved)
+            with _phase("link", times):
+                _link(linker, db_api, con, match_threshold=match_threshold)
+            with _phase("attach", times):
+                attach(
+                    con,
+                    new_keys=_NEW_KEYS,
+                    new_edges=_NEW_EDGES,
+                    max_keys=max_keys,
+                    cluster_threshold=state_threshold,
+                )
+            with _phase("joins", times):
+                _write_joins(con, partition, joins, state_threshold=state_threshold)
+                [(keys, exact, linked, through, near_misses, donors)] = con.execute(
+                    f"""
+                    SELECT
+                        count(*),
+                        count(*) FILTER (outcome = 'exact'),
+                        count(*) FILTER (outcome = 'linked'),
+                        count(*) FILTER (through_state_key),
+                        count(near_miss_key),
+                        count(DISTINCT donor_id)
+                    FROM read_parquet({literal(joins)})
+                    """
+                ).fetchall()
+        joins_key = paths.resolution_trial_joins(cycle, jurisdiction)
+        record_key = paths.resolution_trial_record(cycle, jurisdiction)
+        with _phase("save", times):
+            store.put(joins_key, joins)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    record = TrialRecord(
+        jurisdiction=jurisdiction,
+        cycle=cycle,
+        build_id=build,
+        model_version=version,
+        release=release,
+        match_threshold=match_threshold,
+        state_threshold=state_threshold,
+        max_cluster_keys=max_keys,
+        keys=keys,
+        exact=exact,
+        linked=linked,
+        unjoined=keys - exact - linked,
+        linked_through_state_keys=through,
+        near_misses=near_misses,
+        donors=donors,
+        seconds=round(time.perf_counter() - started, 2),
+        peak_memory_gib=round(peak_resident_gib(), 2),
+    )
+    store.put(record_key, record.model_dump_json().encode())
+    log.info("resolve trial: %s", record.model_dump_json())
+    return Trial(record, joins_key, record_key, memory_limit, times)
 
 
 @dataclass(frozen=True)

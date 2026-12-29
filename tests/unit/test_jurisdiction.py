@@ -10,6 +10,7 @@ from typer.testing import CliRunner, Result
 
 from fundlens import cli, states
 from fundlens.paths import SilverTable
+from fundlens.settings import get_settings
 from fundlens.transform.runner import check_kind, silver_checks
 
 SQL = Path(__file__).resolve().parents[2] / "sql"
@@ -61,8 +62,8 @@ def test_a_jurisdiction_with_no_package_is_refused_by_name(command: str, fake_st
     assert "'ZZ' has no package; known: US, MA, XX" in result.output
 
 
-# The commands with a state step: the rest still refuse one.
-STATE_COMMANDS = {"seats", "transform", "load", "publish"}
+# The commands with a state step: the rest still refuse one. `resolve` has its own refusal below.
+STATE_COMMANDS = {"seats", "transform", "resolve", "load", "publish"}
 
 
 @pytest.mark.parametrize("command", [name for name in COMMANDS if name not in STATE_COMMANDS])
@@ -71,6 +72,43 @@ def test_a_command_with_no_state_step_refuses_a_state(command: str, fake_state: 
 
     assert result.exit_code == 2, result.output
     assert f"`{command}` does not run for XX yet" in result.output
+
+
+@pytest.mark.parametrize(
+    ("args", "refusal"),
+    [
+        (["--jurisdiction", "XX"], "`resolve` runs for XX only with --trial"),
+        (["--trial"], "--trial needs a state's --jurisdiction"),
+        (["--jurisdiction", "XX", "--trial", "--full"], "give --trial or --full, not both"),
+        (["--jurisdiction", "XX", "--trial", "--cycle", "2023"], "cycle 2023 is not an even year"),
+    ],
+)
+def test_a_state_is_resolved_only_as_a_trial_and_only_a_state_is(
+    args: list[str], refusal: str, fake_state: None
+) -> None:
+    result = CliRunner().invoke(cli.app, ["resolve", *args], env={"COLUMNS": "200"})
+
+    assert result.exit_code == 2, result.output
+    assert refusal in result.output
+
+
+def test_a_state_threshold_under_the_match_threshold_is_refused(
+    monkeypatch: pytest.MonkeyPatch, fake_state: None
+) -> None:
+    monkeypatch.setenv("RESOLVE_STATE_THRESHOLD", "0.5")
+    get_settings.cache_clear()
+    try:
+        result = CliRunner().invoke(
+            cli.app,
+            ["resolve", "--jurisdiction", "XX", "--trial", "--cycle", "2024"],
+            env={"COLUMNS": "200"},
+        )
+    finally:
+        monkeypatch.undo()
+        get_settings.cache_clear()
+
+    assert result.exit_code == 2, result.output
+    assert "must be at least the match threshold, 0.9" in result.output
 
 
 def test_a_rollback_takes_no_state(fake_state: None) -> None:

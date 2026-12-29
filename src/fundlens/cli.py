@@ -96,7 +96,7 @@ Jurisdiction = Annotated[str, typer.Option(help=_JURISDICTION_HELP, callback=_kn
 Extracting = Annotated[
     str, typer.Option(help=_JURISDICTION_HELP, callback=_state_step(lambda state: state.extract))
 ]
-# `seats` and `transform`, and `load` and `publish` of what they built.
+# `seats` and `transform`, and `resolve --trial`, `load` and `publish` of what they built.
 Transforming = Annotated[
     str, typer.Option(help=_JURISDICTION_HELP, callback=_state_step(lambda state: state.register))
 ]
@@ -641,7 +641,15 @@ def resolve(
             " --build-id.",
         ),
     ] = None,
-    jurisdiction: FederalOnly = paths.FEDERAL,
+    trial: Annotated[
+        bool,
+        typer.Option(
+            "--trial",
+            help="With a state's --jurisdiction: write what each of its contributor keys would"
+            " join to R2, and change nothing.",
+        ),
+    ] = False,
+    jurisdiction: Transforming = paths.FEDERAL,
 ) -> None:
     """Resolve one cycle's new contributor keys against everything resolved before, with the
     live model and no training (spec §6.10, NEU-2062): each joins a donor or forms a new one, and
@@ -653,7 +661,19 @@ def resolve(
     adjudications of the configured model and prompt, gives each cluster its persistent
     donor_id, writes it onto each cycle's silver and writes each cycle's `resolved` marker (spec
     §6.3–§6.6). `--model` resolves with a saved model, trained by an earlier run, instead
-    (NEU-2325)."""
+    (NEU-2325).
+
+    `--trial` links a state's keys of one cycle against a copy of the working file and writes what
+    each would join to `resolution/trial/` in R2: the crosswalk, the working file and silver stay
+    as they are (state foundation spec §8, ADR-0017). A state is resolved no other way yet."""
+    if trial and jurisdiction == paths.FEDERAL:
+        raise typer.BadParameter("--trial needs a state's --jurisdiction", param_hint="--trial")
+    if jurisdiction != paths.FEDERAL and not trial:
+        raise typer.BadParameter(
+            f"`resolve` runs for {jurisdiction} only with --trial", param_hint="--jurisdiction"
+        )
+    if trial and full:
+        raise typer.BadParameter("give --trial or --full, not both", param_hint="--trial")
     if full and cycle is not None:
         # `--full` resolves every cycle there is.
         raise typer.BadParameter("give --cycle or --full, not both", param_hint="--cycle")
@@ -661,7 +681,11 @@ def resolve(
         for given, name in ((build_id, "--build-id"), (model_version, "--model")):
             if given is not None:
                 raise typer.BadParameter(f"{name} needs --full", param_hint=name)
-        _resolve_incremental(current_cycle(_today()) if cycle is None else cycle)
+        cycle = current_cycle(_today()) if cycle is None else cycle
+        if trial:
+            _resolve_trial(states.STATES[jurisdiction], cycle)
+        else:
+            _resolve_incremental(cycle)
         return
     if model_version is not None and build_id is not None:
         # The run's version is the reused model's: there is no second one to name.
@@ -773,6 +797,61 @@ def _resolve_incremental(cycle: int) -> None:
     typer.echo(f"model {result.model_version}: the live model, untrained")
     typer.echo(", ".join(f"{phase} {seconds:.2f} s" for phase, seconds in result.phase_s.items()))
     typer.echo(f"DuckDB memory limit: {result.memory_limit}")
+
+
+def _resolve_trial(state: states.State, cycle: int) -> None:
+    """`resolve --trial`: what `state`'s contributor keys of `cycle` would join. Prints counts
+    only: the joins name people."""
+    _check_state_cycle(state, cycle)
+    settings = get_settings()
+    threshold = settings.resolve_state_threshold or settings.resolve_cluster_threshold
+    if threshold < settings.resolve_match_threshold:
+        # No pair under the match threshold is kept, so a lower one would change nothing.
+        raise typer.BadParameter(
+            f"RESOLVE_STATE_THRESHOLD must be at least the match threshold,"
+            f" {settings.resolve_match_threshold}"
+        )
+    try:
+        # A read-only session: Postgres itself refuses a trial that would write.
+        with psycopg.connect(
+            settings.database_url, autocommit=True, options="-c default_transaction_read_only=on"
+        ) as conn:
+            result = resolution.resolve_trial(
+                R2.from_settings(settings),
+                jurisdiction=state.code,
+                cycle=cycle,
+                data_dir=settings.data_dir,
+                limits=runner.Limits.from_settings(settings),
+                match_threshold=settings.resolve_match_threshold,
+                state_threshold=threshold,
+                max_keys=settings.resolve_max_cluster_keys,
+                conn=conn,
+                release=known_release(settings.otel_resource_attributes),
+            )
+    except (resolution.NoBaseline, FileNotFoundError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
+    record = result.record
+    typer.echo(f"trial of {record.jurisdiction} {record.cycle}: build {record.build_id}")
+    typer.echo(
+        f"{record.keys} contributor keys: {record.exact} exact joins, {record.linked} linked,"
+        f" {record.unjoined} joining no donor"
+    )
+    typer.echo(
+        f"{record.donors} donors joined; {record.linked_through_state_keys} keys linked only"
+        f" through another of the state's; {record.near_misses} keys with a near miss"
+    )
+    typer.echo(
+        f"model {record.model_version}: the live model, untrained; state threshold"
+        f" {record.state_threshold}, match threshold {record.match_threshold}"
+    )
+    typer.echo(f"wrote {result.joins_key}")
+    typer.echo(f"wrote {result.record_key}")
+    typer.echo(", ".join(f"{phase} {seconds:.2f} s" for phase, seconds in result.phase_s.items()))
+    typer.echo(
+        f"{record.seconds:.2f} s, peak memory {record.peak_memory_gib:.2f} GiB"
+        f" (DuckDB memory limit {result.memory_limit})"
+    )
 
 
 @app.command()
