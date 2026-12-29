@@ -20,6 +20,7 @@ COMMANDS = {
     "seats": ["--cycle", "2024"],
     "transform": ["--cycle", "2024"],
     "resolve": [],
+    "validate": ["--cycle", "2024"],
     "load": ["--cycle", "2024"],
     "publish": ["--cycle", "2024"],
     "run": [],
@@ -63,7 +64,7 @@ def test_a_jurisdiction_with_no_package_is_refused_by_name(command: str, fake_st
 
 
 # The commands with a state step: the rest still refuse one. `resolve` has its own refusal below.
-STATE_COMMANDS = {"seats", "transform", "resolve", "load", "publish"}
+STATE_COMMANDS = {"seats", "transform", "resolve", "validate", "load", "publish"}
 
 
 @pytest.mark.parametrize("command", [name for name in COMMANDS if name not in STATE_COMMANDS])
@@ -109,6 +110,35 @@ def test_a_state_threshold_under_the_match_threshold_is_refused(
 
     assert result.exit_code == 2, result.output
     assert "must be at least the match threshold, 0.9" in result.output
+
+
+@pytest.mark.parametrize(
+    ("args", "refusal"),
+    [
+        (["--seed", "2"], "--seed needs a state's --jurisdiction"),
+        (["--export", "/tmp/none.csv"], "--export needs a state's --jurisdiction"),
+        (["--answers", "/tmp/none.csv"], "--answers needs a state's --jurisdiction"),
+        (["--jurisdiction", "XX", "--clusters"], "--clusters is for US only"),
+        (["--jurisdiction", "XX", "--top", "5"], "--top is for US only"),
+        (["--jurisdiction", "XX", "--model-version", "v"], "--model-version is for US only"),
+        (["--jurisdiction", "XX", "--answers", "/no/such.csv"], "no such file"),
+        (["--jurisdiction", "XX", "--export", "/no/such.csv"], "its directory does not exist"),
+        (["--jurisdiction", "XX", "--export", "/"], "the file exists, and may hold answers"),
+        (
+            ["--jurisdiction", "XX", "--export", "/tmp/a.csv", "--answers", "/tmp/b.csv"],
+            "give --export or --answers, not both",
+        ),
+    ],
+)
+def test_validate_takes_a_states_options_for_a_state_and_dimes_for_us(
+    args: list[str], refusal: str, fake_state: None
+) -> None:
+    result = CliRunner().invoke(
+        cli.app, ["validate", "--cycle", "2024", *args], env={"COLUMNS": "200"}
+    )
+
+    assert result.exit_code == 2, result.output
+    assert refusal in result.output
 
 
 def test_a_rollback_takes_no_state(fake_state: None) -> None:

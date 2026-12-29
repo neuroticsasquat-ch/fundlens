@@ -240,6 +240,15 @@ def test_the_ask_lists_each_side_s_records_by_name_and_the_rest_on_one_line() ->
     assert "| and 5 more records | | | | | | 5 | 510 |" in group_b
 
 
+def test_a_pinned_key_is_listed_first_however_few_its_dollars() -> None:
+    many = tuple(record(f"DOE, J{n:02}|21401|ACME|CEO", 100 + n) for n in range(45))
+
+    shown, rest = adjudication.listed(many, pinned=many[0].contributor_key)
+
+    assert [shown[0], shown[1], shown[-1]] == [many[0], many[44], many[6]]
+    assert rest == [many[5], many[4], many[3], many[2], many[1]]
+
+
 @pytest.mark.parametrize(
     ("content", "expected"),
     [
@@ -351,6 +360,16 @@ def test_the_client_gives_up_at_once_on_a_4xx_and_never_names_the_key() -> None:
 
     assert len(post.posts) == 1
     assert KEY not in str(raised.value)
+
+
+def test_a_failed_requests_reason_leaves_out_the_providers_body() -> None:
+    # A validation error quotes the request, and so the donors' names, back.
+    post = FakeDeepInfra(Response(422, b'{"detail": [{"input": "ROE, A"}]}'))
+
+    with pytest.raises(adjudication.RequestFailed, match="ROE, A") as raised:
+        DeepInfraClient(KEY, post=post, sleep=lambda _: None).complete("m", ASK)
+
+    assert raised.value.reason == "HTTP 422"
 
 
 def test_p95_interpolates_and_copes_with_one_or_none() -> None:

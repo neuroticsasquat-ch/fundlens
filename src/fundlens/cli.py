@@ -5,10 +5,10 @@ owns the shared callback, which handles `--version` and sets up logging and cras
 before any subcommand runs, the `step` wrapper itself, `run` (every step, in order), `health`,
 `api` and the hidden `crash-test` the Coolify runbook fires.
 
-`extract`, `seats`, `transform`, `resolve`, `load`, `publish` and `run` take `--jurisdiction`,
-`US` unless named (state foundation spec §3.1). A state with no package (`fundlens.states`) is a
-usage error, raised while the options are parsed: ahead of `step`, so it pushes no monitor; so is
-one whose package has no such step yet.
+`extract`, `seats`, `transform`, `resolve`, `validate`, `load`, `publish` and `run` take
+`--jurisdiction`, `US` unless named (state foundation spec §3.1). A state with no package
+(`fundlens.states`) is a usage error, raised while the options are parsed: ahead of `step`, so it
+pushes no monitor; so is one whose package has no such step yet.
 """
 
 import functools
@@ -46,11 +46,11 @@ from fundlens.publish import gold as gold_publish
 from fundlens.r2 import R2
 from fundlens.resolve import adjudicate as adjudication
 from fundlens.resolve import diagnose as diagnosis
-from fundlens.resolve import overrides
+from fundlens.resolve import join_check, overrides
 from fundlens.resolve import runner as resolution
 from fundlens.resolve import validate as validation
 from fundlens.settings import Settings, get_settings
-from fundlens.telemetry import init_sentry, known_release, pipeline_integrations
+from fundlens.telemetry import hide_locals, init_sentry, known_release, pipeline_integrations
 from fundlens.transform import paper as paper_candidates
 from fundlens.transform import runner
 from fundlens.transform import seats as seat_calendar
@@ -96,7 +96,8 @@ Jurisdiction = Annotated[str, typer.Option(help=_JURISDICTION_HELP, callback=_kn
 Extracting = Annotated[
     str, typer.Option(help=_JURISDICTION_HELP, callback=_state_step(lambda state: state.extract))
 ]
-# `seats` and `transform`, and `resolve --trial`, `load` and `publish` of what they built.
+# `seats` and `transform`, and `resolve --trial`, `validate`, `load` and `publish` of what they
+# built.
 Transforming = Annotated[
     str, typer.Option(help=_JURISDICTION_HELP, callback=_state_step(lambda state: state.register))
 ]
@@ -1049,9 +1050,54 @@ def validate(
             help="Score the working file's clusters instead of silver's donor_ids; write nothing.",
         ),
     ] = False,
+    seed: Annotated[
+        int | None,
+        typer.Option(
+            help="With a state's --jurisdiction: the seed its pairs are drawn by."
+            f" Default: {join_check.DEFAULT_SEED}."
+        ),
+    ] = None,
+    export: Annotated[
+        Path | None,
+        typer.Option(
+            help="With a state's --jurisdiction: write the pairs a person has still to label to"
+            " this new CSV, and score nothing. It names people.",
+        ),
+    ] = None,
+    answers: Annotated[
+        Path | None,
+        typer.Option(
+            help="With a state's --jurisdiction: store the answers in this filled-in export first.",
+        ),
+    ] = None,
+    jurisdiction: Transforming = paths.FEDERAL,
 ) -> None:
     """Score the cycle's resolved donors against DIME: pairwise precision and recall, overall and
-    over the top donors, written to app.resolution_quality and printed (ADR-0009)."""
+    over the top donors, written to app.resolution_quality and printed (ADR-0009).
+
+    With a state's `--jurisdiction`, whose gifts DIME cannot score, check a labelled sample of its
+    last trial's joins instead (state foundation spec §8, ADR-0017): the model labels the pairs,
+    `--export` writes those a person must label, `--answers` reads them back. Without `--export` it
+    exits 0 only when every label is in and at least 95% of the joined pairs are one person."""
+    if jurisdiction != paths.FEDERAL:
+        for given, name in (
+            (model_version is not None, "--model-version"),
+            (top != validation.DEFAULT_TOP, "--top"),
+            (clusters, "--clusters"),
+        ):
+            if given:
+                raise typer.BadParameter(f"{name} is for US only", param_hint=name)
+        _check_joins(
+            states.STATES[jurisdiction],
+            cycle,
+            seed=join_check.DEFAULT_SEED if seed is None else seed,
+            export=export,
+            answers=answers,
+        )
+        return
+    for value, name in ((seed, "--seed"), (export, "--export"), (answers, "--answers")):
+        if value is not None:
+            raise typer.BadParameter(f"{name} needs a state's --jurisdiction", param_hint=name)
     try:
         seat_calendar.check_cycle(cycle)
     except ValueError as exc:
@@ -1095,6 +1141,114 @@ def validate(
     )
     if working_file is not None:
         typer.echo(f"clusters from {working_file}; nothing written")
+
+
+def _check_joins(
+    state: states.State, cycle: int, *, seed: int, export: Path | None, answers: Path | None
+) -> None:
+    """`validate` for a state: the join check. Prints counts only: its pairs name people."""
+    hide_locals()
+    _check_state_cycle(state, cycle)
+    if export is not None:
+        if answers is not None:
+            raise typer.BadParameter("give --export or --answers, not both", param_hint="--export")
+        if export.exists():
+            raise typer.BadParameter(
+                "the file exists, and may hold answers: name a new one", param_hint="--export"
+            )
+        if not export.parent.is_dir():
+            raise typer.BadParameter("its directory does not exist", param_hint="--export")
+    if answers is not None and not answers.is_file():
+        raise typer.BadParameter("no such file", param_hint="--answers")
+    settings = get_settings()
+    prompt = adjudication.Prompt.load(settings.adjudicate_prompt_path)
+    try:
+        given = None if answers is None else join_check.read_answers(answers)
+        # A read-only session, as the trial's: labels go to the bucket, never to `app`.
+        with psycopg.connect(
+            settings.database_url, autocommit=True, options="-c default_transaction_read_only=on"
+        ) as conn:
+            result = join_check.check(
+                R2.from_settings(settings),
+                jurisdiction=state.code,
+                cycle=cycle,
+                seed=seed,
+                answers=given,
+                data_dir=settings.data_dir,
+                limits=runner.Limits.from_settings(settings),
+                conn=conn,
+                client=adjudication.client_for(settings),
+                version=_adjudication(settings),
+                prompt=prompt,
+                batch_size=settings.adjudicate_batch_size,
+            )
+    except (join_check.CheckError, FileNotFoundError, adjudication.AdjudicationError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
+    _echo_sample(result)
+    if export is not None:
+        if result.waiting:
+            join_check.export(export, result.waiting)
+            typer.echo(f"wrote {len(result.waiting)} pairs for a person to label to {export}")
+        else:
+            typer.echo("no pair is waiting for a person: nothing written")
+        return
+    if result.waiting:
+        typer.echo(
+            f"not scored: {len(result.waiting)} pairs are waiting for a person (--export writes"
+            " them, --answers reads them back)",
+            err=True,
+        )
+        raise typer.Exit(1)
+    _echo_join_score(result.score)
+    if not result.score.passed:
+        raise typer.Exit(1)
+
+
+def _labels(counts: Counter[join_check.Label]) -> str:
+    return f"{counts['same']} same, {counts['different']} different, {counts['unsure']} unsure"
+
+
+def _echo_sample(result: join_check.Checked) -> None:
+    sample, trial = result.sample, result.sample.trial
+    joined, near = sample.of("joined"), sample.of("near_miss")
+    exact = sum(pair.outcome == "exact" for pair in joined)
+    typer.echo(
+        f"trial of {trial.jurisdiction} {trial.cycle}: build {trial.build_id}, model"
+        f" {trial.model_version}, state threshold {trial.state_threshold}"
+    )
+    typer.echo(
+        f"sample {sample.id}, seed {sample.seed}: {len(joined)} joined pairs ({exact} exact,"
+        f" {len(joined) - exact} linked) of {sample.joined_keys} joined keys, {len(near)} near"
+        f" misses of {sample.near_miss_keys}"
+    )
+    if sample.without_records:
+        typer.echo(f"{sample.without_records} keys left out: their donor has no record to compare")
+    asked = result.asked
+    cost = "n/a" if asked.cost is None else f"${asked.cost:.4f}"
+    typer.echo(
+        f"model {result.version.model} {result.version.prompt_version}: {_labels(result.model)};"
+        f" {asked.requests} asked now, {asked.invalid} invalid replies, cost {cost}"
+    )
+    typer.echo(
+        f"person: {result.assigned - len(result.waiting)} of {result.assigned} pairs labelled"
+    )
+
+
+def _echo_join_score(score: join_check.JoinScore) -> None:
+    low, high = score.interval
+    typer.echo(f"joined: {_labels(score.joined)} (exact joins alone: {_labels(score.exact)})")
+    typer.echo(
+        f"near misses: {_labels(score.near_misses)}; {score.near_misses['same']} of"
+        f" {score.near_misses.total()} were the same person"
+    )
+    typer.echo(f"of {score.checked} pairs the model was sure of, a person agreed on {score.agreed}")
+    typer.echo(
+        f"precision {score.precision:.4f} of {score.joined.total()} joined pairs, 95% interval"
+        f" {low:.4f} to {high:.4f}"
+    )
+    outcome = "passed" if score.passed else "failed"
+    typer.echo(f"{outcome}: at least {join_check.PASS_PRECISION:.2f} is needed")
 
 
 def _bands(title: str, bands: list[diagnosis.Band]) -> None:

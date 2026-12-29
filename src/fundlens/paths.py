@@ -55,6 +55,9 @@ Step = Literal["extracted", "transformed", "resolved", "loaded", "published"]
 # The resolution tables snapshotted to R2 at publish (spec §5.5).
 ResolutionTable = Literal["crosswalk", "adjudication"]
 
+# Who labelled a sampled pair of a state's donor joins (state foundation spec §8, ADR-0017).
+Labeller = Literal["model", "person"]
+
 # The jurisdiction a key, a marker and a live build belong to unless one is named.
 FEDERAL = "US"
 
@@ -322,6 +325,29 @@ def resolution_trial_record(cycle: int, jurisdiction: str) -> str:
     """What that trial ran with and its counts, as JSON, beside the joins:
     `…/trial.json` (`resolve.runner.TrialRecord`)."""
     return f"{_trial_dir(cycle, jurisdiction)}trial.json"
+
+
+def _labels_dir(cycle: int, jurisdiction: str) -> str:
+    return f"resolution/labels/{_cycle_segment(cycle, jurisdiction)}"
+
+
+def resolution_samples_dir(cycle: int, jurisdiction: str) -> str:
+    """Every sample drawn from the trials of a state's cycle (`resolution_sample`)."""
+    return f"{_labels_dir(cycle, jurisdiction)}sample/"
+
+
+def resolution_sample(cycle: int, jurisdiction: str, sample_id: str) -> str:
+    """One join check's sampled pairs (`resolve.join_check.Sample`):
+    `resolution/labels/jurisdiction=<ST>/cycle=<c>/sample/<id>.json`. It names people, so it stays
+    in the private bucket."""
+    return f"{resolution_samples_dir(cycle, jurisdiction)}{sample_id}.json"
+
+
+def resolution_labels(cycle: int, jurisdiction: str, labeller: Labeller) -> str:
+    """The labels the model, or a person, has given the pairs of a state's cycle, whichever sample
+    they were drawn in: `resolution/labels/jurisdiction=<ST>/cycle=<c>/<labeller>.json`. In the
+    private bucket, as the samples are."""
+    return f"{_labels_dir(cycle, jurisdiction)}{labeller}.json"
 
 
 def model_version_of(key: str) -> str | None:
