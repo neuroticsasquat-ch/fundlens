@@ -4,6 +4,8 @@ import type {
   CandidateCycle,
   Committee,
   CommitteeCycle,
+  Contribution,
+  Donor,
   OutsideSpending,
   ReportedTotals,
   State,
@@ -12,9 +14,10 @@ import type {
   StateRace,
   StateRaceCandidate,
   StateRaceSummary,
+  TopDonor,
 } from "../api/client";
 import { http } from "./api";
-import { problem } from "./fixtures";
+import { DONOR_IDS, DONOR_MARLOWE, MARLOWE_CONTRIBUTIONS, problem } from "./fixtures";
 
 // Massachusetts as the API serves it with the invented OCPF files (tests/fixtures/ocpf/) loaded:
 // its receipts are, and its spending and outside spending are not, so null. A few races of each
@@ -301,6 +304,67 @@ export const MA_COMMITTEE: Committee = {
   is_conduit: false,
   cycles: [MA_COMMITTEE_CYCLE],
 };
+
+/** MARLOWE once Massachusetts' givers are resolved: two gifts there in 2024, none in 2022. */
+export const DONOR_OF_BOTH: Donor = {
+  ...DONOR_MARLOWE,
+  total_all_cycles: 29125,
+  jurisdictions: [
+    ...DONOR_MARLOWE.jurisdictions,
+    { jurisdiction: "MA", amount: 125, contribution_count: 2 },
+  ],
+  cycles: [
+    DONOR_MARLOWE.cycles[0],
+    { jurisdiction: "MA", cycle: 2024, amount: 125, contribution_count: 2 },
+    DONOR_MARLOWE.cycles[1],
+  ],
+  top_recipients: [
+    ...DONOR_MARLOWE.top_recipients,
+    {
+      rank: 5,
+      jurisdiction: "MA",
+      recipient_kind: "candidate",
+      recipient_id: "MA-90001",
+      name: "Example, Pat",
+      amount: 125,
+    },
+  ],
+};
+
+const [NEWEST] = MARLOWE_CONTRIBUTIONS;
+const TO_EXAMPLE: Contribution = {
+  ...NEWEST,
+  jurisdiction: "MA",
+  recipient_committee_id: "MA-90001",
+  candidate_id: "MA-90001",
+};
+
+/** Their gifts, newest first: the second in Massachusetts has a federal one's record id and date. */
+export const GIFTS_OF_BOTH: Contribution[] = [
+  { ...TO_EXAMPLE, source_record_id: "1", date: "2024-08-02", amount: 100 },
+  { ...TO_EXAMPLE, amount: 25 },
+  ...MARLOWE_CONTRIBUTIONS,
+];
+
+/** A state's top-donor list once its givers are resolved. */
+export const MA_TOP_DONORS: TopDonor[] = [
+  { rank: 1, donor_id: DONOR_IDS.marlowe, display_name: "MARLOWE, AUGUSTINE MR.", amount: 125 },
+];
+
+/** The coverage of a state, or of one of its cycles, once its givers are resolved. */
+export const donorsLoaded = <T extends Pick<State, "loaded" | "not_loaded">>(coverage: T): T => ({
+  ...coverage,
+  loaded: ["donor", ...coverage.loaded],
+  not_loaded: coverage.not_loaded.filter((kind) => kind !== "donor"),
+});
+
+/** Handlers that say Massachusetts' donors are loaded, for before `massachusettsApi`'s. */
+export const donorsLoadedApi = (): HttpHandler[] => [
+  http.get("/v1/states", ({ response }) => response(200).json([donorsLoaded(MASSACHUSETTS)])),
+  http.get("/v1/states/{state}/cycles/{cycle}", ({ response }) =>
+    response(200).json(donorsLoaded(MA_CYCLE)),
+  ),
+];
 
 /** The API with Massachusetts live, for `renderApp`'s `handlers`: its own answers go first. */
 export const massachusettsApi = (): HttpHandler[] => [

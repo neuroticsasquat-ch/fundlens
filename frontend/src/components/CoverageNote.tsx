@@ -1,8 +1,8 @@
 import { Anchor, Paper, Text } from "@mantine/core";
 import { Link } from "react-router";
-import { $api } from "../api/client";
 import type { CoverageKind, State } from "../api/client";
-import { FEDERAL, COVERAGE_LABELS, regulator } from "../domain/jurisdictions";
+import { useCycleCoverage } from "../api/states";
+import { COVERAGE_LABELS, regulator } from "../domain/jurisdictions";
 import QueryStatus from "./QueryStatus";
 import { isoDate } from "./format";
 
@@ -46,12 +46,7 @@ export function CycleCoverageNote({
   jurisdiction: string;
   cycle: number;
 }) {
-  const query = $api.useQuery(
-    "get",
-    "/v1/states/{state}/cycles/{cycle}",
-    { params: { path: { state: jurisdiction, cycle } } },
-    { enabled: jurisdiction !== FEDERAL },
-  );
+  const query = useCycleCoverage(jurisdiction, cycle);
   if (query.isPending) return null;
   return (
     <QueryStatus query={query}>

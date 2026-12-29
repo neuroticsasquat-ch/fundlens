@@ -11,7 +11,7 @@ import DataTable from "../components/DataTable";
 import type { Column } from "../components/DataTable";
 import LoansTable from "../components/LoansTable";
 import QueryStatus from "../components/QueryStatus";
-import TopDonorsTable from "../components/TopDonorsTable";
+import TopDonors from "../components/TopDonors";
 import { DASH, money } from "../components/format";
 import { usePageTitle } from "../components/usePageTitle";
 import { candidateTotal } from "../domain/candidates";
@@ -308,8 +308,8 @@ function CandidateDetail({ candidate }: { candidate: Candidate }) {
                 )
               }
             />
-            {/* Of a state's candidate, whose donors are not resolved, there is only the lump the
-                reported totals above already give. */}
+            {/* Until a state's donors are resolved, its candidate has only the lump the reported
+                totals above already give. */}
             {(federal || shown.gift_sizes.some((size) => size.bucket !== "unitemized")) && (
               <section aria-labelledby="gift-sizes">
                 <Title order={3} id="gift-sizes" mb="sm">
@@ -322,19 +322,13 @@ function CandidateDetail({ candidate }: { candidate: Candidate }) {
                 />
               </section>
             )}
-            {(federal || shown.top_donors.length > 0) && (
-              <section aria-labelledby="top-donors">
-                <Title order={3} id="top-donors" mb="sm">
-                  Top donors
-                </Title>
-                <TopDonorsTable
-                  // Keyed, so the sort starts over in another cycle.
-                  key={shown.cycle}
-                  rows={shown.top_donors}
-                  emptyMessage={`No resolved individual donors in ${shown.cycle}.`}
-                />
-              </section>
-            )}
+            <TopDonors
+              jurisdiction={candidate.jurisdiction}
+              cycle={shown.cycle}
+              order={3}
+              rows={shown.top_donors}
+              emptyMessage={`No resolved individual donors in ${shown.cycle}.`}
+            />
             {shown.loans.length > 0 && (
               <section aria-labelledby="loans">
                 <Title order={3} id="loans">

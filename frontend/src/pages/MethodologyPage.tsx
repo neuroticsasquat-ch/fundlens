@@ -4,9 +4,11 @@ import Markdown from "react-markdown";
 import type { Components } from "react-markdown";
 import { Link } from "react-router";
 import { $api, type Meta } from "../api/client";
+import JoinChecks from "../components/JoinChecks";
 import QueryStatus from "../components/QueryStatus";
 import { count, DASH, isoDate, percent } from "../components/format";
 import { usePageTitle } from "../components/usePageTitle";
+import { JOIN_CHECKS } from "../domain/joinChecks";
 import methodology from "../content/methodology.md?raw";
 
 const REPO = "https://github.com/neuroticsasquat-ch/fundlens";
@@ -66,7 +68,10 @@ function Cycles({ meta }: { meta: Meta }) {
   );
 }
 
-/** The live build's precision and recall against DIME, and what its resolution applied. */
+/**
+ * The live build's precision and recall against DIME, what its resolution applied, and each state's
+ * own precision once it has one.
+ */
 function Quality({ meta }: { meta: Meta }) {
   const scored = meta.precision != null;
   return (
@@ -122,6 +127,7 @@ function Quality({ meta }: { meta: Meta }) {
           .
         </Text>
       )}
+      <JoinChecks checks={JOIN_CHECKS} />
     </Stack>
   );
 }

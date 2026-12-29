@@ -13,7 +13,7 @@ import IndependentExpendituresTable from "../components/IndependentExpendituresT
 import LoansTable from "../components/LoansTable";
 import type { Column } from "../components/DataTable";
 import QueryStatus from "../components/QueryStatus";
-import TopDonorsTable from "../components/TopDonorsTable";
+import TopDonors from "../components/TopDonors";
 import { count, money } from "../components/format";
 import { usePageTitle } from "../components/usePageTitle";
 import { committeeDesignation, committeeType } from "../domain/committees";
@@ -407,18 +407,13 @@ function CommitteeDetail({ committee }: { committee: Committee }) {
                 />
               </section>
             )}
-            {(federal || shown.top_donors.length > 0) && (
-              <section aria-labelledby="top-donors">
-                <Title order={3} id="top-donors" mb="sm">
-                  Top donors
-                </Title>
-                <TopDonorsTable
-                  key={shown.cycle}
-                  rows={shown.top_donors}
-                  emptyMessage={`No resolved individual donors in ${shown.cycle}.`}
-                />
-              </section>
-            )}
+            <TopDonors
+              jurisdiction={jurisdiction}
+              cycle={shown.cycle}
+              order={3}
+              rows={shown.top_donors}
+              emptyMessage={`No resolved individual donors in ${shown.cycle}.`}
+            />
             {shown.top_organizations.length > 0 && (
               <section aria-labelledby="top-organizations">
                 <Title order={3} id="top-organizations">
