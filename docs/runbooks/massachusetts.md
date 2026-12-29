@@ -222,7 +222,7 @@ time f compare-gold | tee compare-2024.txt
 grep -c ': equal$' compare-2024.txt
 ```
 
-**Expected:** about 10 minutes; every table `equal`, `exit=0`, then `31`.
+**Expected:** about 10 minutes; every table `equal`, `exit=0`, then the number of tables: `31`, or `32` since `donor_jurisdiction` (NEU-3136).
 
 **A table that is not `equal`:** a federal figure changed. Do not publish. Keep `compare-2024.txt` and open a
 ticket. Nothing is live, and nothing needs undoing.
@@ -314,7 +314,7 @@ grep -c ': equal$' compare-2026.txt
 py staged 2026 < check_receipts.py; echo "exit=$?"
 ```
 
-**Expected:** every table `equal`, `exit=0`, `31`, then three `MATCH` lines and `exit=0`. On 2026-12-28, with 2026
+**Expected:** every table `equal`, `exit=0`, `31` (`32` since NEU-3136), then three `MATCH` lines and `exit=0`. On 2026-12-28, with 2026
 from 11 bank reports each: Healey 10,703,099.62, Wu 3,102,739.77, Republican State Committee 2,031,544.46.
 
 If anything differs, do what 2.3 says.

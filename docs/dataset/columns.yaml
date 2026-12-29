@@ -372,7 +372,8 @@ donor:
     donor_id: The donor's id. Stable from snapshot to snapshot, except where a donor is merged or split.
     display_name: >-
       The name the donor's contributions report with the most money. Each display column is
-      chosen alone, so the name may come from one spelling and the employer from another.
+      chosen alone, so the name may come from one spelling and the employer from another, and
+      from the donor's federal rows wherever one of them reports it.
     employer: The employer the donor's contributions report with the most money.
     occupation: The occupation the donor's contributions report with the most money.
     city: The city the donor's contributions report with the most money.

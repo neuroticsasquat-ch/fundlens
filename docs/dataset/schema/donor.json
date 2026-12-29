@@ -17,7 +17,7 @@
       "x-duckdb-type": "BIGINT"
     },
     "display_name": {
-      "description": "The name the donor's contributions report with the most money. Each display column is chosen alone, so the name may come from one spelling and the employer from another.",
+      "description": "The name the donor's contributions report with the most money. Each display column is chosen alone, so the name may come from one spelling and the employer from another, and from the donor's federal rows wherever one of them reports it.",
       "type": [
         "string",
         "null"

@@ -98,9 +98,15 @@ SELECT
 FROM donor
 LEFT JOIN (
     SELECT donor_id, string_agg(value, '; ' ORDER BY amount DESC, contributions DESC, value) AS aliases
-    FROM donor_variant
+    FROM (
+        -- donor_variant has a row for each of a spelling's federal and state lines.
+        SELECT donor_id, value, sum(amount) AS amount, sum(contributions) AS contributions
+        FROM donor_variant
+        WHERE field = 'name'
+        GROUP BY donor_id, value
+    )
     JOIN donor USING (donor_id)
-    WHERE field = 'name' AND value <> donor.display_name
+    WHERE value <> donor.display_name
     GROUP BY donor_id
 ) AS spellings USING (donor_id)
 WHERE donor.display_name IS NOT NULL
