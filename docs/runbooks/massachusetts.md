@@ -572,14 +572,17 @@ f validate --jurisdiction MA --cycle 2024
 ```
 
 **Expected:** `sample …: 200 joined pairs (… exact, … linked) of … joined keys, 200 near misses of …`; a line of counts
-for each of the three models, with few or no `invalid replies`; `the first two agreed on … of 400 pairs; the third
+for each of the three models; `the first two agreed on … of 400 pairs; the third
 settled …`; `precision … of 200 joined pairs, 95% interval … to …`; then `passed` and `exit=0`, or `failed` and
 `exit=1`.
 
 - `… requests to … failed` or `every request of a batch failed`: run it again. It asks only for what it has no label for.
-- Most of one model's replies `invalid`: the score means nothing. Set another in `JOIN_CHECK_FIRST_MODEL`,
-  `JOIN_CHECK_SECOND_MODEL` or `JOIN_CHECK_THIRD_MODEL`, and run it again. `docker exec -e JOIN_CHECK_THIRD_MODEL=<model>
-  "$W" fundlens validate --jurisdiction MA --cycle 2024` sets one for one run.
+- `… replies of … were no verdict: not scored`: run it again. The same a second time: use another model in its place,
+  `JOIN_CHECK_FIRST_MODEL`, `JOIN_CHECK_SECOND_MODEL` or `JOIN_CHECK_THIRD_MODEL`. `docker exec -e
+  JOIN_CHECK_THIRD_MODEL=<model> "$W" fundlens validate --jurisdiction MA --cycle 2024` sets one for one run.
+
+Passed or failed, add an entry to the [Log](#log), counts only: the sample's id and size, the threshold, the three
+models, how many pairs the first two agreed on, the precision and its interval.
 
 If it passed, the threshold becomes the state's `join_threshold`, and [Donors](#donors) publishes the joins.
 

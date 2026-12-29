@@ -19,5 +19,5 @@ Rejected: the federal figure as the pass mark (about 0.81, but against DIME's ow
 - If a sample fails, the threshold for joining a state key to a federal donor goes up and more real donors stay split. Precision is bought with recall, deliberately.
 - Every new state needs its own sample.
 - 400 pairs tell 95% from 85%, not 95% from 97%. The methodology page gives the figure with its sample size.
-- The labels have no human check, so an error all three models share does not show in the figure. How often the first two agreed is recorded beside it, and the methodology page says models did the labelling.
+- The labels have no human check, so an error all three models share does not show in the figure. How often the first two agreed is recorded with it in the runbook's Log, and the methodology page says models did the labelling.
 - Spec: `docs/specs/fundlens-state-foundation-first-state-project-spec.md` §8.

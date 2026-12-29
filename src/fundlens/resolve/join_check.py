@@ -21,7 +21,8 @@ did not both call one person or both call two: its label is the pair's, unsure i
 asked as `fundlens adjudicate` asks its model, with the same prompt, the state's record as group A
 and the donor's as group B, and is told nothing of what linkage or another model said. A verdict
 under `APPLY_CONFIDENCE`, which adjudication would not act on, counts as unsure, as does a reply
-that is not a verdict. Labels are kept by pair and model, not by sample, so a pair drawn again
+that is not a verdict; but one of those is not kept, and past `MAX_INVALID_SHARE` of the sample the
+check stops without a score. Labels are kept by pair and model, not by sample, so a pair drawn again
 after a raised threshold keeps its labels, unless its donor has gained or lost a key since. They
 are not adjudications: none reaches `app.adjudication`, so no resolve applies them.
 
@@ -73,6 +74,9 @@ from fundlens.transform.runner import Limits, literal
 log = logging.getLogger(__name__)
 
 SAMPLE_PAIRS = 400
+# The most replies that are no verdict a model may give, as a share of the sample. Each counts as
+# unsure, so past a few the third model would be labelling the sample alone.
+MAX_INVALID_SHARE = 0.05
 # The least share of the joined pairs that must be one person (ADR-0017).
 PASS_PRECISION = 0.95
 DEFAULT_SEED = 1
@@ -99,8 +103,7 @@ class Pair(_Stored):
     """One sampled pair: a state's contributor key and a federal donor, as labellers see them."""
 
     # `p-` and the start of the two sides' fingerprint, the one adjudication knows a candidate by:
-    # the same keys on each side are the same pair in any sample. The prefix keeps a spreadsheet
-    # from reading an id as a number.
+    # the same keys on each side are the same pair in any sample.
     id: str
     group: Group
     # The trial's outcome for the key: `exact` or `linked` when joined, `none` for a near miss.
@@ -394,8 +397,10 @@ def label_by_model(
     """`version`'s label of each of `pairs`, pairs of `sample`, by pair, asking for those it has not
     given before; each batch's are stored as it returns.
 
-    Raises `CheckError` when a request failed, or when there is something to ask and no `client`;
-    the labels already given are kept, and the next run asks for the rest."""
+    A reply that is no verdict is an unsure label for this run alone, and asked for again by the
+    next. Raises `CheckError` when a request failed, when more than `MAX_INVALID_SHARE` of the
+    sample got no verdict, or when there is something to ask and no `client`; the labels already
+    given are kept, and the next run asks for the rest."""
     trial = sample.trial
     key = paths.resolution_labels(trial.cycle, trial.jurisdiction)
     stored = _ModelLabels.model_validate_json(store.get(key)).labels if store.exists(key) else ()
@@ -442,13 +447,28 @@ def label_by_model(
         record=keep,
         describe=_describe,
     )
-    # Asked again at temperature 0 it would answer alike, so the pair is one it is unsure of.
-    no_verdict = Verdict(decision="unsure", confidence=0, reason="The reply was not a verdict.")
-    keep([(pair, no_verdict) for pair in result.invalid])
     if failed := sum(batch.failed for batch in result.batches):
         raise CheckError(f"{failed} requests to {version.model} failed: run this again")
+    if len(result.invalid) > MAX_INVALID_SHARE * len(sample.pairs):
+        raise CheckError(
+            f"{len(result.invalid)} of {len(candidates)} replies of {version.model} were no"
+            " verdict: not scored. Run this again, or give it another model"
+        )
+    now = datetime.now(UTC)
+    no_verdicts = {
+        pair: ModelLabel(
+            pair=pair,
+            model=version.model,
+            prompt_version=version.prompt_version,
+            decision="unsure",
+            confidence=0,
+            reason="The reply was not a verdict.",
+            decided_at=now,
+        )
+        for pair in result.invalid
+    }
     costs = [batch.cost for batch in result.batches if batch.cost is not None]
-    return current(), Asked(
+    return current() | no_verdicts, Asked(
         len(candidates),
         len(result.invalid),
         sum(costs) if len(costs) == len(result.batches) else None,

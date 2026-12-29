@@ -189,10 +189,10 @@ def test_a_sample_short_of_the_mark_exits_non_zero(
 def test_a_pair_both_are_unsure_of_is_settled_and_an_unsure_third_counts_against(
     check_env: R2, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # One reply is no verdict and one verdict is too weak to act on: both are unsure.
+    # One says so, and the other's verdict is too weak to act on.
     client = Labeller(
         {
-            FIRST: (Reply("Raymond Dubois, I think", 1, 1, None), verdict("split")),
+            FIRST: (verdict("unsure"), verdict("split")),
             SECOND: (verdict("merge", 0.7), verdict("split")),
             THIRD: (verdict("unsure"), verdict("split")),
         }
@@ -202,13 +202,34 @@ def test_a_pair_both_are_unsure_of_is_settled_and_an_unsure_third_counts_against
     result = validate()
 
     assert result.exit_code == 1, result.output
-    assert "0 same, 1 different, 1 unsure; 2 asked now, 1 invalid" in result.output
     assert client.asked(THIRD) == 1
     assert "joined: 0 same, 0 different, 1 unsure" in result.output
     assert "precision 0.0000 of 1 joined pairs" in result.output
-    # Asked again it would answer alike.
-    validate()
-    assert len(client.asks) == 5
+
+
+def test_a_model_that_gives_no_verdicts_stops_the_check_and_a_lone_one_is_asked_again(
+    check_env: R2, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    good = (verdict("merge"), verdict("split"))
+    no_verdict = Reply("Raymond Dubois, I think", 1, 1, None)
+    client = Labeller({FIRST: (no_verdict, verdict("split")), SECOND: good, THIRD: good})
+    use(monkeypatch, client)
+
+    # Half the sample. The third would call the pair one person, and the check would pass.
+    for _ in range(2):
+        stopped = validate()
+        assert stopped.exit_code == 1, stopped.output
+        assert f"replies of {FIRST} were no verdict: not scored" in stopped.output
+        assert "precision" not in stopped.output
+    assert client.asked(THIRD) == 0
+
+    # Few enough to go on, it is an unsure label, and never kept.
+    monkeypatch.setattr(join_check, "MAX_INVALID_SHARE", 0.5)
+    allowed = validate()
+    assert allowed.exit_code == 0, allowed.output
+    assert "0 same, 1 different, 1 unsure; 1 asked now, 1 invalid" in allowed.output
+    client.says[FIRST] = good
+    assert "1 same, 1 different, 0 unsure; 1 asked now, 0 invalid" in validate().output
 
 
 def test_a_failed_request_keeps_the_other_labels_and_quotes_no_one(
