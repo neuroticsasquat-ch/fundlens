@@ -4,12 +4,14 @@ import { http } from "../test/api";
 import { renderApp } from "../test/app";
 import { allOptions } from "../test/echarts";
 import {
+  donorsLoadedApi,
   MA_CANDIDATE,
   MA_CANDIDATE_CYCLE,
   MA_COMMITTEE,
   MA_COMMITTEE_CYCLE,
   MASSACHUSETTS,
   MA_RACE_PAGES,
+  MA_TOP_DONORS,
   massachusettsApi,
 } from "../test/massachusetts";
 import { problem } from "../test/fixtures";
@@ -381,5 +383,62 @@ describe("a state's committee", () => {
     expect(sections()).toContain("Spending");
     expect(sections()).not.toContain("Top recipients");
     expect(screen.queryByRole("columnheader", { name: /To candidates/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("a state's top donors", () => {
+  const SPECIAL = "ma/2024/house/6th-worcester-special";
+  const PAGES = [`/${SPECIAL}`, "/candidate/MA-90001", "/committee/MA-90001"];
+
+  /** The three pages with `donors` on each list. */
+  const listing = (donors: typeof MA_TOP_DONORS) => [
+    http.get("/v1/states/{state}/races/{cycle}/{office}/{place}", ({ response }) =>
+      response(200).json({
+        ...MA_RACE_PAGES[SPECIAL],
+        top_donors: donors.map((donor) => ({
+          ...donor,
+          candidates: [{ candidate_id: "MA-90001", amount: donor.amount }],
+        })),
+      }),
+    ),
+    http.get("/v1/candidates/{candidate_id}", ({ response }) =>
+      response(200).json({
+        ...MA_CANDIDATE,
+        cycles: [{ ...MA_CANDIDATE_CYCLE, top_donors: donors }],
+      }),
+    ),
+    http.get("/v1/committees/{committee_id}", ({ response }) =>
+      response(200).json({
+        ...MA_COMMITTEE,
+        cycles: [{ ...MA_COMMITTEE_CYCLE, top_donors: donors }],
+      }),
+    ),
+  ];
+
+  it.each(PAGES)("are absent from %s while its donors are not loaded", async (path) => {
+    // Rows all the same, so it is the coverage that leaves them out.
+    open(path, { handlers: listing(MA_TOP_DONORS) });
+
+    await screen.findByRole("region", { name: "What is loaded" });
+    expect(screen.queryByRole("region", { name: "Top donors" })).not.toBeInTheDocument();
+  });
+
+  it.each(PAGES)("are on %s once its donors are loaded", async (path) => {
+    open(path, { handlers: [...listing(MA_TOP_DONORS), ...donorsLoadedApi()] });
+
+    const donors = await screen.findByRole("region", { name: "Top donors" });
+    expect(within(donors).getByRole("link", { name: "MARLOWE, AUGUSTINE MR." })).toHaveAttribute(
+      "href",
+      "/donor/412",
+    );
+    expect(donors).toHaveTextContent("$125");
+  });
+
+  it.each(PAGES)("say so on %s when its donors are loaded and it has none", async (path) => {
+    open(path, { handlers: [...listing([]), ...donorsLoadedApi()] });
+
+    expect(await screen.findByRole("region", { name: "Top donors" })).toHaveTextContent(
+      /No resolved individual donor/,
+    );
   });
 });

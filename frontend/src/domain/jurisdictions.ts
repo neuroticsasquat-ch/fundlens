@@ -4,6 +4,9 @@ import { stateName } from "./states";
 /** The federal jurisdiction's code; every other is a state's (`MA`). */
 export const FEDERAL = "US";
 
+/** A jurisdiction's name, as a table or a chart gives it: "Federal", "Massachusetts". */
+export const jurisdictionName = (code: string) => (code === FEDERAL ? "Federal" : stateName(code));
+
 /** Whose files a jurisdiction's ids and figures are from. */
 export type Regulator = {
   /** Before an id or in a possessive: "FEC S4MD00103", "OCPF's files". */

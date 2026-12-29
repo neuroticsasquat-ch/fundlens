@@ -25,6 +25,8 @@ type Props<T> = {
   rowProps?: (row: T) => Partial<ComponentProps<typeof Table.Tr>>;
   /** Rendered instead of the table when there are no rows. */
   emptyMessage?: string;
+  /** Narrower than this the table scrolls sideways; for one of few columns, 0 fits it to a phone. */
+  minWidth?: number;
 };
 
 /** `rows` sorted on `column`, stably, with `null` values last in either direction. */
@@ -63,6 +65,7 @@ function DataTable<T>({
   defaultSort,
   rowProps,
   emptyMessage,
+  minWidth = 640,
 }: Props<T>) {
   const [sort, setSort] = useState<Sort | undefined>(defaultSort);
 
@@ -82,7 +85,7 @@ function DataTable<T>({
   const numeric = { fontVariantNumeric: "tabular-nums" } as const;
 
   return (
-    <Table.ScrollContainer minWidth={640}>
+    <Table.ScrollContainer minWidth={minWidth}>
       <Table striped highlightOnHover>
         {caption && <Table.Caption>{caption}</Table.Caption>}
         <Table.Thead>

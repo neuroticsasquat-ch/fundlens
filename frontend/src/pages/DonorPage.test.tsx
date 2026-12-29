@@ -3,7 +3,13 @@ import { describe, expect, it } from "vitest";
 import { http } from "../test/api";
 import { renderApp } from "../test/app";
 import { lastOption } from "../test/echarts";
-import { MARLOWE_CONTRIBUTIONS } from "../test/fixtures";
+import { DONOR_MARLOWE, MARLOWE_CONTRIBUTIONS } from "../test/fixtures";
+import {
+  DONOR_OF_BOTH,
+  donorsLoadedApi,
+  GIFTS_OF_BOTH,
+  massachusettsApi,
+} from "../test/massachusetts";
 
 const section = (name: string) => screen.getByRole("region", { name });
 const rows = (name: string) => within(section(name)).getAllByRole("row").slice(1);
@@ -27,6 +33,173 @@ function twoPages() {
   return { handler, requests };
 }
 
+const headers = (name: string) =>
+  within(section(name))
+    .getAllByRole("columnheader")
+    .map((header) => header.textContent);
+
+const ofBoth = () => [
+  http.get("/v1/donors/{donor_id}", ({ response }) => response(200).json(DONOR_OF_BOTH)),
+  http.get("/v1/donors/{donor_id}/contributions", ({ response }) =>
+    response(200).json({ contributions: GIFTS_OF_BOTH, next_cursor: null }),
+  ),
+  ...donorsLoadedApi(),
+];
+
+describe("a donor of two jurisdictions", () => {
+  it("has the total, then its split, then the rest", async () => {
+    renderApp("/donor/412", { handlers: ofBoth() });
+
+    expect(await screen.findByText("$29,125 given 2022–2024")).toBeInTheDocument();
+    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
+      "Total by jurisdiction",
+      "Totals by cycle",
+      "Top recipients",
+      "Contributions",
+    ]);
+    expect(rows("Total by jurisdiction").map(cells)).toEqual([
+      ["Federal", "7", "$29,000"],
+      ["Massachusetts", "2", "$125"],
+    ]);
+  });
+
+  it("has one row and one bar a cycle, the jurisdictions told apart in each", async () => {
+    renderApp("/donor/412", { handlers: ofBoth() });
+    await screen.findByRole("region", { name: "Totals by cycle" });
+
+    expect(headers("Totals by cycle")).toEqual([
+      "Cycle",
+      "Contributions",
+      "Federal",
+      "Massachusetts",
+      "Total",
+    ]);
+    // Nothing in Massachusetts in 2022: a dash, since fundlens may not hold that cycle of it.
+    expect(rows("Totals by cycle").map(cells)).toEqual([
+      ["2024", "7", "$23,200", "$125", "$23,325"],
+      ["2022", "2", "$5,800", "—", "$5,800"],
+    ]);
+    const option = lastOption();
+    expect(option.xAxis).toMatchObject({ data: ["2022", "2024"] });
+    expect(option.series).toMatchObject([
+      { name: "Federal", stack: "total", data: [5800, 23200] },
+      { name: "Massachusetts", stack: "total", data: [null, 125] },
+    ]);
+  });
+
+  it("names the jurisdiction of each recipient and gift", async () => {
+    renderApp("/donor/412", { handlers: ofBoth() });
+    await within(await screen.findByRole("region", { name: "Contributions" })).findByText(
+      "9 contributions, newest first",
+    );
+
+    expect(headers("Top recipients")).toContain("Jurisdiction");
+    expect(cells(rows("Top recipients")[4])).toEqual([
+      "5",
+      "Example, Pat",
+      "Candidate",
+      "Massachusetts",
+      "$125",
+    ]);
+    const [state, sameId, federal] = rows("Contributions").map(cells);
+    expect(state.slice(0, 4)).toEqual(["2024-08-02", "2024", "Massachusetts", "Example, Pat"]);
+    expect(sameId.slice(0, 4)).toEqual(["2024-07-30", "2024", "Massachusetts", "Example, Pat"]);
+    expect(federal.slice(0, 3)).toEqual(["2024-07-30", "2024", "Federal"]);
+  });
+
+  it("offers each cycle once in the contributions filter", async () => {
+    renderApp("/donor/412", { handlers: ofBoth() });
+
+    fireEvent.click(await screen.findByRole("combobox", { name: "Contributions cycle" }));
+
+    expect((await screen.findAllByRole("option")).map((o) => o.textContent)).toEqual([
+      "All cycles",
+      "2024",
+      "2022",
+    ]);
+  });
+});
+
+describe("the jurisdictions a donor's total covers", () => {
+  const BOTH = "The total covers federal giving and Massachusetts giving from the 2022 cycle on.";
+  const PARTLY = "Not all giving in Massachusetts is matched to donors yet.";
+  const ELSEWHERE = "Giving in any other state is not in it.";
+
+  it("are the federal one alone with no state live", async () => {
+    renderApp("/donor/412");
+    expect(
+      await screen.findByText("The total covers federal giving. Giving in any state is not in it."),
+    ).toBeInTheDocument();
+  });
+
+  it("say a live state whose donors are not loaded is not all matched", async () => {
+    renderApp("/donor/412", { handlers: massachusettsApi() });
+    expect(
+      await screen.findByText(`The total covers federal giving. ${PARTLY} ${ELSEWHERE}`),
+    ).toBeInTheDocument();
+  });
+
+  it("name a state whose donors are loaded, for a donor who gave nothing there", async () => {
+    renderApp("/donor/412", { handlers: donorsLoadedApi() });
+    expect(await screen.findByText(`${BOTH} ${ELSEWHERE}`)).toBeInTheDocument();
+    expect(screen.getByText("$29,000 given 2022–2024 · Federal")).toBeInTheDocument();
+  });
+
+  it("name a state the donor has money in while only some of its cycles are resolved", async () => {
+    renderApp("/donor/412", {
+      handlers: [
+        http.get("/v1/donors/{donor_id}", ({ response }) => response(200).json(DONOR_OF_BOTH)),
+        ...massachusettsApi(),
+      ],
+    });
+    expect(await screen.findByText(`${BOTH} ${PARTLY} ${ELSEWHERE}`)).toBeInTheDocument();
+  });
+});
+
+describe("a donor's answer cached before the API gave jurisdictions", () => {
+  it("still shows the total and the cycles", async () => {
+    // Undefined, so the JSON has no such field.
+    const cached = { ...DONOR_MARLOWE, jurisdictions: undefined };
+    renderApp("/donor/412", {
+      handlers: [
+        http.get("/v1/donors/{donor_id}", ({ response }) =>
+          response.untyped(Response.json(cached)),
+        ),
+      ],
+    });
+
+    expect(await screen.findByText("$29,000 given 2022–2024")).toBeInTheDocument();
+    expect(rows("Totals by cycle").map(cells)).toEqual([
+      ["2024", "5", "$23,200"],
+      ["2022", "2", "$5,800"],
+    ]);
+  });
+});
+
+describe("a donor of one jurisdiction", () => {
+  it.each([
+    ["US", "Federal"],
+    ["MA", "Massachusetts"],
+  ])("in %s sees its name, %s, and no split", async (jurisdiction, name) => {
+    const donor = {
+      ...DONOR_MARLOWE,
+      jurisdictions: DONOR_MARLOWE.jurisdictions.map((row) => ({ ...row, jurisdiction })),
+      cycles: DONOR_MARLOWE.cycles.map((row) => ({ ...row, jurisdiction })),
+      top_recipients: DONOR_MARLOWE.top_recipients.map((row) => ({ ...row, jurisdiction })),
+    };
+    renderApp("/donor/412", {
+      handlers: [
+        http.get("/v1/donors/{donor_id}", ({ response }) => response(200).json(donor)),
+      ],
+    });
+
+    expect(await screen.findByText(`$29,000 given 2022–2024 · ${name}`)).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Total by jurisdiction" })).toBeNull();
+    expect(headers("Totals by cycle")).toEqual(["Cycle", "Contributions", "Given"]);
+    expect(screen.queryByRole("columnheader", { name: "Jurisdiction" })).toBeNull();
+  });
+});
+
 describe("DonorPage", () => {
   it("shows the donor's header: display columns, combined total and name variants", async () => {
     renderApp("/donor/412");
@@ -37,7 +210,7 @@ describe("DonorPage", () => {
     expect(
       screen.getByText("SELF-EMPLOYED · ENTREPRENEUR · BROWNSVILLE, TX"),
     ).toBeInTheDocument();
-    expect(screen.getByText("$29,000 given 2022–2024")).toBeInTheDocument();
+    expect(screen.getByText("$29,000 given 2022–2024 · Federal")).toBeInTheDocument();
     expect(screen.getByText("Appears under 4 name variants")).toBeInTheDocument();
     expect(document.title).toBe("MARLOWE, AUGUSTINE MR. · fundlens");
   });

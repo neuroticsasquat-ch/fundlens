@@ -5,10 +5,10 @@ import { Link } from "react-router";
 import type { Race, RaceCandidate, RaceTopCommittee, RaceTopDonor } from "../api/client";
 import DataTable from "../components/DataTable";
 import type { Column } from "../components/DataTable";
-import TopDonorsTable from "../components/TopDonorsTable";
+import TopDonors from "../components/TopDonors";
 import { count, money } from "../components/format";
 import { candidateName } from "../domain/candidates";
-import { FEDERAL, regulator } from "../domain/jurisdictions";
+import { regulator } from "../domain/jurisdictions";
 import CandidateTotalsChart from "./CandidateTotalsChart";
 import { outsideSpendingSummary } from "./outsideSpendingSummary";
 import RaceOutsideSpending from "./RaceOutsideSpending";
@@ -105,7 +105,6 @@ function RaceDetail<C extends RaceCandidate>({
   notes?: ReactNode;
   children?: ReactNode;
 }) {
-  const federal = jurisdiction === FEDERAL;
   const has = (key: string) => columns.some((column) => column.key === key);
   const donorColumns = useMemo(() => [givenToColumn(race.candidates)], [race.candidates]);
   const committees = useMemo(
@@ -186,18 +185,14 @@ function RaceDetail<C extends RaceCandidate>({
               />
             </section>
           )}
-          {(federal || race.top_donors.length > 0) && (
-            <section aria-labelledby="top-donors">
-              <Title order={2} id="top-donors" mb="sm">
-                Top donors
-              </Title>
-              <TopDonorsTable
-                rows={race.top_donors}
-                extraColumns={donorColumns}
-                emptyMessage="No resolved individual donor has given to a candidate in this race."
-              />
-            </section>
-          )}
+          <TopDonors
+            jurisdiction={jurisdiction}
+            cycle={race.cycle}
+            order={2}
+            rows={race.top_donors}
+            extraColumns={donorColumns}
+            emptyMessage="No resolved individual donor has given to a candidate in this race."
+          />
         </>
       )}
     </Stack>

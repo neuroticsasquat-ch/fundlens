@@ -1,7 +1,8 @@
 import { fireEvent, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { http } from "../test/api";
-import { renderApp } from "../test/app";
+import JoinChecks from "../components/JoinChecks";
+import { renderApp, renderWithProviders } from "../test/app";
 import { META } from "../test/fixtures";
 import { matchMedia } from "../test/media";
 
@@ -102,6 +103,21 @@ describe("MethodologyPage", () => {
     ).toBeInTheDocument();
     expect(screen.queryByRole("columnheader", { name: "Precision" })).not.toBeInTheDocument();
     expect(screen.queryByText(/Resolved with model/)).not.toBeInTheDocument();
+  });
+
+  it("has no state's figure until one has passed its check", async () => {
+    renderApp("/methodology");
+
+    await tableWith("Precision");
+    expect(screen.queryByRole("columnheader", { name: "Joined pairs checked" })).toBeNull();
+  });
+
+  it("gives a state's precision with its sample size, and how it was measured", async () => {
+    renderWithProviders(<JoinChecks checks={[{ state: "MA", precision: 0.965, pairs: 200 }]} />);
+
+    const [, row] = within(await tableWith("Joined pairs checked")).getAllByRole("row");
+    expect(row).toHaveTextContent("Massachusetts96.5%200");
+    expect(screen.getByText(/language model/)).toHaveTextContent(/checked by a person/);
   });
 
   it("links the dataset page inside the app and the repository outside it", async () => {

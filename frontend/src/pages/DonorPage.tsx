@@ -2,8 +2,15 @@ import { Anchor, Button, Group, List, Select, Stack, Text, Title } from "@mantin
 import { useMemo, useState } from "react";
 import { Link, Navigate, useLocation, useParams, useSearchParams } from "react-router";
 import { $api } from "../api/client";
-import type { Contribution, Donor, DonorCycle } from "../api/client";
+import type {
+  Contribution,
+  Donor,
+  DonorCycle,
+  DonorJurisdiction,
+  DonorTopRecipient,
+} from "../api/client";
 import { CONTRIBUTION_PAGES } from "../api/contributions";
+import { useStates } from "../api/states";
 import ContributionsTable from "../components/ContributionsTable";
 import {
   amountColumn,
@@ -17,6 +24,7 @@ import QueryStatus from "../components/QueryStatus";
 import { count, DASH, money } from "../components/format";
 import { usePageTitle } from "../components/usePageTitle";
 import { donorName } from "../domain/donors";
+import { jurisdictionName } from "../domain/jurisdictions";
 import { parseCycle } from "../shell/cycleTarget";
 import CycleTotalsChart from "./CycleTotalsChart";
 import type { CycleSeries } from "./cycleTotalsOption";
@@ -26,30 +34,116 @@ import { RECIPIENT_COLUMNS } from "./recipientColumns";
 // The API's `donor_id`: a positive integer. Anything else is no donor at all.
 const DONOR_ID = /^[1-9][0-9]*$/;
 
-const CYCLE_COLUMNS: Column<DonorCycle>[] = [
+const JURISDICTION_COLUMNS: Column<DonorJurisdiction>[] = [
   {
-    key: "cycle",
-    header: "Cycle",
-    render: (row) => row.cycle,
-    sortValue: (row) => row.cycle,
+    key: "jurisdiction",
+    header: "Jurisdiction",
+    render: (row) => jurisdictionName(row.jurisdiction),
   },
   {
     key: "contributions",
     header: "Contributions",
     align: "right",
     render: (row) => count(row.contribution_count),
-    sortValue: (row) => row.contribution_count,
   },
-  {
-    key: "amount",
-    header: "Given",
-    align: "right",
-    render: (row) => money(row.amount),
-    sortValue: (row) => row.amount,
-  },
+  { key: "amount", header: "Given", align: "right", render: (row) => money(row.amount) },
 ];
 
-const CYCLE_SERIES: CycleSeries<DonorCycle>[] = [{ name: "Given", value: (row) => row.amount }];
+/** A donor's giving in one cycle: in all, and in each jurisdiction they gave in. */
+type CycleGiving = {
+  cycle: number;
+  contribution_count: number;
+  amount: number;
+  byJurisdiction: Record<string, number>;
+};
+
+/** The API's row per jurisdiction and cycle as a row per cycle, in the order they came. */
+function givingByCycle(rows: DonorCycle[]): CycleGiving[] {
+  const cycles = new Map<number, CycleGiving>();
+  for (const { cycle, jurisdiction, amount, contribution_count } of rows) {
+    const giving = cycles.get(cycle) ?? {
+      cycle,
+      contribution_count: 0,
+      amount: 0,
+      byJurisdiction: {},
+    };
+    giving.contribution_count += contribution_count;
+    giving.amount += amount;
+    giving.byJurisdiction[jurisdiction] = amount;
+    cycles.set(cycle, giving);
+  }
+  return [...cycles.values()];
+}
+
+// Null for a cycle they gave nothing there in: a dash, not $0, since fundlens may not hold that
+// cycle of the jurisdiction.
+const givenIn = (jurisdiction: string) => (row: CycleGiving) =>
+  row.byJurisdiction[jurisdiction] ?? null;
+
+/** The by-cycle table's columns: with two jurisdictions or more, one of each before their total. */
+function cycleColumns(jurisdictions: string[]): Column<CycleGiving>[] {
+  const split = jurisdictions.length > 1;
+  return [
+    {
+      key: "cycle",
+      header: "Cycle",
+      render: (row) => row.cycle,
+      sortValue: (row) => row.cycle,
+    },
+    {
+      key: "contributions",
+      header: "Contributions",
+      align: "right",
+      render: (row) => count(row.contribution_count),
+      sortValue: (row) => row.contribution_count,
+    },
+    ...(split ? jurisdictions : []).map(
+      (jurisdiction): Column<CycleGiving> => ({
+        key: jurisdiction,
+        header: jurisdictionName(jurisdiction),
+        align: "right",
+        render: (row) => money(givenIn(jurisdiction)(row)),
+        sortValue: givenIn(jurisdiction),
+      }),
+    ),
+    {
+      key: "amount",
+      header: split ? "Total" : "Given",
+      align: "right",
+      render: (row) => money(row.amount),
+      sortValue: (row) => row.amount,
+    },
+  ];
+}
+
+/** The by-cycle chart's bars: one part, or one for each of two jurisdictions or more. */
+function cycleSeries(jurisdictions: string[]): CycleSeries<CycleGiving>[] {
+  if (jurisdictions.length <= 1) return [{ name: "Given", value: (row) => row.amount }];
+  return jurisdictions.map((jurisdiction) => ({
+    name: jurisdictionName(jurisdiction),
+    value: givenIn(jurisdiction),
+  }));
+}
+
+/** Whose a top recipient or a gift is, for a donor to more than one jurisdiction. */
+const jurisdictionColumn: Column<{ jurisdiction: string }> = {
+  key: "jurisdiction",
+  header: "Jurisdiction",
+  render: (row) => jurisdictionName(row.jurisdiction),
+};
+
+// After the recipient's kind, before the amount.
+const SPLIT_RECIPIENT_COLUMNS: Column<DonorTopRecipient>[] = [
+  ...RECIPIENT_COLUMNS.slice(0, -1),
+  jurisdictionColumn,
+  ...RECIPIENT_COLUMNS.slice(-1),
+];
+
+// Stands in for `jurisdictions` in an answer the edge cached before the API gave it (NEU-3136): it
+// keeps one for a week, and a deploy purges nothing.
+const NOT_GIVEN: DonorJurisdiction[] = [];
+
+const list = new Intl.ListFormat("en-US", { type: "conjunction" });
 
 // The contributions filter's "every cycle" value; the URL leaves `?cycle=` out for it.
 const ALL_CYCLES = "all";
@@ -135,7 +229,17 @@ function DonorView({ id }: { id: number }) {
 
 function DonorDetail({ donor }: { donor: Donor }) {
   const [search, setSearch] = useSearchParams();
-  const cycles = donor.cycles.map((row) => row.cycle);
+  const { jurisdictions = NOT_GIVEN } = donor;
+  const giving = useMemo(() => {
+    const codes = jurisdictions.map((row) => row.jurisdiction);
+    return {
+      rows: givingByCycle(donor.cycles),
+      columns: cycleColumns(codes),
+      series: cycleSeries(codes),
+    };
+  }, [donor.cycles, jurisdictions]);
+  const split = jurisdictions.length > 1;
+  const cycles = giving.rows.map((row) => row.cycle);
   const wanted = parseCycle(search.get("cycle") ?? undefined);
   const cycle = wanted !== undefined && cycles.includes(wanted) ? wanted : undefined;
   const showCycle = (value: string) =>
@@ -172,6 +276,7 @@ function DonorDetail({ donor }: { donor: Donor }) {
     return [
       dateColumn,
       { key: "cycle", header: "Cycle", render: (row: Contribution) => row.cycle },
+      ...(split ? [jurisdictionColumn] : []),
       recipient,
       {
         key: "reported-as",
@@ -182,7 +287,7 @@ function DonorDetail({ donor }: { donor: Donor }) {
       amountColumn,
       notesColumn,
     ];
-  }, [donor.top_recipients]);
+  }, [donor.top_recipients, split]);
 
   return (
     <Stack gap="xl">
@@ -193,9 +298,25 @@ function DonorDetail({ donor }: { donor: Donor }) {
         </Text>
         <Text>
           {money(donor.total_all_cycles)} given {span}
+          {jurisdictions.length === 1 && ` · ${jurisdictionName(jurisdictions[0].jurisdiction)}`}
         </Text>
+        <CoveredJurisdictions jurisdictions={jurisdictions} />
         <NameVariants donor={donor} />
       </Stack>
+      {split && (
+        <section aria-labelledby="by-jurisdiction">
+          <Title order={2} id="by-jurisdiction" mb="sm">
+            Total by jurisdiction
+          </Title>
+          <DataTable
+            columns={JURISDICTION_COLUMNS}
+            rows={jurisdictions}
+            rowKey={(row) => row.jurisdiction}
+            // The split is what the page is for, so its amounts are in sight on a phone.
+            minWidth={0}
+          />
+        </section>
+      )}
       <section aria-labelledby="by-cycle">
         <Title order={2} id="by-cycle" mb="sm">
           Totals by cycle
@@ -204,10 +325,10 @@ function DonorDetail({ donor }: { donor: Donor }) {
           <Text c="dimmed">No money is recorded for this donor in any cycle.</Text>
         ) : (
           <Stack gap="md">
-            <CycleTotalsChart rows={donor.cycles} series={CYCLE_SERIES} />
+            <CycleTotalsChart rows={giving.rows} series={giving.series} />
             <DataTable
-              columns={CYCLE_COLUMNS}
-              rows={donor.cycles}
+              columns={giving.columns}
+              rows={giving.rows}
               rowKey={(row) => String(row.cycle)}
             />
           </Stack>
@@ -218,7 +339,7 @@ function DonorDetail({ donor }: { donor: Donor }) {
           Top recipients
         </Title>
         <DataTable
-          columns={RECIPIENT_COLUMNS}
+          columns={split ? SPLIT_RECIPIENT_COLUMNS : RECIPIENT_COLUMNS}
           rows={donor.top_recipients}
           rowKey={(row) => `${row.recipient_kind}-${row.recipient_id}`}
           emptyMessage="No counted contributions to candidates or committees."
@@ -250,6 +371,34 @@ function DonorDetail({ donor }: { donor: Donor }) {
         />
       </section>
     </Stack>
+  );
+}
+
+/**
+ * What a donor's total covers, so that it is not taken for everything the person ever gave:
+ * federal giving, and each live state's from its first cycle here, once its donors are loaded or
+ * this donor has money there. A state whose coverage lacks donors may have them in some cycles, so
+ * it is said to be matched in part. Nothing until the states are known.
+ */
+function CoveredJurisdictions({ jurisdictions }: { jurisdictions: DonorJurisdiction[] }) {
+  const states = useStates();
+  if (!states.data) return null;
+  const given = jurisdictions.map((row) => row.jurisdiction);
+  const covered = states.data.filter(
+    ({ code, loaded }) => loaded.includes("donor") || given.includes(code),
+  );
+  const partly = states.data.filter(({ loaded }) => !loaded.includes("donor"));
+  const giving = covered.map(
+    ({ name, cycles }) => `${name} giving from the ${Math.min(...cycles)} cycle on`,
+  );
+  const elsewhere = states.data.length > 0 ? "any other state" : "any state";
+  return (
+    <Text size="sm" c="dimmed">
+      The total covers {list.format(["federal giving", ...giving])}.{" "}
+      {partly.length > 0 &&
+        `Not all giving in ${list.format(partly.map(({ name }) => name))} is matched to donors yet. `}
+      Giving in {elsewhere} is not in it.
+    </Text>
   );
 }
 
