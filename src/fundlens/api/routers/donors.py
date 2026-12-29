@@ -14,11 +14,12 @@ from psycopg import Connection
 from psycopg.rows import TupleRow, class_row, dict_row
 
 from fundlens.api.contributions import CursorParam, OptionalCycleParam, as_contribution_page
-from fundlens.api.deps import Conn, Itemized, PageSize
+from fundlens.api.deps import Conn, Itemized, PageSize, StateItemized
 from fundlens.api.schemas import (
     ContributionPage,
     Donor,
     DonorCycle,
+    DonorJurisdiction,
     DonorTopRecipient,
     problem_responses,
 )
@@ -75,16 +76,29 @@ def get_donor(conn: Conn, request: Request, donor_id: DonorId) -> Donor | Respon
         )
         .fetchall()
     )
+    jurisdictions = (
+        conn.cursor(row_factory=class_row(DonorJurisdiction))
+        .execute(
+            "SELECT jurisdiction, amount, contribution_count"
+            " FROM gold.donor_jurisdiction WHERE donor_id = %s"
+            " ORDER BY jurisdiction <> 'US', jurisdiction",
+            (donor_id,),
+        )
+        .fetchall()
+    )
     top_recipients = (
         conn.cursor(row_factory=class_row(DonorTopRecipient))
         .execute(
-            "SELECT rank, recipient_kind, recipient_id, name, amount"
+            # A state's id starts with its code and a hyphen; no federal one does (state
+            # foundation spec §3.2).
+            "SELECT rank, recipient_kind, recipient_id, name, amount,"
+            " coalesce(substring(recipient_id FROM '^([A-Z]{2})-'), 'US') AS jurisdiction"
             " FROM gold.donor_top_recipient WHERE donor_id = %s ORDER BY rank",
             (donor_id,),
         )
         .fetchall()
     )
-    return Donor(**donor, cycles=cycles, top_recipients=top_recipients)
+    return Donor(**donor, jurisdictions=jurisdictions, cycles=cycles, top_recipients=top_recipients)
 
 
 @router.get(
@@ -95,6 +109,7 @@ def get_donor(conn: Conn, request: Request, donor_id: DonorId) -> Donor | Respon
 def get_donor_contributions(
     conn: Conn,
     itemized: Itemized,
+    states: StateItemized,
     page_size: PageSize,
     request: Request,
     donor_id: DonorId,
@@ -102,10 +117,13 @@ def get_donor_contributions(
     cursor: CursorParam = None,
 ) -> ContributionPage | Response:
     """Every contribution the donor made under each of their name, employer and address
-    variants, in `cycle` or in every cycle, newest cycle first and newest first within it."""
+    variants, federal and state, in `cycle` or in every cycle, newest cycle first and newest first
+    within it."""
     found = conn.execute("SELECT 1 FROM gold.donor WHERE donor_id = %s", (donor_id,)).fetchone()
     if found is None:
         return redirect(conn, donor_id, request, "/contributions")
     return as_contribution_page(
-        lambda: itemized.donor_contributions(donor_id, cycle=cycle, cursor=cursor, limit=page_size)
+        lambda: itemized.donor_contributions(
+            donor_id, cycle=cycle, cursor=cursor, limit=page_size, states=states
+        )
     )

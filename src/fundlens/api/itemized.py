@@ -7,7 +7,8 @@ list scanned out of one silver partition, `silver/contribution/cycle=<c>/build=<
 own (`silver/contribution/jurisdiction=<ST>/cycle=<c>/…`, `gold.meta.jurisdictions`), and so is the
 `ItemizedReader` that reads them (state foundation spec §3.4). "What did this donor give" is scanned
 out of one `bucket=<donor_id % 256>` directory of that partition, in one cycle or, one bucket per
-cycle, in all of them. "What did this committee spend for and against candidates" is a row list
+cycle, in all of them, of every jurisdiction: donors are the rows they share, so the federal reader
+is handed the states'. "What did this committee spend for and against candidates" is a row list
 scanned out of `silver/independent_expenditure/cycle=<c>/build=<b>/` the same way, and "what did
 this committee pay for" out of `silver/operating_expenditure/`'s (every-FEC-dollar spec §5), each
 sub-item nested under its parent. Every request is a filtered, ordered, limited scan: never an
@@ -21,7 +22,9 @@ NEU-2165), compared and ordered as text, a build transformed before it was text 
 keeps reading its own build after a publish swaps a newer one in, so a walk through the pages
 neither skips nor repeats a row; once that build is pruned the cursor is gone (`BuildGone`) and
 the walk must start again from the first page. A donor's walk reads each older cycle from the
-build live when it gets there.
+build live when it gets there. Record ids are each regulator's own, so a walk over several
+jurisdictions breaks its last ties by jurisdiction, and its cursor holds the last row's and the
+build each of them was read from in its cycle.
 
 A live build transformed before a backfill-pending table existed (`paths.BACKFILL_PENDING`,
 every-FEC-dollar spec §2) has no partition of it: a page of that table there is empty, as gold
@@ -39,13 +42,14 @@ read-only. Reading R2 over httpfs instead, for a runner with no volume, is a cha
 import base64
 import binascii
 import json
-from collections.abc import Callable, Generator, Mapping
+import re
+from collections.abc import Callable, Collection, Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 import duckdb
 
@@ -67,6 +71,9 @@ TEXT_KEYED: frozenset[SilverTable] = frozenset({"independent_expenditure"})
 MEMORY_LIMIT = "512MB"
 THREADS = 2
 
+# A cursor's jurisdiction: `US` or a state's code.
+JURISDICTION = re.compile(r"[A-Z]{2}")
+
 # What a page filters on: a candidate's contributions, or a committee's receipts.
 type Recipient = Literal["candidate_id", "recipient_committee_id"]
 # What a page is ordered by after its cycle, descending, nulls last: every page by `date`, a
@@ -75,6 +82,7 @@ type Sort = Literal["date", "amount"]
 
 COLUMNS: tuple[str, ...] = (
     "cycle",
+    "jurisdiction",
     "source_record_id",
     "date",
     "amount",
@@ -174,6 +182,15 @@ class Cursor:
     sort: Sort = "date"
     # The last row's amount, on a page sorted by it.
     amount: Decimal | None = None
+    # In a walk over several jurisdictions, the last row's, and the build of its cycle each of the
+    # others was read from; None in a walk over one, its reader's own.
+    jurisdiction: str | None = None
+    others: Mapping[str, str] = field(default_factory=dict[str, str])
+
+    def builds(self, own: str) -> dict[str, str]:
+        """The build of the cursor's cycle each jurisdiction was read from, by a reader of
+        `own`."""
+        return {**self.others, self.jurisdiction or own: self.build_id}
 
     def encode(self) -> str:
         fields: list[object] = [
@@ -184,6 +201,8 @@ class Cursor:
         ]
         if self.sort == "amount":
             fields += ["amount", None if self.amount is None else str(self.amount)]
+        elif self.jurisdiction is not None:
+            fields += ["date", self.jurisdiction, dict(self.others)]
         raw = json.dumps(fields, separators=(",", ":"))
         return base64.urlsafe_b64encode(raw.encode()).decode().rstrip("=")
 
@@ -193,8 +212,25 @@ class Cursor:
             raw = base64.urlsafe_b64decode(token + "=" * (-len(token) % 4))
             build_id, day, record, *rest = json.loads(raw)
             # A date cursor has a cycle or, issued before a walk could cross cycles, none; an
-            # amount cursor has both and its amount.
-            if len(rest) == 3:
+            # amount cursor has both and its amount; one of several jurisdictions, a cycle, its
+            # sort, its row's jurisdiction and the others' builds.
+            jurisdiction: str | None = None
+            others: dict[str, str] = {}
+            if len(rest) == 4:
+                cycle, sort, jurisdiction, named = rest
+                amount = None
+                if sort != "date" or cycle is None or not isinstance(named, dict):
+                    raise ValueError(sort)
+                # Its keys and values are checked below.
+                others = cast("dict[str, str]", named)
+                for whose in (jurisdiction, *others):
+                    if not isinstance(whose, str) or not JURISDICTION.fullmatch(whose):
+                        raise ValueError(whose)
+                if jurisdiction in others:
+                    raise ValueError(jurisdiction)
+                for other in others.values():
+                    paths.parse_build_id(other)
+            elif len(rest) == 3:
                 cycle, sort, amount = rest
                 if sort != "amount" or cycle is None or not isinstance(amount, str | None):
                     raise ValueError(sort)
@@ -215,6 +251,8 @@ class Cursor:
                 None if cycle is None else int(cycle),
                 sort,
                 last,
+                jurisdiction,
+                others,
             )
         except (
             ArithmeticError,  # decimal.InvalidOperation, a malformed amount
@@ -255,6 +293,8 @@ class Scan:
     params: Mapping[str, object] = field(default_factory=dict[str, object])
     # The columns of `columns` the files lack, each with the SQL read in its place.
     absent: Mapping[str, str] = field(default_factory=dict[str, str])
+    # In a walk over several jurisdictions, each state's builds, as `builds` are the federal ones.
+    states: Mapping[str, Mapping[int, str]] = field(default_factory=dict[str, Mapping[int, str]])
 
     def query(self) -> tuple[str, dict[str, object]]:
         """The SQL and its parameters."""
@@ -276,13 +316,19 @@ class Scan:
             # The column names are this module's, never a request's.
             key = self.sort
             last = self.after.amount if key == "amount" else self.after.date
+            later = f"{record} > $after_id"
+            if self.states:
+                # None in a cursor issued while only federal builds were live.
+                params["after_jurisdiction"] = self.after.jurisdiction or paths.FEDERAL
+                later = (
+                    f"({later} OR ({record} = $after_id AND jurisdiction > $after_jurisdiction))"
+                )
             if last is None:
-                within = f"{key} IS NULL AND {record} > $after_id"
+                within = f"{key} IS NULL AND {later}"
             else:
                 params["after_key"] = last
                 within = (
-                    f"({key} < $after_key OR {key} IS NULL"
-                    f" OR ({key} = $after_key AND {record} > $after_id))"
+                    f"({key} < $after_key OR {key} IS NULL OR ({key} = $after_key AND {later}))"
                 )
             where.append(f"(cycle < $after_cycle OR (cycle = $after_cycle AND {within}))")
         # The expressions are this module's, never a request's.
@@ -299,9 +345,29 @@ class Scan:
             " FROM read_parquet($files, hive_partitioning = false)"
             f" WHERE {' AND '.join(where)}"
             f" ORDER BY cycle DESC, {self.sort} DESC NULLS LAST, {record}"
+            f"{', jurisdiction' if self.states else ''}"
             " LIMIT $limit"
         )
         return query, params
+
+    def cursor_after(self, last: Mapping[str, Any]) -> Cursor:
+        """Where a page of this scan ending in the row `last` ends."""
+        cycle: int = last["cycle"]
+        cursor = Cursor(
+            "",
+            last["date"],
+            last["source_record_id"],
+            cycle,
+            self.sort,
+            last["amount"] if self.sort == "amount" else None,
+        )
+        if not self.states:
+            return replace(cursor, build_id=self.builds[cycle])
+        every = {paths.FEDERAL: self.builds, **self.states}
+        read = {whose: builds[cycle] for whose, builds in every.items() if cycle in builds}
+        jurisdiction: str = last["jurisdiction"]
+        build_id = read.pop(jurisdiction)
+        return replace(cursor, build_id=build_id, jurisdiction=jurisdiction, others=read)
 
 
 def read_live_builds(pool: Pool, jurisdiction: str = paths.FEDERAL) -> dict[int, str]:
@@ -504,6 +570,7 @@ class ItemizedReader:
             if (
                 after.sort != sort
                 or after.cycle not in (None, cycle)
+                or after.jurisdiction is not None
                 or (isinstance(after.source_record_id, str) and table not in TEXT_KEYED)
             ):
                 raise BadCursor(cursor)
@@ -527,10 +594,17 @@ class ItemizedReader:
         )
 
     def donor_scan(
-        self, donor_id: int, *, cycle: int | None, cursor: str | None, limit: int = PAGE_SIZE
+        self,
+        donor_id: int,
+        *,
+        cycle: int | None,
+        cursor: str | None,
+        limit: int = PAGE_SIZE,
+        states: Collection["ItemizedReader"] = (),
     ) -> Scan:
-        """The scan for one page of the donor's contributions, in `cycle` or else in every live
-        cycle, after `cursor` if given: each cycle's `donor_id % 256` bucket, and nothing else.
+        """The scan for one page of the donor's contributions, here and in each of `states`, in
+        `cycle` or else in every live cycle, after `cursor` if given: each cycle's
+        `donor_id % 256` bucket, and nothing else.
 
         Raises `CycleNotLive`, `BadCursor`, or `BuildGone` for a cursor whose build is pruned.
         """
@@ -542,23 +616,20 @@ class ItemizedReader:
         ):
             # A recipient's cursor of the old format, or another cycle's.
             raise BadCursor(cursor)
-        if cycle is not None:
-            cycles = [cycle]
-        else:
-            cycles = list(self._live_builds())
-            if after is not None and after.cycle is not None:
-                # Read on, even if that cycle is no longer live.
-                cycles.append(after.cycle)
-        builds = self._builds(cycles, after)
+        readers = {reader._jurisdiction: reader for reader in (self, *states)}
+        begun = {} if after is None else after.builds(self._jurisdiction)
+        if not begun.keys() <= readers.keys():
+            raise BadCursor(cursor)
+        every: dict[str, dict[int, str]] = {}
         files: list[str] = []
-        for each, build_id in builds.items():
-            self._partition(each, build_id, after)
-            bucket = paths.local_path(
-                self._data_dir,
-                paths.silver_bucket(each, build_id, donor_id % paths.BUCKETS, self._jurisdiction),
-            )
-            # A cycle none of the bucket's donors gave in has no directory for it.
-            files += sorted(str(part) for part in bucket.glob("*.parquet"))
+        for jurisdiction, reader in readers.items():
+            read = reader._donor_builds(cycle, after, begun.get(jurisdiction))
+            if read:
+                every[jurisdiction] = read
+                files += reader._bucket_files(donor_id, read, after)
+        if cycle is not None and not every:
+            raise CycleNotLive(cycle)
+        builds = every.pop(self._jurisdiction, {})
         return Scan(
             files=files,
             where="donor_id = $value",
@@ -566,13 +637,55 @@ class ItemizedReader:
             after=after,
             builds=builds,
             limit=limit,
+            states=every,
         )
 
     def donor_contributions(
-        self, donor_id: int, *, cycle: int | None, cursor: str | None, limit: int = PAGE_SIZE
+        self,
+        donor_id: int,
+        *,
+        cycle: int | None,
+        cursor: str | None,
+        limit: int = PAGE_SIZE,
+        states: Collection["ItemizedReader"] = (),
     ) -> Page:
         """One page of the donor's contributions (`donor_scan`)."""
-        return self.read(self.donor_scan(donor_id, cycle=cycle, cursor=cursor, limit=limit))
+        return self.read(
+            self.donor_scan(donor_id, cycle=cycle, cursor=cursor, limit=limit, states=states)
+        )
+
+    def _donor_builds(
+        self, cycle: int | None, after: Cursor | None, begun: str | None
+    ) -> dict[int, str]:
+        """The builds of this jurisdiction a donor's walk still has to read, of `cycle` or of every
+        cycle, newest first: the live ones past the cursor's cycle, and in that cycle `begun`, the
+        one the walk was reading, live or not. A build published since in a jurisdiction the walk
+        was not reading there is left out, as its rows before the cursor would be."""
+        builds = {
+            each: build
+            for each, build in self._live_builds().items()
+            if cycle in (None, each)
+            and (after is None or after.cycle is None or each < after.cycle)
+        }
+        if after is not None and after.cycle is not None and begun is not None:
+            builds[after.cycle] = begun
+        return dict(sorted(builds.items(), reverse=True))
+
+    def _bucket_files(
+        self, donor_id: int, builds: Mapping[int, str], after: Cursor | None
+    ) -> list[str]:
+        """The parts of the donor's bucket in each of `builds`, which must be on the volume."""
+        files: list[str] = []
+        for cycle, build_id in builds.items():
+            self._partition(cycle, build_id, after)
+            bucket = paths.local_path(
+                self._data_dir,
+                paths.silver_bucket(cycle, build_id, donor_id % paths.BUCKETS, self._jurisdiction),
+            )
+            # A cycle none of the bucket's donors gave in has no directory for it, and a build
+            # whose donors are not resolved has none at all.
+            files += sorted(str(part) for part in bucket.glob("*.parquet"))
+        return files
 
     def _builds(self, cycles: list[int], after: Cursor | None) -> dict[int, str]:
         """The build to read each of `cycles` from, newest cycle first: the cursor's own for its
@@ -623,8 +736,9 @@ class ItemizedReader:
         """
         partition = self.partition(cycle, build_id, table)
         if not partition.is_dir():
-            if after is not None and (after.cycle, after.build_id) == (cycle, build_id):
-                raise BuildGone(build_id)
+            if after is not None and after.cycle == cycle:
+                if after.builds(self._jurisdiction).get(self._jurisdiction) == build_id:
+                    raise BuildGone(build_id)
             # gold.meta names a build the volume does not hold: not the caller's doing.
             raise FileNotFoundError(f"live silver partition missing: {partition}")
         return partition
@@ -667,8 +781,10 @@ class ItemizedReader:
             yield
         except duckdb.IOException:
             if after is not None and after.cycle is not None:
-                if not self.partition(after.cycle, after.build_id, table).is_dir():
-                    raise BuildGone(after.build_id) from None
+                for jurisdiction, build_id in after.builds(self._jurisdiction).items():
+                    key = paths.silver_partition(table, after.cycle, build_id, jurisdiction)
+                    if not paths.local_path(self._data_dir, key).is_dir():
+                        raise BuildGone(build_id) from None
             raise
 
     def read(self, scan: Scan) -> Page:
@@ -683,13 +799,5 @@ class ItemizedReader:
         rows = rows[: scan.limit]
         next_cursor = None
         if more:
-            last = rows[-1]
-            next_cursor = Cursor(
-                scan.builds[last["cycle"]],
-                last["date"],
-                last["source_record_id"],
-                last["cycle"],
-                scan.sort,
-                last["amount"] if scan.sort == "amount" else None,
-            ).encode()
+            next_cursor = scan.cursor_after(rows[-1]).encode()
         return Page(rows, next_cursor)

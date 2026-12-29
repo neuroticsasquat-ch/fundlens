@@ -152,9 +152,17 @@ def put_state_build(
                 marks = ", ".join("?" for _ in row)
                 con.execute(f"INSERT INTO {table} ({names}) VALUES ({marks})", list(row.values()))
             part = work / f"{table}.parquet"
-            con.execute(f"COPY {table} TO '{part}' (FORMAT parquet)")
-            key = f"{paths.silver_partition(table, 2024, build_id, 'XX')}/{paths.part(0)}"
-            store.put(key, part.read_bytes())
+            prefix = paths.silver_partition(table, 2024, build_id, "XX")
+            # A resolved build's gifts are in their donors' buckets (`resolve.crosswalk`).
+            buckets = {row.get("donor_id", 0) % paths.BUCKETS for row in rows if "donor_id" in row}
+            for where, directory in [
+                (f"donor_id % {paths.BUCKETS} = {b}", paths.silver_bucket(2024, build_id, b, "XX"))
+                for b in sorted(buckets)
+            ] or [("true", prefix)]:
+                con.execute(
+                    f"COPY (SELECT * FROM {table} WHERE {where}) TO '{part}' (FORMAT parquet)"
+                )
+                store.put(f"{directory}/{paths.part(0)}", part.read_bytes())
     now = paths.parse_build_id(build_id)
     markers.write(
         "transformed",
@@ -899,15 +907,16 @@ def test_massachusetts_leaves_every_federal_table_as_it_was(ma_gold: str, tmp_pa
     assert result.exit_code == 0, result.output
 
 
-# A donor of `XX` alone, and a federal donor's gift there: more than any spelling of theirs has.
+# A donor of `XX` alone, and a federal donor's gifts there: more than any spelling of theirs has.
 STATE_ONLY_DONOR = 900_000_001
-JOINED_GIFT = Decimal(50_000)
+JOINED_GIFTS = (Decimal(50_000), Decimal(25))
+JOINED_TOTAL = sum(JOINED_GIFTS)
 
 
 @dataclass(frozen=True)
 class Joined:
     """`XX`'s build loaded into `gold_build` with its gifts resolved, beside the federal `gold`
-    without it: one gift is a federal donor's, `donor_id`, one another's."""
+    without it: two gifts are a federal donor's, `donor_id`, and one another's."""
 
     conninfo: str
     data_dir: Path
@@ -915,44 +924,72 @@ class Joined:
 
 
 @pytest.fixture(scope="module")
-def joined(
+def joined_state(
     federal_live: Snapshot, migrated_template: str, tmp_path_factory: pytest.TempPathFactory
-) -> Iterator[Joined]:
-    """For the tests that only read it."""
+) -> Iterator[Snapshot]:
+    """`federal_live`, then `XX`'s build loaded with donors. The federal donor's second gift there
+    has the record id and date of one of their federal gifts."""
 
     def steps(env: pytest.MonkeyPatch) -> None:
         register_state(env)
         env.setenv("DUCKDB_MEMORY_LIMIT", MEMORY_LIMIT)
         get_settings.cache_clear()
         [top] = rows(get_settings().database_url, TOP_FEDERAL_DONOR)
+        silver = paths.silver_partition("contribution", 2024, BUILD)
+        files = paths.local_path(get_settings().data_dir, silver) / "**" / "*.parquet"
+        twin = duckdb.execute(
+            "SELECT source_record_id, date FROM read_parquet(?, hive_partitioning = false)"
+            " WHERE donor_id = ? ORDER BY date DESC, source_record_id LIMIT 1",
+            [str(files), top["donor_id"]],
+        ).fetchone()
+        assert twin is not None
         tables = state_rows("ACME")
-        for gift, donor_id, amount in zip(
-            tables["contribution"],
-            (top["donor_id"], STATE_ONLY_DONOR),
-            (JOINED_GIFT, Decimal(600)),
-            strict=True,
-        ):
-            gift |= {
-                "donor_id": donor_id,
-                "amount": amount,
-                "contributor_name": f"Spelling of the State, {donor_id}",
-            }
+        gift = tables["contribution"][0] | {"contributor_name": "Spelling of the State"}
+        theirs = gift | {"donor_id": top["donor_id"]}
+        tables["contribution"] = [
+            theirs | {"amount": JOINED_GIFTS[0]},
+            theirs | {"amount": JOINED_GIFTS[1], "source_record_id": twin[0], "date": twin[1]},
+            gift
+            | {
+                "source_record_id": 2,
+                "donor_id": STATE_ONLY_DONOR,
+                "contributor_key": "XX KEY 2",
+                "amount": Decimal(600),
+            },
+        ]
         put_state_build(
             R2.from_settings(get_settings()), tables, tmp_path_factory.mktemp("joined-silver")
         )
         result = load_state()
         assert result.exit_code == 0, result.output
 
-    for snapshot in build_snapshot(
+    yield from build_snapshot(
         "joined-gold",
         tmp_path_factory,
         template=migrated_template,
         steps=steps,
         parent=federal_live,
-    ):
-        with scratch_database(template=snapshot.database) as conninfo:
-            [top] = rows(conninfo, TOP_FEDERAL_DONOR)
-            yield Joined(conninfo, snapshot.data_dir, top["donor_id"])
+    )
+
+
+@pytest.fixture(scope="module")
+def joined(joined_state: Snapshot) -> Iterator[Joined]:
+    """For the tests that only read it."""
+    with scratch_database(template=joined_state.database) as conninfo:
+        [top] = rows(conninfo, TOP_FEDERAL_DONOR)
+        yield Joined(conninfo, joined_state.data_dir, top["donor_id"])
+
+
+@pytest.fixture(scope="module")
+def joined_client(joined: Joined, joined_state: Snapshot) -> Iterator[TestClient]:
+    """The API over `joined_state` once its load is live, a page of its gifts three rows."""
+    with pytest.MonkeyPatch.context() as patch:
+        register_state(patch)
+        with scratch_database(template=joined_state.database) as conninfo:
+            swap(conninfo)
+            with api(conninfo, joined.data_dir) as client:
+                cast(FastAPI, client.app).dependency_overrides[get_page_size] = lambda: 3
+                yield client
 
 
 def test_a_joined_donors_split_sums_to_their_total_and_keeps_the_federal_part(
@@ -966,7 +1003,7 @@ def test_a_joined_donors_split_sums_to_their_total_and_keeps_the_federal_part(
         for row in rows(joined.conninfo, f"SELECT * FROM gold_build.donor_jurisdiction {where}")
     }
 
-    assert split == {"US": alone["total_all_cycles"], "XX": JOINED_GIFT}
+    assert split == {"US": alone["total_all_cycles"], "XX": JOINED_TOTAL}
     assert both["total_all_cycles"] == sum(split.values())
     # Only what counts their giving moves: the name federal pages show does not.
     assert {column for column in both if both[column] != alone[column]} == {
@@ -999,9 +1036,76 @@ def test_a_states_top_donor_lists_fill_once_its_gifts_have_donors(joined: Joined
             f"SELECT donor_id, amount FROM gold_build.{table} WHERE {where} ORDER BY rank",
         )
         assert [tuple(row.values()) for row in listed] == [
-            (joined.donor_id, JOINED_GIFT),
+            (joined.donor_id, JOINED_TOTAL),
             (STATE_ONLY_DONOR, Decimal(600)),
         ], table
+
+
+def test_a_donor_of_both_has_their_split_and_each_recipients_jurisdiction(
+    joined: Joined, joined_client: TestClient
+) -> None:
+    donor = answer(joined_client, f"/v1/donors/{joined.donor_id}")
+
+    [federal, state] = donor["jurisdictions"]
+    assert (federal["jurisdiction"], state) == (
+        "US",
+        {
+            "jurisdiction": "XX",
+            "amount": float(JOINED_TOTAL),
+            "contribution_count": len(JOINED_GIFTS),
+        },
+    )
+    assert donor["total_all_cycles"] == federal["amount"] + state["amount"]
+    # The fixture is one cycle, so a cycle's figures are the jurisdiction's.
+    assert donor["cycles"] == [{"cycle": 2024} | split for split in donor["jurisdictions"]]
+    given = {split["jurisdiction"]: 0.0 for split in donor["jurisdictions"]}
+    for recipient in donor["top_recipients"]:
+        given[recipient["jurisdiction"]] += recipient["amount"]
+        assert recipient["recipient_id"].startswith("XX-") == (recipient["jurisdiction"] == "XX")
+    assert given == {split["jurisdiction"]: split["amount"] for split in donor["jurisdictions"]}
+
+
+def test_a_donor_of_one_jurisdiction_has_one_split(
+    joined: Joined, joined_client: TestClient
+) -> None:
+    [federal_only] = rows(
+        joined.conninfo,
+        "SELECT donor_id FROM gold.donor WHERE total_all_cycles > 0"
+        f" AND donor_id <> {joined.donor_id} ORDER BY donor_id LIMIT 1",
+    )
+    for donor_id, jurisdiction in ((federal_only["donor_id"], "US"), (STATE_ONLY_DONOR, "XX")):
+        donor = answer(joined_client, f"/v1/donors/{donor_id}")
+
+        [split] = donor["jurisdictions"]
+        assert (split["jurisdiction"], split["amount"]) == (jurisdiction, donor["total_all_cycles"])
+        assert {row["jurisdiction"] for row in donor["top_recipients"]} == {jurisdiction}
+        gifts = answer(joined_client, f"/v1/donors/{donor_id}/contributions")["contributions"]
+        assert {gift["jurisdiction"] for gift in gifts} == {jurisdiction}
+
+
+def test_a_donors_gifts_page_across_both_jurisdictions(
+    joined: Joined, joined_client: TestClient
+) -> None:
+    url = f"/v1/donors/{joined.donor_id}/contributions"
+    gifts: list[dict[str, Any]] = []
+    page: dict[str, Any] = {"next_cursor": None}
+    while not gifts or page["next_cursor"]:
+        cursor = {"cursor": page["next_cursor"]} if gifts else {}
+        page = answer(joined_client, url, **cursor)
+        gifts += page["contributions"]
+
+    donor = answer(joined_client, f"/v1/donors/{joined.donor_id}")
+    assert len(gifts) > 3
+    for split in donor["jurisdictions"]:
+        theirs = [g for g in gifts if g["jurisdiction"] == split["jurisdiction"]]
+        assert len(theirs) == split["contribution_count"]
+        assert sum(g["amount"] for g in theirs) == split["amount"]
+    # Newest first whoever it was reported to; the two gifts of one id and date, by jurisdiction.
+    assert [g["date"] for g in gifts] == sorted((g["date"] for g in gifts), reverse=True)
+    ids = [g["source_record_id"] for g in gifts]
+    [twin] = {each for each in ids if ids.count(each) == 2}
+    at = ids.index(twin)
+    assert [g["jurisdiction"] for g in gifts[at : at + 2]] == ["US", "XX"]
 
 
 # What no state has, and what Massachusetts' build does not hold until its spending is loaded.

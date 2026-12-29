@@ -224,7 +224,8 @@ export interface paths {
         /**
          * Get Donor Contributions
          * @description Every contribution the donor made under each of their name, employer and address
-         *     variants, in `cycle` or in every cycle, newest cycle first and newest first within it.
+         *     variants, federal and state, in `cycle` or in every cycle, newest cycle first and newest first
+         *     within it.
          */
         get: operations["get_donor_contributions_v1_donors__donor_id__contributions_get"];
         put?: never;
@@ -700,6 +701,8 @@ export interface components {
             image_num: string | null;
             /** Is Self Funding */
             is_self_funding: boolean;
+            /** Jurisdiction */
+            jurisdiction: string;
             /** Memo Text */
             memo_text: string | null;
             /** Recipient Committee Id */
@@ -828,8 +831,8 @@ export interface components {
         /**
          * Donor
          * @description A donor page: `gold.donor`, every name, employer and address variant resolved into one
-         *     (spec §6), a row per jurisdiction and cycle, newest cycle first, and whom they gave most
-         *     to.
+         *     (spec §6), their total split by jurisdiction, a row per jurisdiction and cycle, newest cycle
+         *     first, and whom they gave most to in any.
          */
         Donor: {
             /** City */
@@ -846,6 +849,8 @@ export interface components {
             employer: string | null;
             /** First Cycle */
             first_cycle: number;
+            /** Jurisdictions */
+            jurisdictions: components["schemas"]["DonorJurisdiction"][];
             /** Last Cycle */
             last_cycle: number;
             /** Occupation */
@@ -874,6 +879,18 @@ export interface components {
             jurisdiction: string;
         };
         /**
+         * DonorJurisdiction
+         * @description `gold.donor_jurisdiction`: a donor's counted money in one jurisdiction, over every cycle.
+         */
+        DonorJurisdiction: {
+            /** Amount */
+            amount: number;
+            /** Contribution Count */
+            contribution_count: number;
+            /** Jurisdiction */
+            jurisdiction: string;
+        };
+        /**
          * DonorTopRecipient
          * @description `gold.donor_top_recipient`: one of the 100 a donor gave most to, over every cycle: a
          *     candidate, for a gift to a committee raising for one, else the committee.
@@ -881,6 +898,8 @@ export interface components {
         DonorTopRecipient: {
             /** Amount */
             amount: number;
+            /** Jurisdiction */
+            jurisdiction: string;
             /** Name */
             name: string | null;
             /** Rank */
@@ -1893,6 +1912,7 @@ export type DatasetTable = components['schemas']['DatasetTable'];
 export type Debt = components['schemas']['Debt'];
 export type Donor = components['schemas']['Donor'];
 export type DonorCycle = components['schemas']['DonorCycle'];
+export type DonorJurisdiction = components['schemas']['DonorJurisdiction'];
 export type DonorTopRecipient = components['schemas']['DonorTopRecipient'];
 export type GiftSize = components['schemas']['GiftSize'];
 export type GiftSizeBucket = components['schemas']['GiftSizeBucket'];

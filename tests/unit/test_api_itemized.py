@@ -2,6 +2,7 @@
 `donor_id`, NULL until donors are resolved; and a backfill-pending table a live build lacks."""
 
 import base64
+import shutil
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -10,7 +11,14 @@ import duckdb
 import pytest
 
 from fundlens import paths
-from fundlens.api.itemized import COLUMNS, BadCursor, Cursor, ItemizedReader
+from fundlens.api.itemized import (
+    COLUMNS,
+    BadCursor,
+    BuildGone,
+    Cursor,
+    CycleNotLive,
+    ItemizedReader,
+)
 
 BUILD = "20261030T030000Z"
 
@@ -27,6 +35,13 @@ def test_an_amount_cursor_round_trips(amount: Decimal | None) -> None:
     cursor = Cursor(BUILD, date(2024, 3, 1), 4240400000000000001, 2024, "amount", amount)
 
     assert Cursor.decode(cursor.encode()) == cursor
+
+
+def test_a_cursor_of_several_jurisdictions_round_trips() -> None:
+    cursor = Cursor(BUILD, None, 7, 2024, jurisdiction="XX", others={"US": BUILD})
+
+    assert Cursor.decode(cursor.encode()) == cursor
+    assert cursor.builds("US") == {"US": BUILD, "XX": BUILD}
 
 
 def test_a_cursor_issued_before_it_carried_a_cycle_still_reads() -> None:
@@ -64,6 +79,14 @@ def test_a_cursor_is_url_safe() -> None:
         ),
         # A build id that is not YYYYMMDDTHHMMSSZ: it would name a path outside silver.
         Cursor("../../etc", None, 1).encode(),
+        Cursor(BUILD, None, 1, 2024, jurisdiction="US", others={"XX": "../../etc"}).encode(),
+        # So would a jurisdiction that is no two letters; and one with two builds is no walk's.
+        Cursor(BUILD, None, 1, 2024, jurisdiction="../etc").encode(),
+        Cursor(BUILD, None, 1, 2024, jurisdiction="US", others={"../etc": BUILD}).encode(),
+        Cursor(BUILD, None, 1, 2024, jurisdiction="US", others={"US": BUILD}).encode(),
+        # No cycle, or builds that are no object.
+        Cursor(BUILD, None, 1, jurisdiction="US").encode(),
+        base64.urlsafe_b64encode(b'["20261030T030000Z",null,"1",2024,"date","US",[]]').decode(),
     ],
 )
 def test_a_cursor_we_did_not_issue_is_refused(token: str) -> None:
@@ -236,3 +259,117 @@ def test_an_independent_expenditure_has_its_source_file_payee_and_purpose(
 
     assert (page_row["source_file"], page_row["payee_name"], page_row["purpose"]) == expected
     reader.close()
+
+
+DONOR = 42
+LATER_BUILD = "20261106T030000Z"
+
+
+def write_gifts(
+    data_dir: Path,
+    jurisdiction: str,
+    cycle: int,
+    gifts: list[tuple[int, date | None]],
+    build_id: str = BUILD,
+) -> None:
+    """`DONOR`'s gifts, `(source_record_id, date)`, in their bucket of a resolved build."""
+    bucket = paths.local_path(
+        data_dir, paths.silver_bucket(cycle, build_id, DONOR % paths.BUCKETS, jurisdiction)
+    )
+    bucket.mkdir(parents=True)
+    types = {"cycle": "INTEGER", "source_record_id": "BIGINT", "date": "DATE", "donor_id": "BIGINT"}
+    with duckdb.connect() as con:
+        con.execute(
+            "CREATE TABLE gift"
+            f" ({', '.join(f'{column} {types.get(column, "VARCHAR")}' for column in COLUMNS)})"
+        )
+        con.executemany(
+            "INSERT INTO gift (cycle, jurisdiction, source_record_id, date, donor_id)"
+            " VALUES (?, ?, ?, ?, ?)",
+            [(cycle, jurisdiction, record, day, DONOR) for record, day in gifts],
+        )
+        con.execute(f"COPY gift TO '{bucket / paths.part(0)}' (FORMAT parquet)")
+
+
+@pytest.fixture
+def giving(tmp_path: Path) -> Path:
+    """A donor's gifts in two jurisdictions, whose ids and dates coincide: in 2024 both have a
+    record 5 of March 1 and a record 9 of no date, and only `XX` has any in 2022."""
+    march = date(2024, 3, 1)
+    write_gifts(tmp_path, "US", 2024, [(5, march), (9, None), (1, date(2024, 1, 1))])
+    write_gifts(tmp_path, "XX", 2024, [(5, march), (9, None), (2, date(2024, 2, 1))])
+    write_gifts(tmp_path, "XX", 2022, [(5, date(2022, 3, 1))])
+    return tmp_path
+
+
+WALKED = [
+    (2024, "US", 5),
+    (2024, "XX", 5),
+    (2024, "XX", 2),
+    (2024, "US", 1),
+    (2024, "US", 9),
+    (2024, "XX", 9),
+    (2022, "XX", 5),
+]
+
+
+def test_a_donors_walk_crosses_jurisdictions_and_a_publish_moves_no_row_of_it(giving: Path) -> None:
+    federal_live = {2024: BUILD}
+    state_live = {2024: BUILD, 2022: BUILD}
+    federal = ItemizedReader(giving, lambda: federal_live)
+    states = [federal.of_state("XX", lambda: state_live)]
+    # A newer build of each, live from the second page on: none of its gifts are the walk's.
+    for jurisdiction in ("US", "XX"):
+        write_gifts(giving, jurisdiction, 2024, [(77, date(2024, 1, 15))], LATER_BUILD)
+
+    walked: list[tuple[int, str, int]] = []
+    cursor: str | None = None
+    while True:
+        page = federal.donor_contributions(DONOR, cycle=None, cursor=cursor, limit=1, states=states)
+        walked += [(r["cycle"], r["jurisdiction"], r["source_record_id"]) for r in page.rows]
+        federal_live[2024] = state_live[2024] = LATER_BUILD
+        cursor = page.next_cursor
+        if cursor is None:
+            break
+
+    assert walked == WALKED
+    only = federal.donor_contributions(DONOR, cycle=2022, cursor=None, states=states)
+    assert [row["jurisdiction"] for row in only.rows] == ["XX"]
+    with pytest.raises(CycleNotLive):
+        federal.donor_contributions(DONOR, cycle=2020, cursor=None, states=states)
+    federal.close()
+
+
+def test_a_donors_walk_begun_before_a_state_was_live_goes_on(giving: Path) -> None:
+    federal = ItemizedReader(giving, lambda: {2024: BUILD})
+    state = federal.of_state("XX", lambda: {2024: BUILD, 2022: BUILD})
+
+    first = federal.donor_contributions(DONOR, cycle=None, cursor=None, limit=1)
+    rest = federal.donor_contributions(DONOR, cycle=None, cursor=first.next_cursor, states=[state])
+
+    # The cycle it was in as it began, the state's gifts there left out, then every older one.
+    assert [(r["cycle"], r["jurisdiction"], r["source_record_id"]) for r in rest.rows] == [
+        (2024, "US", 1),
+        (2024, "US", 9),
+        (2022, "XX", 5),
+    ]
+    federal.close()
+
+
+def test_a_donors_cursor_is_gone_with_any_build_it_reads_and_is_no_other_routes(
+    giving: Path,
+) -> None:
+    federal = ItemizedReader(giving, lambda: {2024: BUILD})
+    state = federal.of_state("XX", lambda: {2024: BUILD})
+    first = federal.donor_contributions(DONOR, cycle=None, cursor=None, limit=1, states=[state])
+
+    with pytest.raises(BadCursor):
+        federal.contributions(2024, "recipient_committee_id", "C1", cursor=first.next_cursor)
+    # Of a state this API does not have.
+    with pytest.raises(BadCursor):
+        federal.donor_contributions(DONOR, cycle=None, cursor=first.next_cursor)
+
+    shutil.rmtree(state.partition(2024, BUILD))
+    with pytest.raises(BuildGone):
+        federal.donor_contributions(DONOR, cycle=None, cursor=first.next_cursor, states=[state])
+    federal.close()

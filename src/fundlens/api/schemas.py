@@ -735,7 +735,10 @@ class Contribution(BaseModel):
     reported."""
 
     cycle: int
-    # FEC's SUB_ID, as a string: its 19 digits are past what a JSON number holds exactly.
+    # Whose regulator it was reported to: `US`, or a state's two letters.
+    jurisdiction: str
+    # The regulator's own id, FEC's SUB_ID, as a string: its 19 digits are past what a JSON number
+    # holds exactly. Two jurisdictions' may coincide.
     source_record_id: str
     # None for a filing whose date FEC could not parse.
     date: date | None
@@ -858,6 +861,15 @@ class OperatingExpenditurePage(BaseModel):
     next_cursor: str | None
 
 
+class DonorJurisdiction(BaseModel):
+    """`gold.donor_jurisdiction`: a donor's counted money in one jurisdiction, over every cycle."""
+
+    # `US`, or a state's two letters.
+    jurisdiction: str
+    amount: float
+    contribution_count: int
+
+
 class DonorCycle(BaseModel):
     """`gold.donor_cycle`: a donor's counted money in one jurisdiction and cycle."""
 
@@ -873,6 +885,8 @@ class DonorTopRecipient(BaseModel):
     candidate, for a gift to a committee raising for one, else the committee."""
 
     rank: int
+    # The recipient's: `US`, or a state's two letters.
+    jurisdiction: str
     recipient_kind: Literal["candidate", "committee"]
     recipient_id: str
     name: str | None
@@ -881,8 +895,8 @@ class DonorTopRecipient(BaseModel):
 
 class Donor(BaseModel):
     """A donor page: `gold.donor`, every name, employer and address variant resolved into one
-    (spec §6), a row per jurisdiction and cycle, newest cycle first, and whom they gave most
-    to."""
+    (spec §6), their total split by jurisdiction, a row per jurisdiction and cycle, newest cycle
+    first, and whom they gave most to in any."""
 
     donor_id: int
     # Each the variant with the most counted money (spec §6.7).
@@ -893,11 +907,14 @@ class Donor(BaseModel):
     state: str | None
     zip5: str | None
     # Their own money as a candidate included; a donor known only from JFC attributions has $0.
+    # What `jurisdictions` adds up to.
     total_all_cycles: float
     first_cycle: int
     last_cycle: int
     # How many name/address/employer variants were resolved into this donor.
     contributor_key_count: int
+    # Federal first, then each state they gave in, by code.
+    jurisdictions: list[DonorJurisdiction]
     cycles: list[DonorCycle]
     top_recipients: list[DonorTopRecipient]
 

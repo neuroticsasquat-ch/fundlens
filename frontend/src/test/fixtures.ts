@@ -1025,6 +1025,7 @@ export const contribution = (
     Partial<Contribution>,
 ): Contribution => ({
   cycle: 2024,
+  jurisdiction: "US",
   recipient_committee_id: "C00800103",
   candidate_id: "S4MD00103",
   donor_id: null,
@@ -1121,6 +1122,7 @@ export const DONOR_MARLOWE: Donor = {
   first_cycle: 2022,
   last_cycle: 2024,
   contributor_key_count: 4,
+  jurisdictions: [{ jurisdiction: "US", amount: 29000, contribution_count: 7 }],
   cycles: [
     { jurisdiction: "US", cycle: 2024, amount: 23200, contribution_count: 5 },
     { jurisdiction: "US", cycle: 2022, amount: 5800, contribution_count: 2 },
@@ -1132,6 +1134,7 @@ export const DONOR_MARLOWE: Donor = {
     ["candidate", "H4MD05107", "DRISCOLL, PETER", 3300],
   ].map(([recipient_kind, recipient_id, name, amount], index) => ({
     rank: index + 1,
+    jurisdiction: "US",
     recipient_kind: recipient_kind as "candidate" | "committee",
     recipient_id: String(recipient_id),
     name: String(name),

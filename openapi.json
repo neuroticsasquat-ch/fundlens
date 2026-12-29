@@ -1171,6 +1171,10 @@
             "title": "Is Self Funding",
             "type": "boolean"
           },
+          "jurisdiction": {
+            "title": "Jurisdiction",
+            "type": "string"
+          },
           "memo_text": {
             "anyOf": [
               {
@@ -1215,6 +1219,7 @@
         },
         "required": [
           "cycle",
+          "jurisdiction",
           "source_record_id",
           "date",
           "amount",
@@ -1561,7 +1566,7 @@
         "type": "object"
       },
       "Donor": {
-        "description": "A donor page: `gold.donor`, every name, employer and address variant resolved into one\n(spec \u00a76), a row per jurisdiction and cycle, newest cycle first, and whom they gave most\nto.",
+        "description": "A donor page: `gold.donor`, every name, employer and address variant resolved into one\n(spec \u00a76), their total split by jurisdiction, a row per jurisdiction and cycle, newest cycle\nfirst, and whom they gave most to in any.",
         "properties": {
           "city": {
             "anyOf": [
@@ -1614,6 +1619,13 @@
           "first_cycle": {
             "title": "First Cycle",
             "type": "integer"
+          },
+          "jurisdictions": {
+            "items": {
+              "$ref": "#/components/schemas/DonorJurisdiction"
+            },
+            "title": "Jurisdictions",
+            "type": "array"
           },
           "last_cycle": {
             "title": "Last Cycle",
@@ -1676,6 +1688,7 @@
           "first_cycle",
           "last_cycle",
           "contributor_key_count",
+          "jurisdictions",
           "cycles",
           "top_recipients"
         ],
@@ -1711,12 +1724,40 @@
         "title": "DonorCycle",
         "type": "object"
       },
+      "DonorJurisdiction": {
+        "description": "`gold.donor_jurisdiction`: a donor's counted money in one jurisdiction, over every cycle.",
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "number"
+          },
+          "contribution_count": {
+            "title": "Contribution Count",
+            "type": "integer"
+          },
+          "jurisdiction": {
+            "title": "Jurisdiction",
+            "type": "string"
+          }
+        },
+        "required": [
+          "jurisdiction",
+          "amount",
+          "contribution_count"
+        ],
+        "title": "DonorJurisdiction",
+        "type": "object"
+      },
       "DonorTopRecipient": {
         "description": "`gold.donor_top_recipient`: one of the 100 a donor gave most to, over every cycle: a\ncandidate, for a gift to a committee raising for one, else the committee.",
         "properties": {
           "amount": {
             "title": "Amount",
             "type": "number"
+          },
+          "jurisdiction": {
+            "title": "Jurisdiction",
+            "type": "string"
           },
           "name": {
             "anyOf": [
@@ -1748,6 +1789,7 @@
         },
         "required": [
           "rank",
+          "jurisdiction",
           "recipient_kind",
           "recipient_id",
           "name",
@@ -6107,7 +6149,7 @@
     },
     "/v1/donors/{donor_id}/contributions": {
       "get": {
-        "description": "Every contribution the donor made under each of their name, employer and address\nvariants, in `cycle` or in every cycle, newest cycle first and newest first within it.",
+        "description": "Every contribution the donor made under each of their name, employer and address\nvariants, federal and state, in `cycle` or in every cycle, newest cycle first and newest first\nwithin it.",
         "operationId": "get_donor_contributions_v1_donors__donor_id__contributions_get",
         "parameters": [
           {

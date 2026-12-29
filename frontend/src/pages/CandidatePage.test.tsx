@@ -66,6 +66,7 @@ function twoCycles() {
         contributions: [
           {
             cycle: Number(cycle),
+            jurisdiction: "US",
             source_record_id: cycle,
             date: `${cycle}-06-01`,
             amount: 100,
