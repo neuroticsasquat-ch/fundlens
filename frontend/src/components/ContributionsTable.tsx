@@ -47,7 +47,8 @@ function ContributionsTable({
     <PagedTable
       query={query}
       rowsOf={contributionsOf}
-      rowKey={(row) => row.source_record_id}
+      // Record ids are each regulator's own, and a donor's gifts come from several.
+      rowKey={(row) => `${row.jurisdiction}-${row.source_record_id}`}
       columns={columns}
       noun={NOUN}
       emptyMessage={emptyMessage}

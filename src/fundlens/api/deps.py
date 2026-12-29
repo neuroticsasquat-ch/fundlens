@@ -1,6 +1,6 @@
 """Request dependencies: what a route is handed instead of reaching into `app.state`."""
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from typing import Annotated
 
 from fastapi import Depends, Request
@@ -45,6 +45,11 @@ def get_itemized_of(
     return of
 
 
+def get_state_itemized(request: Request) -> Collection[ItemizedReader]:
+    """Each state's itemized reader, for what a donor gave in every jurisdiction."""
+    return request.app.state.state_itemized.values()
+
+
 def get_dataset(request: Request) -> DatasetIndex:
     return request.app.state.dataset
 
@@ -59,5 +64,6 @@ Conn = Annotated[Connection[TupleRow], Depends(get_conn)]
 AppSettings = Annotated[Settings, Depends(get_app_settings)]
 Itemized = Annotated[ItemizedReader, Depends(get_itemized)]
 ItemizedOf = Annotated[Callable[[str], ItemizedReader], Depends(get_itemized_of)]
+StateItemized = Annotated[Collection[ItemizedReader], Depends(get_state_itemized)]
 DatasetDep = Annotated[DatasetIndex, Depends(get_dataset)]
 PageSize = Annotated[int, Depends(get_page_size)]

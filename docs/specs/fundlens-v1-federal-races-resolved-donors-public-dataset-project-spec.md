@@ -338,7 +338,7 @@ Top-N = 100 everywhere. All aggregates net refunds. "No on-request aggregation":
 | `GET /v1/dataset` | list of snapshots from the public bucket manifest (NEU-2066: each finished snapshot's `manifest.json`, newest first, and the snapshot `latest/` holds; §9) |
 | `GET /healthz` | Postgres + silver volume reachable |
 
-Donor routes, built by NEU-2052 (`api/routers/donors.py`): a `donor_id` in `gold.donor_redirect` answers `GET /v1/donors/{id}` and `…/contributions` with a cacheable 301 to the id it became, the rest of the path and the query kept. `…/contributions` takes `cycle` optionally: without it the walk reads the donor's bucket of every live cycle, one directory per cycle, newest cycle first, and the cursor carries the cycle of its last row, so a page may end one cycle and start the next. Every `/contributions` row carries its `cycle`.
+Donor routes, built by NEU-2052 (`api/routers/donors.py`): a `donor_id` in `gold.donor_redirect` answers `GET /v1/donors/{id}` and `…/contributions` with a cacheable 301 to the id it became, the rest of the path and the query kept. `…/contributions` takes `cycle` optionally: without it the walk reads the donor's bucket of every live cycle, one directory per cycle, newest cycle first, and the cursor carries the cycle of its last row, so a page may end one cycle and start the next. It reads every jurisdiction's gifts (state foundation spec §3.4). Every `/contributions` row carries its `cycle`.
 
 A candidate alias in `gold.candidate_redirect` (NEU-2127) answers `GET /v1/candidates/{id}` and `…/contributions` the same way: a cacheable 301 to the id it is an alias of, the rest of the path and the query kept.
 
