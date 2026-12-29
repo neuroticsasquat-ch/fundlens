@@ -38,7 +38,8 @@ A `merge` of a cluster or a `split` of a pair leaves things as they are, and so 
 **Client.** The model is reached through `Client`, one chat completion per candidate:
 `DeepInfraClient` posts to DeepInfra's OpenAI-compatible endpoint, and the tests hand in a fake.
 Requests go out `batch_size` at a time, concurrently; each batch's verdicts are written as soon as
-it returns, and its tokens, cost and latency are logged.
+it returns, and its tokens, cost and latency are logged. `ask_in_batches` is that much alone, for a
+caller that keeps its verdicts elsewhere (`join_check`).
 """
 
 import json
@@ -99,6 +100,15 @@ Decision = Literal["merge", "split", "unsure"]
 
 class AdjudicationError(Exception):
     """Every request of a batch failed: the endpoint, the key or the model is wrong."""
+
+
+class RequestFailed(RuntimeError):
+    """The model gave no reply to one `Ask`. `reason` is what went wrong without the provider's
+    error body, which can quote the request, and so a donor's name, back."""
+
+    def __init__(self, reason: str, body: str = "") -> None:
+        super().__init__(f"adjudication request failed: {reason}{body and f': {body}'}")
+        self.reason = reason
 
 
 @dataclass(frozen=True)
@@ -412,22 +422,22 @@ class DeepInfraClient:
                 "temperature": 0,
             }
         ).encode()
-        failure = ""
+        failure = RequestFailed("not sent")
         for attempt in range(1, ATTEMPTS + 1):
             try:
                 response = self._post(self._url, self._headers, body)
             # `URLError`, a timeout and a dropped connection (`RemoteDisconnected`) alike.
             except OSError as exc:
-                failure = f"no answer: {exc}"
+                failure = RequestFailed(f"no answer: {exc}")
             else:
                 if response.status == 200:
                     return _reply(response.body)
-                failure = f"HTTP {response.status}: {response.body[:200]!r}"
+                failure = RequestFailed(f"HTTP {response.status}", repr(response.body[:200]))
                 if response.status != 429 and response.status < 500:
                     break
             if attempt < ATTEMPTS:
                 self._sleep(RETRY_SECONDS * attempt)
-        raise RuntimeError(f"adjudication request failed: {failure}")
+        raise failure
 
 
 def _reply(body: bytes) -> Reply:
@@ -501,21 +511,38 @@ class Candidate:
     probability: float | None
     a: tuple[Record, ...]
     b: tuple[Record, ...]
+    # A key whose record is listed whatever its dollars (`listed`).
+    pinned: str | None = None
 
     def keys(self) -> frozenset[str]:
         return frozenset(record.contributor_key for record in (*self.a, *self.b))
 
 
-def _table(records: Sequence[Record]) -> str:
-    ranked = sorted(records, key=lambda r: (-r.amount, r.contributor_key))
-    shown, rest = ranked[:MAX_RECORDS_PER_SIDE], ranked[MAX_RECORDS_PER_SIDE:]
+def name_of(record: Record) -> str:
+    """The normalized name in a record's contributor key."""
+    return record.contributor_key.split("|", 1)[0]
+
+
+def listed(
+    records: Sequence[Record], pinned: str | None = None
+) -> tuple[list[Record], list[Record]]:
+    """One side's records as a reader is shown them, the most dollars first, and those past
+    `MAX_RECORDS_PER_SIDE`, which are only summed. The record of the key `pinned`, if the side
+    holds it, comes first of all."""
+    ranked = sorted(
+        records, key=lambda r: (r.contributor_key != pinned, -r.amount, r.contributor_key)
+    )
+    return ranked[:MAX_RECORDS_PER_SIDE], ranked[MAX_RECORDS_PER_SIDE:]
+
+
+def _table(records: Sequence[Record], pinned: str | None) -> str:
+    shown, rest = listed(records, pinned)
     lines = [
         "| name | city | state | ZIP | employer | occupation | contributions | dollars |",
         "|---|---|---|---|---|---|---|---|",
     ]
     for r in shown:
-        name = r.contributor_key.split("|", 1)[0]
-        cells = (name, r.city, r.state, r.zip5, r.employer, r.occupation)
+        cells = (name_of(r), r.city, r.state, r.zip5, r.employer, r.occupation)
         lines.append(
             "| "
             + " | ".join(cell or "" for cell in cells)
@@ -531,7 +558,8 @@ def _table(records: Sequence[Record]) -> str:
 
 def ask_for(candidate: Candidate, prompt: Prompt) -> Ask:
     """The chat that puts `candidate` to the model: the prompt, then the two sides' records."""
-    user = f"Group A\n\n{_table(candidate.a)}\n\nGroup B\n\n{_table(candidate.b)}\n"
+    a, b = (_table(side, candidate.pinned) for side in (candidate.a, candidate.b))
+    user = f"Group A\n\n{a}\n\nGroup B\n\n{b}\n"
     return Ask(candidate.fingerprint, candidate.keys(), prompt.text, user)
 
 
@@ -764,6 +792,8 @@ class Adjudicated:
 
     batches: tuple[Batch, ...]
     decisions: dict[str, int] = field(default_factory=dict[str, int])
+    # The fingerprints whose reply was not the JSON the prompt asks for.
+    invalid: tuple[str, ...] = ()
 
 
 def p95(latencies: Sequence[float]) -> float:
@@ -821,21 +851,45 @@ def adjudicate(
     prompt: Prompt,
     batch_size: int,
 ) -> Adjudicated:
-    """Ask `client` about each of `candidates`, `batch_size` at a time and concurrently, and
-    write each batch's valid verdicts to `app.adjudication` as soon as it returns.
+    """Ask `client` about each of `candidates` (`ask_in_batches`) and write each batch's valid
+    verdicts to `app.adjudication` as soon as it returns."""
+    return ask_in_batches(
+        candidates,
+        client=client,
+        model_name=version.model,
+        prompt=prompt,
+        batch_size=batch_size,
+        record=partial(_record, conn, version),
+    )
 
-    Raises `AdjudicationError` when every request of a batch fails, after writing the batches
+
+def ask_in_batches(
+    candidates: Sequence[Candidate],
+    *,
+    client: Client,
+    model_name: str,
+    prompt: Prompt,
+    batch_size: int,
+    record: Callable[[list[tuple[str, Verdict]]], None],
+    describe: Callable[[Exception], str] = str,
+) -> Adjudicated:
+    """Ask `client` about each of `candidates`, `batch_size` at a time and concurrently, and hand
+    each batch's valid verdicts, by fingerprint, to `record` as soon as it returns. `describe`
+    words a failed request for the log and the error.
+
+    Raises `AdjudicationError` when every request of a batch fails, after recording the batches
     before it; an invalid reply or a lone failed request is only counted, and asked again by the
     next run.
     """
     batches: list[Batch] = []
     decisions: dict[str, int] = {}
+    invalid: list[str] = []
     with ThreadPoolExecutor(max_workers=batch_size) as pool:
         for start in range(0, len(candidates), batch_size):
             chunk = candidates[start : start + batch_size]
             asks = [ask_for(candidate, prompt) for candidate in chunk]
             started = time.perf_counter()
-            answers = list(pool.map(partial(_timed, client, version.model), asks))
+            answers = list(pool.map(partial(_timed, client, model_name), asks))
             wall = time.perf_counter() - started
             verdicts: list[tuple[str, Verdict]] = []
             replies = [reply for reply, _ in answers if isinstance(reply, Reply)]
@@ -845,14 +899,15 @@ def adjudicate(
                     verdict = parse_verdict(reply.content)
                     if verdict is None:
                         log.warning("adjudicate: invalid reply for %s", ask.fingerprint)
+                        invalid.append(ask.fingerprint)
                     else:
                         verdicts.append((ask.fingerprint, verdict))
                         decisions[verdict.decision] = decisions.get(verdict.decision, 0) + 1
             if failures and not replies:
-                raise AdjudicationError(f"every request of a batch failed: {failures[0]}")
+                raise AdjudicationError(f"every request of a batch failed: {describe(failures[0])}")
             for failure in failures:
-                log.warning("adjudicate: %s", failure)
-            _record(conn, version, verdicts)
+                log.warning("adjudicate: %s", describe(failure))
+            record(verdicts)
             costs = [reply.cost for reply in replies]
             latencies = sorted(latency for reply, latency in answers if isinstance(reply, Reply))
             batch = Batch(
@@ -870,4 +925,4 @@ def adjudicate(
             )
             log.info("adjudicate %s", batch.summary())
             batches.append(batch)
-    return Adjudicated(tuple(batches), decisions)
+    return Adjudicated(tuple(batches), decisions, tuple(invalid))

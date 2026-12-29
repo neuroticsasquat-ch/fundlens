@@ -431,6 +431,67 @@ docker exec -e RESOLVE_STATE_THRESHOLD=0.99 "$W" fundlens resolve --jurisdiction
 
 Each run replaces the cycle's last trial.
 
+## The join check
+
+Whether the trial's joins can be trusted (NEU-3135; state foundation spec §8, ADR-0017): 200 joined pairs and 200 near
+misses of the last trial, labelled by the adjudication model and then by a person. At least 95% of the joined pairs must
+be one person. It changes nothing the site, the dataset or the weekly run reads. **Not on a Sunday**, as for the trial,
+and best on the day of the trial: the first run reads the donors as the working file has them then. The model is billed,
+for 400 short requests at most; a pair it has labelled is never asked again.
+
+It prints counts only. **The exported file names people: never put a row of it in git, a PR or Linear.**
+
+1. After step 0, draw the sample, have the model label it, and write the pairs a person must label:
+
+   ```bash
+   f validate --jurisdiction MA --cycle 2024 --export /tmp/ma-pairs.csv
+   (umask 077; docker exec "$W" cat /tmp/ma-pairs.csv > ma-pairs.csv)
+   ```
+
+   **Expected:** `sample …: 200 joined pairs (… exact, … linked) of … joined keys, 200 near misses of …`, the model's
+   counts, `person: 0 of … pairs labelled`, `wrote … pairs for a person to label`, `exit=0`.
+   `… requests to … failed` or `every request of a batch failed`: run it again. It asks only for the pairs it has no
+   label for.
+2. On the Mac, fetch the file:
+
+   ```bash
+   scp vm-01:fundlens-ma/ma-pairs.csv ~/Downloads/ma-pairs.csv
+   ```
+
+3. Open it in a spreadsheet. Each pair is a `state` row, then the donor's `federal donor` rows, then a blank row.
+4. On each `state` row, fill the second column: `same`, `different` or `unsure`. Change nothing else.
+5. Save it as CSV over the same file, and send it back:
+
+   ```bash
+   scp ~/Downloads/ma-pairs.csv vm-01:fundlens-ma/ma-answers.csv
+   ```
+
+6. On `vm-01`, store the answers and score the sample:
+
+   ```bash
+   chmod 600 ma-answers.csv
+   docker exec -i "$W" sh -c 'umask 077; cat > /tmp/ma-answers.csv' < ma-answers.csv
+   f validate --jurisdiction MA --cycle 2024 --answers /tmp/ma-answers.csv
+   ```
+
+   **Expected:** every pair labelled, `precision … of 200 joined pairs, 95% interval … to …`, then `passed` and `exit=0`,
+   or `failed` and `exit=1`. `not scored: … pairs are waiting for a person`: some answers are blank. Run
+   `docker exec "$W" rm -f /tmp/ma-pairs.csv`, then repeat from 1. Only the blank ones are exported again.
+7. Delete the copies. The labels are in the private bucket.
+
+   ```bash
+   docker exec "$W" rm -f /tmp/ma-pairs.csv /tmp/ma-answers.csv; rm -f ma-pairs.csv ma-answers.csv
+   ```
+
+   On the Mac:
+
+   ```bash
+   rm ~/Downloads/ma-pairs.csv
+   ```
+
+If it failed, run the trial again with a higher state threshold (above), then this check from 1, before the next weekly
+run if you can. A pair drawn again keeps its label unless its donor has gained or lost a key since.
+
 ## Rolling back
 
 `publish --rollback` swaps all of gold, federal and state, with the publish before it. It takes no `--jurisdiction`.

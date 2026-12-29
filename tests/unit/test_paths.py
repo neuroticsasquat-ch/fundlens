@@ -52,6 +52,17 @@ BUILD = "20261102T030000Z"
             paths.resolution_trial_record(2024, "MA"),
             "resolution/trial/jurisdiction=MA/cycle=2024/trial.json",
         ),
+        (
+            paths.resolution_sample(2024, "MA", "0123456789ab"),
+            "resolution/labels/jurisdiction=MA/cycle=2024/sample/0123456789ab.json",
+        ),
+        *[
+            (
+                paths.resolution_labels(2024, "MA", labeller),
+                f"resolution/labels/jurisdiction=MA/cycle=2024/{labeller}.json",
+            )
+            for labeller in ("model", "person")
+        ],
         (paths.reference_dime_raw("4.0", 2024), "reference/dime/v4.0/contribDB_2024.csv.gz"),
         (
             paths.reference_dime("4.0", 2024),

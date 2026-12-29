@@ -287,6 +287,14 @@ _Avoid_: dry run, rehearsal
 **Near miss**:
 In a trial, a contributor key's strongest scored pair with a donor it did not join: under the state threshold, or refused by re-clustering.
 
+**Join check**:
+`fundlens validate --jurisdiction <ST>`: a sample of a trial's joins and near misses, labelled, whose joined pairs must be one person at least 95% of the time before a state's donors are public (ADR-0017). It stands in for validation, which needs the FEC ids a state's gifts lack.
+_Avoid_: state validation, audit
+
+**Pair label**:
+What a labeller says of one sampled pair, a state's contributor key and a federal donor: the same person, different people, or unsure. The model labels every pair; a person labels those it is unsure of and 50 of the rest, and their label wins. Kept in the private bucket. Not an adjudication: no resolve applies it.
+_Avoid_: verdict (that is an adjudication's), reference label (that is DIME's)
+
 **Crosswalk**:
 The persistent mapping from contributor key to donor ID, so weekly rebuilds do not reshuffle donor URLs. A new cluster inherits the donor ID its members already carry; only never-seen keys get new IDs.
 

@@ -15,6 +15,7 @@ deprecated handler).
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import unquote
 
 import sentry_sdk
@@ -22,6 +23,9 @@ from sentry_sdk.integrations import Integration
 from sentry_sdk.integrations.logging import LoggingIntegration
 
 from fundlens.settings import Settings
+
+if TYPE_CHECKING:
+    from sentry_sdk.types import Event, Hint
 
 log = logging.getLogger(__name__)
 
@@ -53,6 +57,21 @@ def resolve_telemetry(resource_attributes: str) -> Telemetry:
         release=attrs.get("service.version") or UNKNOWN_RELEASE,
         environment=attrs.get("deployment.environment") or DEFAULT_ENVIRONMENT,
     )
+
+
+def hide_locals() -> None:
+    """Send no local variable's value with a crash reported from here to the end of the step
+    (`cli.reporting`): the SDK attaches every frame's, and a command that must name no one holds
+    people's names in them."""
+
+    def without_locals(event: "Event", hint: "Hint") -> "Event":
+        for raised in (event.get("exception") or {}).get("values") or []:
+            stacktrace = cast(dict[str, Any], raised.get("stacktrace") or {})
+            for frame in cast(list[dict[str, Any]], stacktrace.get("frames") or []):
+                frame.pop("vars", None)
+        return event
+
+    sentry_sdk.get_isolation_scope().add_event_processor(without_locals)
 
 
 def known_release(resource_attributes: str) -> str | None:

@@ -3,11 +3,13 @@
 from typing import Any
 
 import pytest
+import sentry_sdk
 from pydantic import SecretStr
 
 from fundlens import telemetry
 from fundlens.settings import Settings, get_settings
 from fundlens.telemetry import (
+    hide_locals,
     init_sentry,
     known_release,
     parse_resource_attributes,
@@ -99,3 +101,38 @@ def test_exporting_without_version_and_environment_warns(
     )
 
     assert "lacks service.version or deployment.environment" in caplog.text
+
+
+def test_a_crash_after_hide_locals_is_sent_without_its_local_variables() -> None:
+    sent: list[Any] = []
+
+    def crash() -> None:
+        # Not spelled out: the source lines around a frame are sent too.
+        donor = "SIOBUD"[::-1]
+        raise ValueError(len(donor))
+
+    def capture() -> dict[str, Any]:
+        try:
+            crash()
+        except ValueError as exc:
+            sentry_sdk.capture_exception(exc)
+        return sent.pop()
+
+    client = sentry_sdk.Client(dsn="https://key@bugsink.example/1", before_send=keep(sent))
+    with sentry_sdk.isolation_scope() as scope:
+        scope.set_client(client)
+        assert "DUBOIS" in str(capture()["exception"])
+        hide_locals()
+        hidden = capture()
+
+    assert "DUBOIS" not in str(hidden["exception"])
+    assert hidden["exception"]["values"][0]["stacktrace"]["frames"][-1]["function"] == "crash"
+
+
+def keep(sent: list[Any]) -> Any:
+    """A `before_send` that puts each event in `sent` and sends nothing."""
+
+    def before_send(event: Any, hint: Any) -> None:
+        sent.append(event)
+
+    return before_send
