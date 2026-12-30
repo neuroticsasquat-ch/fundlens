@@ -209,7 +209,8 @@ None is created. Accept or reject each.
 
 1. **Stop re-clustering from cutting one person apart.** 112 of the 157 sampled misses it parted were one
    person, and 62 of the 64 that linkage had matched directly. Find which rule cuts them (the 200-key cap
-   or the first-name veto), and measure a change on these labels.
+   or the first-name veto), and measure a change on these labels. *Done in NEU-3434: no change passed
+   (`docs/spikes/reclustering-cuts.md`).*
 2. **Make `fundlens adjudicate` finish over every cycle.** Replace the two OR joins in `_band_pairs` and
    `_records` with equality joins. Nothing can be adjudicated on the current working file until then.
 3. **Compare pairs the blocking rules never put together.** 165 of the 310 never-compared misses were one
