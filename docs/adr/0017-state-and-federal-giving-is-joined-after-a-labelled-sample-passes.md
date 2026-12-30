@@ -16,7 +16,7 @@ Rejected: the federal figure as the pass mark (about 0.81, but against DIME's ow
 
 ## Consequences
 
-- If a sample fails, the threshold for joining a state key to a federal donor goes up and more real donors stay split. Precision is bought with recall, deliberately.
+- If a sample fails, the threshold for joining a state key to a federal donor goes up and more real donors stay split. Precision is bought with recall, deliberately. Amended 2026-12-30 (NEU-3438): not enough by itself. Massachusetts 2024 failed at 0.95 and again at 1, exact joins alone, so after a failure the state's donors wait for better matching (`docs/runbooks/massachusetts.md`, *The join check*).
 - Every new state needs its own sample.
 - 400 pairs tell 95% from 85%, not 95% from 97%. The methodology page gives the figure with its sample size.
 - The labels have no human check, so an error all three models share does not show in the figure. How often the first two agreed is recorded with it in the runbook's Log, and the methodology page says models did the labelling.

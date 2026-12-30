@@ -277,7 +277,7 @@ The match probability at or above which a scored pair joins its two contributor 
 _Avoid_: link threshold, match threshold (that is the lower bar, below which a pair is not kept at all)
 
 **State threshold**:
-The match probability at or above which a scored pair joins a state's contributor key to a donor, or to another of the state's keys. The one a labelled sample of the state's joins passed at is its `join_threshold` in `states/__init__.py`, and its donors are resolved at it. A trial's is `RESOLVE_STATE_THRESHOLD`, raised when a sample falls short; unset, the state's `join_threshold`, else the cluster threshold. It never re-clusters a donor that stood.
+The match probability at or above which a scored pair joins a state's contributor key to a donor, or to another of the state's keys. The one a labelled sample of the state's joins passed at is its `join_threshold` in `states/__init__.py`, and its donors are resolved at it. A trial's is `RESOLVE_STATE_THRESHOLD`; unset, the state's `join_threshold`, else the cluster threshold. It never re-clusters a donor that stood.
 _Avoid_: federal join threshold, cluster threshold (that is linkage's own)
 
 **Trial**:

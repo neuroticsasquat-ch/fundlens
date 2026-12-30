@@ -547,7 +547,8 @@ it into git, a PR or Linear.
 `a resolve stopped before its crosswalk was written`: the last weekly resolve did not finish. Finish it first
 ([weekly.md](weekly.md)).
 
-To try a higher state threshold, which the command's output then names:
+To try another state threshold, which the command's output then names (raising it is not the answer to a failed
+[join check](#the-join-check)):
 
 ```bash
 docker exec -e RESOLVE_STATE_THRESHOLD=0.99 "$W" fundlens resolve --jurisdiction MA --cycle 2024 --trial 2>>stderr.log
@@ -581,13 +582,30 @@ settled …`; `precision … of 200 joined pairs, 95% interval … to …`; then
   `JOIN_CHECK_FIRST_MODEL`, `JOIN_CHECK_SECOND_MODEL` or `JOIN_CHECK_THIRD_MODEL`. `docker exec -e
   JOIN_CHECK_THIRD_MODEL=<model> "$W" fundlens validate --jurisdiction MA --cycle 2024` sets one for one run.
 
-Passed or failed, add an entry to the [Log](#log), counts only: the sample's id and size, the threshold, the three
-models, how many pairs the first two agreed on, the precision and its interval.
+Passed or failed, add an entry to the [Log](#log), counts only: the sample's id, seed and size, the threshold, the
+three models, how many pairs the first two agreed on, the precision and its interval.
 
 If it passed, the threshold becomes the state's `join_threshold`, and [Donors](#donors) publishes the joins.
 
-If it failed, run the trial again with a higher state threshold (above), then this check, before the next weekly
-run if you can. A pair drawn again keeps its labels unless its donor has gained or lost a key since.
+If it failed, stop: Massachusetts stays live without donors. Do not raise the state threshold and try again. In 2024
+that was already not enough at the highest there is, 1, where only exact joins are left ([Log](#log), 2026-12-29).
+Nor try other rules until one sample passes: that would not show that the joins are good.
+
+**Do not run it again until both of these have landed:**
+
+1. **A second model that answers.** NEU-3437, merged 2026-12-30, made it Qwen3-235B. Qwen3.8-Max, the default before
+   it, hung, so the check could not finish.
+2. **Better matching than 2026-12-29's.** Until then a rerun measures the same joins. None of the three changes to the
+   model that NEU-3101 tested passed ([donor-pair-labels.md](../spikes/donor-pair-labels.md#verdicts)). NEU-3434, which
+   would stop re-clustering from cutting one person into several donors, is the first candidate. Merged is not enough:
+   the trial joins to the live donors, which change only with a `resolve --full`
+   ([weekly.md](weekly.md#re-resolving-with---full)).
+
+**NEU-3434 may not be enough, or may hurt.** The wrong joins of 2026-12-29 clustered on donors with many keys, so the
+federal donors may be over-merged, which is unproven. NEU-3434 joins more keys, not fewer. Check its result against
+this before expecting the join check to pass.
+
+Then run the trial again, and this check with a seed the Log does not have yet (`--seed 3`).
 
 ## Rolling back
 
@@ -732,3 +750,34 @@ The snapshot of 2026-12-28 took 12m08s and removed 2026-11-29's. Read back from 
 812,682 rows for 2024 and 909,889 for 2026, none with a `donor_id`.
 
 Loads took about half what they had on the old host, so the run was about 2 hours with the waits between steps.
+
+### 2026-12-29 — The join check of 2024 failed twice (NEU-3138, recorded by NEU-3438)
+
+On `vm-01`, scored at 21:12 and 21:51 UTC, on build `20261228T201259Z` and model `20261220T220707Z`. **Massachusetts'
+donors are not published:** its `join_threshold` is unset, and nothing the site, the dataset or the weekly run reads
+has changed. No person checked any label.
+
+| | First check | Second check: exact joins only |
+| --- | --- | --- |
+| State threshold | 0.95 | 1 |
+| Sample | `cf3fedece0af`, seed 1 | `6ab02009169a`, seed 2 |
+| Size | 200 joined pairs (63 exact, 137 linked), 200 near misses | 200 joined pairs (all exact), 200 near misses |
+| Joined pairs: same person, different, unsure | 154, 35, 11 | 184, 12, 4 |
+| **Precision** (95% interval) | **77.0%** (70.7 to 82.3) | **92.0%** (87.4 to 95.0) |
+| The first two models agreed on | 305 of 400 pairs, 76.3% | 361 of 400 pairs, 90.3% |
+| Result, at 95% needed | failed | failed |
+
+The models were the same for both: `deepseek-ai/DeepSeek-V4-Flash`, then `Qwen/Qwen3-235B-A22B-Instruct-2507`, with
+`zai-org/GLM-5.3` settling. The second was set for these runs with `JOIN_CHECK_SECOND_MODEL`, because the default of
+the day, `Qwen/Qwen3.8-Max`, hung.
+
+- **The second check never printed a score.** The command was run three times and exited 1 each time, and GLM-5.3 never
+  answered for one near miss. The figures were counted from the stored labels by the check's own rules. The pair without
+  a label is not a joined one, so it cannot change the precision.
+- **A higher threshold does not fix the first.** Of its joined pairs, the 168 that were exact or scored 0.999 or more
+  were 84.5% the same person (78.3 to 89.2).
+- **The wrong joins clustered on donors with many keys.** In the first sample, 38 of the 56 joins to a donor of more
+  than 40 keys were the same person, 67.9%, against 116 of the other 144, 80.6%. The federal donors may be over-merged.
+  That is unproven.
+
+What must land before the next run is in [The join check](#the-join-check).
