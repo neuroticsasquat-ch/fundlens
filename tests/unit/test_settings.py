@@ -34,6 +34,9 @@ OPTIONAL = (
     "ADJUDICATE_MIN_AMOUNT",
     "ADJUDICATE_PROMPT_PATH",
     "ADJUDICATE_BATCH_SIZE",
+    "JOIN_CHECK_FIRST_MODEL",
+    "JOIN_CHECK_SECOND_MODEL",
+    "JOIN_CHECK_THIRD_MODEL",
     "CLOUDFLARE_ZONE_ID",
     "CLOUDFLARE_API_TOKEN",
     "SENTRY_DSN",
@@ -95,6 +98,23 @@ def test_reads_required_values_and_applies_defaults(env: pytest.MonkeyPatch) -> 
     assert settings.kuma_push_weekly is None
     assert settings.kuma_push_publish is None
     assert settings.kuma_push_state_ma is None
+
+
+def test_the_join_checks_models_are_by_three_developers(env: pytest.MonkeyPatch) -> None:
+    settings = Settings()  # pyright: ignore[reportCallIssue]
+
+    assert settings.join_check_second_model == "Qwen/Qwen3-235B-A22B-Instruct-2507"
+    # ADR-0017: one developer's blind spot must not be all three's. A model's id is
+    # `<developer>/<model>`.
+    developers = {
+        model.split("/")[0]
+        for model in (
+            settings.join_check_first_model,
+            settings.join_check_second_model,
+            settings.join_check_third_model,
+        )
+    }
+    assert len(developers) == 3
 
 
 def test_secrets_are_not_rendered(env: pytest.MonkeyPatch) -> None:
