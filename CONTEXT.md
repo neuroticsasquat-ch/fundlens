@@ -268,6 +268,14 @@ Two contributor keys whose first names the model rejects outright: both present,
 Rebuilding a component that holds a vetoed pair or more keys than the cluster cap from its own matched pairs, strongest first, so that no piece holds either. Runs after linkage and before overrides; a component that offends neither is untouched.
 _Avoid_: splitting (that is an override's word), pruning
 
+**Parted pair**:
+Two contributor keys of one component that re-clustering put in different clusters. It may be a chain cut as intended, or one person cut in two; only a pair label says which.
+_Avoid_: cut pair, split pair (splitting is an override's word)
+
+**Bridge key**:
+A contributor key whose first name is missing or a single letter. It vetoes almost nothing, so it can sit in a cluster with either of two first names that veto each other.
+_Avoid_: blank key, wildcard
+
 **Cluster cap**:
 The most contributor keys a cluster may hold after re-clustering. Tuned against the reference labels, not derived.
 _Avoid_: max cluster size, size limit
