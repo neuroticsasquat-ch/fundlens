@@ -99,7 +99,7 @@ class Settings(BaseSettings):
         default="deepseek-ai/DeepSeek-V4-Flash", alias="JOIN_CHECK_FIRST_MODEL"
     )
     join_check_second_model: str = Field(
-        default="Qwen/Qwen3.8-Max", alias="JOIN_CHECK_SECOND_MODEL"
+        default="Qwen/Qwen3-235B-A22B-Instruct-2507", alias="JOIN_CHECK_SECOND_MODEL"
     )
     join_check_third_model: str = Field(default="zai-org/GLM-5.3", alias="JOIN_CHECK_THIRD_MODEL")
 
