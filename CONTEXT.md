@@ -292,7 +292,7 @@ In a trial, a contributor key's strongest scored pair with a donor it did not jo
 _Avoid_: state validation, audit
 
 **Pair label**:
-What a labeller says of one sampled pair, a state's contributor key and a federal donor: the same person, different people, or unsure. Two models each label every pair, and a third settles what they do not agree on. Kept in the private bucket. Not an adjudication: no resolve applies it.
+What a labeller says of one sampled pair: the same person, different people, or unsure. The pair is a state's contributor key and a federal donor in a join check, and two contributor keys when resolution itself is checked. Two models each label every pair, and a third settles what they do not agree on. Kept in the private bucket. Not an adjudication: no resolve applies it.
 _Avoid_: verdict (that is an adjudication's), reference label (that is DIME's)
 
 **Crosswalk**:
@@ -314,6 +314,10 @@ One `(contributor key, reference label)` pair among the contributions DIME and f
 
 **Direct pair** / **Chained pair**:
 Two labelled keys in one cluster that linkage scored as a pair (an edge between their contributor keys), or did not: a chained pair shares a cluster only through other keys. `fundlens diagnose` counts the wrong pairs of each.
+
+**Wrong pair** / **Missed pair**:
+Two labelled keys in one cluster that carry different reference labels, or two that carry one reference label and sit in different clusters. Each is DIME's word against fundlens's, and only a pair label says whose error it is.
+_Avoid_: false positive, false negative (they take DIME as the truth)
 
 **Validation**:
 `fundlens validate`: scoring a resolved build's `donor_id`s against the reference labels, as pairwise precision and recall, overall and for the top contributors by dollars. A report, not a pipeline step: it writes `app.resolution_quality`, and `load` copies the live model's figures into `gold.meta`.

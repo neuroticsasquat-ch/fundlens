@@ -165,6 +165,17 @@ tasks:
     desc: Run only the integration tests (needs Postgres and MinIO up)
     cmds:
       - "{{.EXEC}} pytest tests/integration {{.CLI_ARGS}}"
+  spike:neu-3101:
+    desc: "Run one of NEU-3101's scripts (task spike:neu-3101 -- sample.py; docs/spikes/donor-pair-labels.md)"
+    # A container of its own, not `exec`: the spike's volume and credentials, never the dev stack's
+    # database, MinIO or data directory, and memory and CPU ceilings so a run cannot starve the
+    # machine. The repo is read-only: the scripts write to the volume and the private bucket alone.
+    cmds:
+      - >-
+        docker run --rm --memory 24g --memory-swap 24g --cpus 4 --cpu-shares 128
+        --env-file "$HOME/.config/fundlens/neu-3101.env" -e PYTHONDONTWRITEBYTECODE=1
+        -v "$PWD":/app:ro -v fundlens-neu-3101:/spike -w /app/docs/spikes/neu-3101
+        --entrypoint python "$(basename "$PWD")-app" {{.CLI_ARGS}}
   lint:
     desc: Run ruff check
     cmds:
