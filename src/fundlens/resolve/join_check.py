@@ -8,10 +8,15 @@ public.
 **Sample.** `SAMPLE_PAIRS` pairs of a state's contributor key and a federal donor, half joined (an
 exact key among them, a join like any other) and half near misses: keys that join no donor, whose
 best pair scored under the state threshold. Pairs refused at or above it are left out: no threshold
-would join them. Drawn without replacement by a seeded hash, each pair weighted by the square root
-of the keys sharing its surname times the square root of the dollars on its two sides, so common
-names and large totals lead without being all there is. At most one pair a donor in each half: one
-donor's many keys would otherwise be counted as so many separate findings.
+would join them. So is a key the join guard refused (`resolve.join_guard`): it joins no one. Drawn
+without replacement by a seeded hash, each pair weighted by the square root of the keys sharing its
+surname times the square root of the dollars on its two sides, so common names and large totals lead
+without being all there is. At most one pair a donor in each half: one donor's many keys would
+otherwise be counted as so many separate findings.
+
+A new sample never holds a state's key that an earlier sample of the same cycle holds, in either
+half, so it cannot measure the same joins again: a rule found by reading one sample is tested on
+another. By key and not by pair, since a pair's id changes when its donor gains or loses a key.
 
 A sample is stored with everything its labellers are shown, and read back while its trial stands:
 the donors' records come from the working file, which the weekly run changes.
@@ -22,9 +27,9 @@ asked as `fundlens adjudicate` asks its model, with the same prompt, the state's
 and the donor's as group B, and is told nothing of what linkage or another model said. A verdict
 under `APPLY_CONFIDENCE`, which adjudication would not act on, counts as unsure, as does a reply
 that is not a verdict; but one of those is not kept, and past `MAX_INVALID_SHARE` of the sample the
-check stops without a score. Labels are kept by pair and model, not by sample, so a pair drawn again
-after a raised threshold keeps its labels, unless its donor has gained or lost a key since. They
-are not adjudications: none reaches `app.adjudication`, so no resolve applies them.
+check stops without a score. Labels are kept by pair and model, so a check run again on the same
+sample asks only for those it lacks. They are not adjudications: none reaches `app.adjudication`,
+so no resolve applies them.
 
 **Score.** Precision is the plain share of the joined pairs labelled one person, so an unsure one
 counts against it, with its 95% Wilson interval.
@@ -128,6 +133,9 @@ class Sample(_Stored):
     near_miss_keys: int
     # Joins and near misses whose donor has no record in the working file, so nothing to label by.
     without_records: int
+    # Joins and near misses whose key an earlier sample of the cycle holds. 0 for one drawn before
+    # those were left out (NEU-3450).
+    left_out: int = 0
     pairs: tuple[Pair, ...]
 
     def of(self, group: Group) -> list[Pair]:
@@ -166,17 +174,18 @@ def draw(
     con: duckdb.DuckDBPyConnection, *, seed: int, state_threshold: float, size: int = SAMPLE_PAIRS
 ) -> tuple[list[Pair], dict[str, int]]:
     """At most `size` pairs, half joined and half near misses (the module docstring), and how many
-    keys each half was drawn from, with those left out under `without_records`.
+    keys each half was drawn from, with those left out under `without_records` and `left_out`.
 
-    Reads four tables of `con`: `joined` (the trial's `join.parquet`), `state_contributor` (its
-    build's silver `contributor`), `known(contributor_key, donor_id)` (the crosswalk) and
-    `contributor` (the working file's). The same tables and seed give the same pairs."""
+    Reads five tables of `con`: `joined` (the trial's `join.parquet`), `state_contributor` (its
+    build's silver `contributor`), `known(contributor_key, donor_id)` (the crosswalk),
+    `contributor` (the working file's) and `drawn_before(contributor_key)`, the state's keys that
+    earlier samples hold. The same tables and seed give the same pairs."""
     con.execute(
         f"""
         CREATE OR REPLACE TEMP TABLE pool AS
         SELECT contributor_key, 'joined' AS side, outcome, donor_id,
             match_probability AS probability, matched_key
-        FROM joined WHERE outcome <> 'none'
+        FROM joined WHERE outcome IN ('exact', 'linked')
         UNION ALL
         SELECT contributor_key, 'near_miss', outcome, near_miss_donor_id,
             near_miss_probability, near_miss_key
@@ -184,6 +193,9 @@ def draw(
         WHERE outcome = 'none' AND near_miss_probability < {state_threshold!r}::DOUBLE
         """
     )
+    [(left_out,)] = con.execute(
+        "DELETE FROM pool WHERE contributor_key IN (SELECT contributor_key FROM drawn_before)"
+    ).fetchall()
     con.execute(
         f"""
         CREATE OR REPLACE TEMP TABLE donor_record AS
@@ -271,6 +283,7 @@ def draw(
     counts = dict(con.execute("SELECT side, count(*) FROM weighed GROUP BY side").fetchall())
     [(pooled,)] = con.execute("SELECT count(*) FROM pool").fetchall()
     counts["without_records"] = pooled - sum(counts.values())
+    counts["left_out"] = left_out
     return pairs, counts
 
 
@@ -287,6 +300,15 @@ def _record(
     return Record(key, city, state, zip5, employer, occupation, int(contributions), Decimal(amount))
 
 
+def _sampled_keys(store: R2, cycle: int, jurisdiction: str) -> list[str]:
+    """The state's keys that the stored samples of `jurisdiction`'s `cycle` hold, in either half."""
+    keys: set[str] = set()
+    for key in store.list_keys(paths.resolution_samples_dir(cycle, jurisdiction)):
+        sample = Sample.model_validate_json(store.get(key))
+        keys.update(pair.state.contributor_key for pair in sample.pairs)
+    return sorted(keys)
+
+
 def load_sample(
     store: R2,
     *,
@@ -298,10 +320,10 @@ def load_sample(
     conn: Connection[TupleRow],
 ) -> Sample:
     """The sample `seed` gives of the last trial of `jurisdiction`'s `cycle`: the stored one, or
-    drawn now and stored. `conn` is only read.
+    drawn now, of keys no stored sample of the cycle holds, and stored. `conn` is only read.
 
-    Raises `CheckError` when there is no trial, or no join in it to label, and `FileNotFoundError`
-    when there is no working file or the trial's build is gone."""
+    Raises `CheckError` when there is no trial, or no such join in it to label, and
+    `FileNotFoundError` when there is no working file or the trial's build is gone."""
     trial_command = f"`fundlens resolve --jurisdiction {jurisdiction} --cycle {cycle} --trial`"
     try:
         joins = store.get(paths.resolution_trial_joins(cycle, jurisdiction))
@@ -347,6 +369,10 @@ def load_sample(
                     f" FROM read_parquet({literal(files)}, hive_partitioning = false)"
                 )
             crosswalk.read_crosswalk(con, conn, table="known", work=work)
+            con.execute(
+                "CREATE TABLE drawn_before AS SELECT unnest($keys::VARCHAR[]) AS contributor_key",
+                {"keys": _sampled_keys(store, cycle, jurisdiction)},
+            )
             pairs, counts = draw(con, seed=seed, state_threshold=trial.state_threshold)
     finally:
         shutil.rmtree(work, ignore_errors=True)
@@ -357,10 +383,14 @@ def load_sample(
         joined_keys=counts.get("joined", 0),
         near_miss_keys=counts.get("near_miss", 0),
         without_records=counts["without_records"],
+        left_out=counts["left_out"],
         pairs=tuple(pairs),
     )
     if not sample.of("joined"):
-        raise CheckError(f"the trial of {jurisdiction} {cycle} joined no key: nothing to check")
+        raise CheckError(
+            f"the trial of {jurisdiction} {cycle} joined no key that an earlier sample does not"
+            " hold: nothing to check"
+        )
     store.put(key, sample.model_dump_json().encode())
     log.info("join check: drew sample %s, %d pairs", sample_id, len(pairs))
     return sample

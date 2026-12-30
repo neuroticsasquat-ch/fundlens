@@ -32,7 +32,8 @@ reads the cycle as having no rows of it. So is one of a table a state's live bui
 
 A row's `donor_id` is NULL on a build loaded before donors were resolved, whose files have no such
 column at all. Only a yes is kept: `resolve` adds the column to a build in place, even a live one,
-and never takes it away, so a build without it is asked again on every read.
+and never takes it away, so a build without it is asked again on every read. In a state's resolved
+build it is NULL on the gifts of a key the join guard refused (`resolve.join_guard`).
 
 The partitions are read from `DATA_DIR/silver`, the silver volume the `api` service mounts
 read-only. Reading R2 over httpfs instead, for a runner with no volume, is a change to where

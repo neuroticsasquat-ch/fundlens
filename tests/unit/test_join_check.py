@@ -1,6 +1,7 @@
 """The join check's parts (state foundation spec §8, ADR-0017, NEU-3135): the pairs it draws and
 the score. The command over a trial is `tests/integration/test_join_check.py`."""
 
+import json
 from collections import Counter
 from collections.abc import Iterator, Sequence
 from datetime import UTC, datetime
@@ -97,8 +98,8 @@ def tables() -> Iterator[duckdb.DuckDBPyConnection]:
         con.execute(
             """
             INSERT INTO state_contributor BY NAME
-            SELECT unnest(['RARE5, PATRICIA|02139||', 'GONE, LEE|02139||', 'NEW, KIM|02139||'])
-                AS contributor_key, 'RARE5' AS name_last, 50 AS amount_total,
+            SELECT unnest(['RARE5, PATRICIA|02139||', 'GONE, LEE|02139||', 'NEW, KIM|02139||',
+                'RARE7, LEE|02139||']) AS contributor_key, 'RARE5' AS name_last, 50 AS amount_total,
                 1 AS contribution_count
             """
         )
@@ -109,9 +110,12 @@ def tables() -> Iterator[duckdb.DuckDBPyConnection]:
             VALUES
                 ('RARE5, PATRICIA|02139||', 'linked', 5, 0.96, 'RARE5, PAT|02135||'),
                 ('GONE, LEE|02139||', 'exact', 9999, NULL, NULL),
-                ('NEW, KIM|02139||', 'none', NULL, NULL, NULL)
+                ('NEW, KIM|02139||', 'none', NULL, NULL, NULL),
+                -- The join guard's: in neither half.
+                ('RARE7, LEE|02139||', 'refused', 7, 0.99, 'RARE7, PAT|02137||')
             """
         )
+        con.execute("CREATE TABLE drawn_before (contributor_key VARCHAR)")
         yield con
 
 
@@ -135,12 +139,26 @@ def test_half_are_joins_and_half_near_misses_under_the_threshold_one_a_donor(
     pairs, counts = join_check.draw(tables, seed=1, state_threshold=0.95, size=10_000)
 
     assert Counter(pair.group for pair in pairs) == {"joined": 600, "near_miss": 500}
-    assert counts == {"joined": 601, "near_miss": 500, "without_records": 1}
+    assert counts == {"joined": 601, "near_miss": 500, "without_records": 1, "left_out": 0}
     assert len({(pair.group, pair.donor_id) for pair in pairs}) == len(pairs)
     assert all((pair.probability or 0) < 0.95 for pair in pairs if pair.group == "near_miss")
     assert Counter(pair.group for pair in draw(tables)) == {"joined": 100, "near_miss": 100}
     # An exact join is a join like any other.
     assert {pair.outcome for pair in draw(tables)} == {"exact", "linked", "none"}
+
+
+def test_a_sample_holds_no_key_that_was_drawn_before(tables: duckdb.DuckDBPyConnection) -> None:
+    before = {pair.state.contributor_key for pair in draw(tables)}
+    tables.execute("INSERT INTO drawn_before SELECT unnest($keys)", {"keys": sorted(before)})
+    try:
+        pairs, counts = join_check.draw(tables, seed=2, state_threshold=0.95, size=10_000)
+    finally:
+        tables.execute("DELETE FROM drawn_before")
+
+    assert len(before) == counts["left_out"] == 200
+    assert before.isdisjoint(pair.state.contributor_key for pair in pairs)
+    # Donor 5 has a second key: another key's pair with a donor drawn before can still be drawn.
+    assert counts["joined"] + counts["near_miss"] == 1101 - 200
 
 
 def test_the_sample_leans_to_common_surnames_and_large_totals(
@@ -205,6 +223,18 @@ def sample_of(pairs: Sequence[Pair], seed: int = 1) -> Sample:
         without_records=0,
         pairs=tuple(pairs),
     )
+
+
+def test_a_sample_stored_before_the_join_guard_still_loads() -> None:
+    stored = sample_of([pair(1)]).model_dump(mode="json")
+    del stored["left_out"]
+    for name in [name for name in stored["trial"] if "refused" in name or "amount" in name]:
+        del stored["trial"][name]
+
+    read = Sample.model_validate_json(json.dumps(stored))
+
+    assert read == sample_of([pair(1)])
+    assert (read.left_out, read.trial.refused_exact, read.trial.amount_exact) == (0, 0, 0)
 
 
 @pytest.mark.parametrize(

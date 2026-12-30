@@ -51,7 +51,7 @@ from fundlens import markers, paths
 from fundlens.memory import peak_resident_gib
 from fundlens.paths import SilverTable
 from fundlens.r2 import R2
-from fundlens.resolve import adjudicate, crosswalk, model, nicknames, overrides
+from fundlens.resolve import adjudicate, crosswalk, join_guard, model, nicknames, overrides
 from fundlens.resolve.adjudicate import UNADJUDICATED_TABLE
 from fundlens.resolve.cluster import (
     CLUSTER_TABLE,
@@ -547,6 +547,8 @@ class NoBaseline(Exception):
 _BASELINE_TABLES = frozenset({CONTRIBUTOR_TABLE, EDGE_TABLE, COMPONENT_TABLE, CLUSTER_TABLE})
 # The temp tables and tables `resolve_incremental` works in, dropped when it is done.
 _NEW_KEYS, _NEW_CONTRIBUTORS, _NEW_EDGES, _KNOWN = "new_key", "new_contributor", "new_edge", "known"
+# A trial's temp table of the clusters whose donor passes the join guard (`_write_joins`).
+_CLEAN_CLUSTERS = "clean_cluster"
 # The keys the run under way is linking, and whether each is returning, kept in the working file
 # until its crosswalk commits, so a run that dies first leaves the next one, of any cycle and
 # jurisdiction, the keys to forget (`_forget_pending`).
@@ -582,6 +584,9 @@ class Linked:
     # Pairs at or above the match threshold with a new or returning key at either end.
     edges: int
     attached: Attached
+    # Of a state's new keys, those the join guard refused a donor: `attached` counts them, and the
+    # crosswalk never holds them. 0 for a federal cycle.
+    refused: int
     overridden: overrides.Applied
     adjudicated: adjudicate.Applied
     assigned: crosswalk.Assigned
@@ -776,6 +781,23 @@ def _extend_unadjudicated(con: duckdb.DuckDBPyConnection) -> None:
     )
 
 
+def _refuse(con: duckdb.DuckDBPyConnection) -> int:
+    """Remove from the working file the new keys the join guard refuses the donor `attach` gave them
+    (`join_guard.refuse`); how many. No id is given to one, so the next run links it, and judges
+    it, again: a donor that has since gained a key like it can then take it."""
+    refused = join_guard.refuse(con, new_keys=_NEW_KEYS, standing=_KNOWN)
+    # From the file before `pending_key`: a run that dies between the two leaves it to the next.
+    _forget(con, join_guard.REFUSED_TABLE)
+    for table in (_PENDING_TABLE, _NEW_KEYS):
+        con.execute(
+            f"DELETE FROM {table} WHERE contributor_key IN"
+            f" (SELECT contributor_key FROM {join_guard.REFUSED_TABLE})"
+        )
+    con.execute(f"DROP TABLE {join_guard.REFUSED_TABLE}")
+    log.info("resolve: the join guard refused %d new keys a donor", refused)
+    return refused
+
+
 def _check_baseline(con: duckdb.DuckDBPyConnection) -> None:
     """Raise `NoBaseline` unless the working file's clusters are the crosswalk's donors: each
     cluster's keys carry one donor_id, and each donor_id's keys are in one cluster. Else a run
@@ -906,7 +928,9 @@ def resolve_incremental(
     A state's `jurisdiction` is resolved the same way, its cities and states in FEC's capitals
     (`_write_contributors`), with the state threshold its join check passed at as
     `thresholds.cluster`: what a trial at that threshold said (`resolve_trial`), but for the
-    overrides and verdicts. A `resolve --full` since leaves its keys returning ones.
+    overrides and verdicts. A new key the join guard refuses is forgotten before those are applied
+    (`_refuse`), and its gifts carry no donor_id. A `resolve --full` since leaves the state's keys
+    returning ones, which only the stamp tests (`crosswalk.onto_silver`).
 
     Raises `NoBaseline` when there is no live model, no working file with clusters, or one
     whose clusters are not the crosswalk's donors; `FileNotFoundError` when `cycle` has no
@@ -958,6 +982,7 @@ def resolve_incremental(
                 max_keys=max_keys,
                 cluster_threshold=thresholds.cluster,
             )
+            refused = 0 if jurisdiction == paths.FEDERAL else _refuse(con)
             _extend_unadjudicated(con)
         with _phase("overrides", times):
             overridden = overrides.rewrite(con, asserted)
@@ -995,7 +1020,8 @@ def resolve_incremental(
         build_id=build,
         started_at=started_at,
         finished_at=datetime.now(UTC),
-        row_counts={CLUSTER_TABLE: cycle_keys, "contribution": contributions},
+        # A refused key is in no cluster.
+        row_counts={CLUSTER_TABLE: cycle_keys - refused, "contribution": contributions},
         jurisdiction=jurisdiction,
     )
     record = RunRecord(
@@ -1025,6 +1051,7 @@ def resolve_incremental(
         returning_keys,
         edges,
         attached,
+        refused,
         overridden,
         adjudicated,
         assigned,
@@ -1048,8 +1075,9 @@ class TrialRecord(BaseModel):
     # The state threshold (CONTEXT.md).
     state_threshold: float
     max_cluster_keys: int
-    # The build's contributor keys: those the crosswalk holds already, those linkage joins to a
-    # donor, and those that would be a new donor's.
+    # The build's contributor keys: those joined to a donor because the crosswalk holds them
+    # already, those linkage joins to one, and those that would be a new donor's. The join guard
+    # refuses the rest a donor (`refused_exact`, `refused_linked`).
     keys: int
     exact: int
     linked: int
@@ -1064,6 +1092,19 @@ class TrialRecord(BaseModel):
     seconds: float
     # The process's peak resident memory (`fundlens.memory`).
     peak_memory_gib: float
+    # Each below has a default, for the records of trials before the join guard (NEU-3450).
+    # Keys the guard refused the donor that the crosswalk, or linkage, gives them.
+    refused_exact: int = 0
+    refused_linked: int = 0
+    # Of `unjoined`, keys whose gifts a real run would stamp no donor_id on either: their new donor
+    # would hold more than one middle initial, or is a returning key's that they are unlike.
+    new_donors_refused: int = 0
+    # The build's dollars from the keys of each outcome, to the whole dollar.
+    amount_exact: int = 0
+    amount_linked: int = 0
+    amount_refused_exact: int = 0
+    amount_refused_linked: int = 0
+    amount_unjoined: int = 0
 
 
 @dataclass(frozen=True)
@@ -1099,19 +1140,32 @@ def _write_joins(
     """The trial's joins, one row per contributor key of `partition`, as Parquet at `path`:
 
     - `outcome`: `exact` (the crosswalk already holds the key), `linked` (linkage joins it to a
-      donor) or `none` (it would be a new donor's);
-    - `donor_id`: the donor of an exact or linked key;
-    - `match_probability`, `matched_key`, `through_state_key`: the pair that joins a linked key:
-      its strongest with a key of the donor's, or, when none of those reaches `state_threshold`,
-      its strongest with another of the state's keys, which joins it to the donor;
+      donor), `refused` (either, but the join guard refuses it) or `none` (it would be a new
+      donor's);
+    - `refused_as`: `exact` or `linked`, what a refused key would have been;
+    - `donor_id`: the donor of an exact or linked key, or the one a refused key was refused;
+    - `match_probability`, `matched_key`, `through_state_key`: the pair that joins a linked key, or
+      would have joined a refused one: its strongest with a key of the donor's, or, when none of
+      those reaches `state_threshold`, its strongest with another of the state's keys, which joins
+      it to the donor;
     - `near_miss_probability`, `near_miss_key`, `near_miss_donor_id`: a linked or unjoined key's
       strongest pair with a donor's key outside its cluster, at or above the match threshold. One
       at or above the state threshold was refused: a vetoed pair, the cluster cap, or a stronger
       pair with another donor.
 
-    A new key's donor is the one the crosswalk would give its cluster (`crosswalk.claim`)."""
+    A new key's donor is the one the crosswalk would give its cluster (`crosswalk.claim`). The
+    guard's two halves are applied as a real run applies them: a linked key is tested at the join
+    (`join_guard.refuse`), and an exact one by whether its donor, without the keys refused there,
+    could be stamped. The clusters that could be are left on `con` as `clean_cluster`, beside
+    `refused_key`, for `_count_joins`."""
     con.execute(f"CREATE OR REPLACE TEMP VIEW prior AS FROM {_KNOWN}")
     crosswalk.claim(con)
+    join_guard.refuse(con, new_keys=_NEW_KEYS, standing=_KNOWN)
+    kept = f"(FROM {CLUSTER_TABLE} ANTI JOIN {join_guard.REFUSED_TABLE} USING (contributor_key))"
+    con.execute(
+        f"CREATE OR REPLACE TEMP TABLE {_CLEAN_CLUSTERS} AS"
+        f" {join_guard.single_initial(kept, by='cluster_id')}"
+    )
     con.execute(
         f"""
         COPY (
@@ -1158,35 +1212,102 @@ def _write_joins(
                     QUALIFY row_number() OVER (
                         PARTITION BY contributor_key ORDER BY match_probability DESC, other_key
                     ) = 1
+                ),
+                judged AS (
+                    SELECT
+                        b.contributor_key,
+                        coalesce(k.donor_id, p.donor_id) AS donor_id,
+                        CASE
+                            WHEN k.donor_id IS NOT NULL THEN 'exact'
+                            WHEN p.donor_id IS NOT NULL THEN 'linked'
+                            ELSE 'none'
+                        END AS found_as,
+                        CASE found_as
+                            WHEN 'exact' THEN c.cluster_id NOT IN (
+                                SELECT cluster_id FROM {_CLEAN_CLUSTERS}
+                            )
+                            WHEN 'linked' THEN b.contributor_key IN (
+                                SELECT contributor_key FROM {join_guard.REFUSED_TABLE}
+                            )
+                            ELSE false
+                        END AS is_refused
+                    FROM (
+                        SELECT DISTINCT contributor_key FROM read_parquet(
+                            {literal(partition / "*.parquet")}, hive_partitioning = false
+                        )
+                    ) AS b
+                    LEFT JOIN {CLUSTER_TABLE} AS c USING (contributor_key)
+                    LEFT JOIN {_KNOWN} AS k USING (contributor_key)
+                    LEFT JOIN placed AS p USING (contributor_key)
                 )
             SELECT
                 b.contributor_key,
-                CASE
-                    WHEN k.donor_id IS NOT NULL THEN 'exact'
-                    WHEN p.donor_id IS NOT NULL THEN 'linked'
-                    ELSE 'none'
-                END AS outcome,
-                coalesce(k.donor_id, p.donor_id) AS donor_id,
+                if(b.is_refused, 'refused', b.found_as) AS outcome,
+                if(b.is_refused, b.found_as, NULL) AS refused_as,
+                b.donor_id,
                 j.match_probability,
                 j.other_key AS matched_key,
                 j.other_donor_id IS NULL AND j.other_key IS NOT NULL AS through_state_key,
                 m.match_probability AS near_miss_probability,
                 m.other_key AS near_miss_key,
                 m.other_donor_id AS near_miss_donor_id
-            FROM (
-                SELECT DISTINCT contributor_key
-                FROM read_parquet({literal(partition / "*.parquet")}, hive_partitioning = false)
-            ) AS b
-            LEFT JOIN {_KNOWN} AS k USING (contributor_key)
-            LEFT JOIN placed AS p USING (contributor_key)
+            FROM judged AS b
             -- Unjoined keys pair up too, into a donor that would be new: no join to report.
             LEFT JOIN joining AS j
-                ON j.contributor_key = b.contributor_key AND p.donor_id IS NOT NULL
-            LEFT JOIN missed AS m ON m.contributor_key = b.contributor_key
+                ON j.contributor_key = b.contributor_key AND b.found_as = 'linked'
+            LEFT JOIN missed AS m
+                ON m.contributor_key = b.contributor_key AND NOT b.is_refused
             ORDER BY b.contributor_key
         ) TO {literal(path)} (FORMAT parquet, COMPRESSION zstd)
         """
     )
+
+
+def _count_joins(con: duckdb.DuckDBPyConnection, partition: Path, joins: Path) -> dict[str, int]:
+    """The counts and dollars of `TrialRecord`, by field, from the joins `_write_joins` has just
+    written to `joins` and the build's `partition`."""
+
+    def dollars(where: str) -> str:
+        return f"coalesce(round(sum(amount) FILTER ({where})), 0)::BIGINT"
+
+    found = con.execute(
+        f"""
+        WITH
+            build AS (
+                SELECT contributor_key, sum(amount_total) AS amount
+                FROM read_parquet({literal(partition / "*.parquet")}, hive_partitioning = false)
+                GROUP BY contributor_key
+            )
+        SELECT
+            count(*) AS keys,
+            count(*) FILTER (outcome = 'exact') AS exact,
+            count(*) FILTER (outcome = 'linked') AS linked,
+            count(*) FILTER (outcome = 'none') AS unjoined,
+            count(*) FILTER (refused_as = 'exact') AS refused_exact,
+            count(*) FILTER (refused_as = 'linked') AS refused_linked,
+            count(*) FILTER (
+                outcome = 'none' AND (
+                    cluster_id NOT IN (SELECT cluster_id FROM {_CLEAN_CLUSTERS})
+                    OR contributor_key IN (SELECT contributor_key FROM {join_guard.REFUSED_TABLE})
+                )
+            ) AS new_donors_refused,
+            count(*) FILTER (outcome = 'linked' AND through_state_key)
+                AS linked_through_state_keys,
+            count(near_miss_key) AS near_misses,
+            count(DISTINCT donor_id) FILTER (outcome IN ('exact', 'linked')) AS donors,
+            {dollars("outcome = 'exact'")} AS amount_exact,
+            {dollars("outcome = 'linked'")} AS amount_linked,
+            {dollars("refused_as = 'exact'")} AS amount_refused_exact,
+            {dollars("refused_as = 'linked'")} AS amount_refused_linked,
+            {dollars("outcome = 'none'")} AS amount_unjoined
+        FROM read_parquet({literal(joins)})
+        JOIN build USING (contributor_key)
+        LEFT JOIN {CLUSTER_TABLE} USING (contributor_key)
+        """
+    )
+    names = [column[0] for column in found.description or []]
+    [row] = found.fetchall()
+    return dict(zip(names, row, strict=True))
 
 
 def resolve_trial(
@@ -1260,18 +1381,7 @@ def resolve_trial(
                 )
             with _phase("joins", times):
                 _write_joins(con, partition, joins, state_threshold=state_threshold)
-                [(keys, exact, linked, through, near_misses, donors)] = con.execute(
-                    f"""
-                    SELECT
-                        count(*),
-                        count(*) FILTER (outcome = 'exact'),
-                        count(*) FILTER (outcome = 'linked'),
-                        count(*) FILTER (through_state_key),
-                        count(near_miss_key),
-                        count(DISTINCT donor_id)
-                    FROM read_parquet({literal(joins)})
-                    """
-                ).fetchall()
+                counts = _count_joins(con, partition, joins)
         joins_key = paths.resolution_trial_joins(cycle, jurisdiction)
         record_key = paths.resolution_trial_record(cycle, jurisdiction)
         with _phase("save", times):
@@ -1287,15 +1397,9 @@ def resolve_trial(
         match_threshold=match_threshold,
         state_threshold=state_threshold,
         max_cluster_keys=max_keys,
-        keys=keys,
-        exact=exact,
-        linked=linked,
-        unjoined=keys - exact - linked,
-        linked_through_state_keys=through,
-        near_misses=near_misses,
-        donors=donors,
         seconds=round(time.perf_counter() - started, 2),
         peak_memory_gib=round(peak_resident_gib(), 2),
+        **counts,
     )
     store.put(record_key, record.model_dump_json().encode())
     log.info("resolve trial: %s", record.model_dump_json())

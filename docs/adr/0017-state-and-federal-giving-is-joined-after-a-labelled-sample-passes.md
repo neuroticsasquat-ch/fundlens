@@ -14,8 +14,21 @@ Federal resolution is scored against DIME by FEC ids (ADR-0009). A state's gifts
 
 Rejected: the federal figure as the pass mark (about 0.81, but against DIME's own imperfect clusters, so not comparable with a hand label, and as a bar it would allow nearly one wrong join in five); joining only identical keys (almost no wrong joins, and most people with two spellings stay split); a model per state (too few labels to train one, and donors could not cross); no check; a person labelling part of the sample, as this decision first had it (changed 2026-12-29, before any check had run): every state and every raised threshold would need a sitting of hand labels, which is the work fundlens exists to remove.
 
+## Amendment, 2026-12-30: the join guard (NEU-3450)
+
+Massachusetts 2024 failed twice, at 77.0% and, on exact joins alone, 92.0%. Of the 47 joins its two samples labelled two people, 39 went to a donor whose keys hold more than one middle initial: probably several people merged into one, to whom even an exact key is a wrong join. No threshold fixes that.
+
+**So a state's key joins a donor only when the donor looks like one person.** The donor's keys, with the joining key, hold at most one distinct middle initial; and a key the crosswalk does not hold joins only a donor that already had a key of its first name, last name and ZIP5. The trial and the real run apply the same rule (`src/fundlens/resolve/join_guard.py`), so what is checked is what is published.
+
+**A refused key's gifts in that state carry no `donor_id`**, whether linkage or the crosswalk would have joined it. A key the crosswalk holds keeps its donor there and on federal gifts, since one key has one donor in every jurisdiction. A new key is kept out of the crosswalk and judged again at the next run. The rule covers a state's own donors too: after the first real run the crosswalk cannot tell them from federal ones.
+
+The rule was found by reading the two failed samples, where the joins it keeps were 97.2% one person (210 of 216), so that figure is not a pass. It is measured once, on a fresh sample that holds no key of the earlier ones. **On a pass**, the state's donors are published at that threshold. **On a fail**, no second rule and no second sample is tried: Tom decides whether to publish the state's donors on their own, not joined to federal ones.
+
+Rejected: splitting the federal donors that hold several middle initials (the deeper fix, but it changes live donors and needs its own measurement and a `resolve --full`); letting every exact key join (84 of 97 one person where the donor holds several initials); a refused linked key as a donor of its own (two behaviours for one refusal, and refused keys would need clustering among themselves).
+
 ## Consequences
 
+- Some of a state's gifts have no donor, even once its donors are public: precision is bought with recall here too.
 - If a sample fails, the threshold for joining a state key to a federal donor goes up and more real donors stay split. Precision is bought with recall, deliberately. Amended 2026-12-30 (NEU-3438): not enough by itself. Massachusetts 2024 failed at 0.95 and again at 1, exact joins alone, so after a failure the state's donors wait for better matching (`docs/runbooks/massachusetts.md`, *The join check*).
 - Every new state needs its own sample.
 - 400 pairs tell 95% from 85%, not 95% from 97%. The methodology page gives the figure with its sample size.

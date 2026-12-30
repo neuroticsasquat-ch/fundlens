@@ -289,11 +289,15 @@ The match probability at or above which a scored pair joins a state's contributo
 _Avoid_: federal join threshold, cluster threshold (that is linkage's own)
 
 **Trial**:
-A state's contributor keys resolved against a copy of the working file, to see which donors they would join before any of it is public: `fundlens resolve --jurisdiction <ST> --trial`. It writes each key's join and best near miss to the private bucket and changes nothing else.
+A state's contributor keys resolved against a copy of the working file, to see which donors they would join before any of it is public: `fundlens resolve --jurisdiction <ST> --trial`. It writes each key's join, refusal or best near miss to the private bucket and changes nothing else.
 _Avoid_: dry run, rehearsal
 
 **Near miss**:
-In a trial, a contributor key's strongest scored pair with a donor it did not join: under the state threshold, or refused by re-clustering.
+In a trial, a contributor key's strongest scored pair with a donor it did not join: under the state threshold, or refused by re-clustering. A key the join guard refused has none.
+
+**Join guard**:
+The rule a state's contributor key must pass before its gifts carry a donor's ID: the donor's keys, with the joining key, hold at most one distinct middle initial, and a key new to the crosswalk joins only a donor that already has a key of its first name, last name and ZIP5. A key that fails is refused: its gifts in that state carry no donor ID. It never changes a donor or a federal gift.
+_Avoid_: veto (that is a pair of first names, in re-clustering)
 
 **Join check**:
 `fundlens validate --jurisdiction <ST>`: a sample of a trial's joins and near misses, labelled, whose joined pairs must be one person at least 95% of the time before a state's donors are public (ADR-0017). It stands in for validation, which needs the FEC ids a state's gifts lack.

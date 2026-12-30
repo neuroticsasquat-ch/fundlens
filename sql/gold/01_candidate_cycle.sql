@@ -57,7 +57,8 @@ FROM handoff;
 -- Refunds are negative amounts and net out. Nothing to sum is 0, never NULL.
 -- contributor_count is the donors whose counted gifts reached the candidate, their own money aside;
 -- NULL for every candidate of a cycle whose build was loaded before `resolve`, whose contributions
--- have no donor (the loader gives them a NULL donor_id).
+-- have no donor (the loader gives them a NULL donor_id); and of a state's cycle in which the join
+-- guard refused any gift a donor (`resolve.join_guard`), since the count would be short of it.
 -- ie_support and ie_oppose are the independent expenditures for and against the candidate
 -- (silver's kind 'ie': 24E and 24A, NEU-2057, and the 24/48-hour rows NEU-2165 adds), net of
 -- corrections, by anyone: spending, never money the candidate received, in no figure above. A

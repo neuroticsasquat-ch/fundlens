@@ -24,7 +24,8 @@ from tests.integration.test_state_gold import STATE_BUILD, put_state_build, regi
 # The federal fixture's DUBOIS, RAYMOND, of Rockville, MD, as the state's regulator reports him or
 # people of his name: mixed case, and an employer and occupation no other row shares, so each row
 # joins on its own evidence or not at all.
-PEOPLE = {
+type People = dict[str, tuple[str, str, str, str, str]]
+PEOPLE: People = {
     # Under the key the crosswalk already holds.
     "exact": ("Dubois, Raymond", "Rockville", "20850", "Astrax", "Engineer"),
     "other_employer": ("Dubois, Raymond", "Rockville", "20850", "Potomac Labs", "Chemist"),
@@ -38,8 +39,8 @@ PEOPLE = {
 RAISED = 0.999
 
 
-def key_of(person: str) -> str:
-    name, _, zip_code, employer, occupation = PEOPLE[person]
+def key_of(person: str, people: People = PEOPLE) -> str:
+    name, _, zip_code, employer, occupation = people[person]
     return normalize.contributor_key(
         normalize.normalize_name(name).norm,
         zip_code,
@@ -48,14 +49,14 @@ def key_of(person: str) -> str:
     )
 
 
-def contributor_rows() -> list[dict[str, Any]]:
-    """`PEOPLE` as the state's transform writes its `contributor` table."""
+def contributor_rows(people: People = PEOPLE) -> list[dict[str, Any]]:
+    """`people` as the state's transform writes its `contributor` table."""
     rows: list[dict[str, Any]] = []
-    for person, (name, city, zip_code, employer, occupation) in PEOPLE.items():
+    for person, (name, city, zip_code, employer, occupation) in people.items():
         normalized = normalize.normalize_name(name)
         rows.append(
             {
-                "contributor_key": key_of(person),
+                "contributor_key": key_of(person, people),
                 "name_raw": name,
                 "name_first": normalized.first,
                 "name_last": normalized.last,
@@ -112,7 +113,7 @@ class Tried:
     federal: dict[str, str]
 
 
-def trial(store: R2, work: Path) -> Tried:
+def trial(store: R2, work: Path, people: People = PEOPLE) -> Tried:
     federal: dict[str, str] = {}
     write_joins = runner._write_joins  # pyright: ignore[reportPrivateUsage]
 
@@ -130,12 +131,12 @@ def trial(store: R2, work: Path) -> Tried:
         result = resolve("--jurisdiction", "XX", "--cycle", "2024", "--trial")
     assert result.exit_code == 0, result.output
     local = store.download_to(paths.resolution_trial_joins(2024, "XX"), work / "join.parquet")
-    person_of = {key_of(person): person for person in PEOPLE}
+    person_of = {key_of(person, people): person for person in people}
     with duckdb.connect() as con:
         found = con.execute("SELECT * FROM read_parquet(?)", [str(local)])
         names = [column[0] for column in found.description or []]
         rows = [dict(zip(names, row, strict=True)) for row in found.fetchall()]
-    assert len(rows) == len(PEOPLE)
+    assert len(rows) == len(people)
     record = runner.TrialRecord.model_validate_json(
         store.get(paths.resolution_trial_record(2024, "XX"))
     )
@@ -208,8 +209,9 @@ def test_each_key_joins_its_donor_or_none(trials: Trials) -> None:
     assert outcomes(trials.first) == {
         "exact": "exact",
         "other_employer": "linked",
-        "same_city": "linked",
-        "nearby_city": "linked",
+        # The join guard's: the donor has no key of either ZIP5 (`test_join_guard`).
+        "same_city": "refused",
+        "nearby_city": "refused",
         "namesake": "none",
         "newcomer": "none",
     }
@@ -246,14 +248,15 @@ def test_a_raised_state_threshold_drops_the_weaker_join_and_leaves_federal_clust
 def test_the_record_and_the_output_count_the_joins_and_name_no_one(trials: Trials) -> None:
     record = trials.first.record
     assert (record.jurisdiction, record.cycle, record.build_id) == ("XX", 2024, STATE_BUILD)
-    assert (record.keys, record.exact, record.linked, record.unjoined) == (6, 1, 3, 2)
+    assert (record.keys, record.exact, record.linked, record.unjoined) == (6, 1, 1, 2)
+    assert (record.refused_exact, record.refused_linked) == (0, 2)
     assert (record.donors, record.near_misses) == (1, 1)
     assert (record.match_threshold, record.state_threshold) == (0.9, 0.95)
     assert trials.raised.record.state_threshold == RAISED
     assert record.peak_memory_gib > 0
 
     output = trials.first.result.output
-    assert "6 contributor keys: 1 exact joins, 3 linked, 2 joining no donor" in output
+    assert "6 contributor keys: 1 exact joins, 1 linked, 2 joining no donor" in output
     assert "peak memory" in output
     for text in (output, record.model_dump_json()):
         assert "DUBOIS" not in text.upper()
