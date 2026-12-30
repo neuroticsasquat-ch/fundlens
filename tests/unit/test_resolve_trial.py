@@ -11,7 +11,15 @@ import pytest
 from fundlens.resolve import runner
 
 write_joins = runner._write_joins  # pyright: ignore[reportPrivateUsage]
+count_joins = runner._count_joins  # pyright: ignore[reportPrivateUsage]
 check_settled = runner._check_settled  # pyright: ignore[reportPrivateUsage]
+
+
+# One person's keys to the join guard, which is not what these tests are about.
+FED_A, FED_B, FED_C, BACK_A, BACK_B, ST_1, ST_2, ST_3 = (
+    f"DOE, JAN|02138|{employer}|"
+    for employer in ("FED A", "FED B", "FED C", "BACK A", "BACK B", "ST 1", "ST 2", "ST 3")
+)
 
 
 def linked_file(
@@ -62,7 +70,8 @@ def joins(con: duckdb.DuckDBPyConnection, keys: list[str], work: Path) -> dict[s
     partition = work / "contributor"
     partition.mkdir()
     con.execute(
-        "CREATE TEMP TABLE build AS SELECT unnest($keys::VARCHAR[]) AS contributor_key",
+        "CREATE TEMP TABLE build AS SELECT unnest($keys::VARCHAR[]) AS contributor_key,"
+        " 1 AS amount_total",
         {"keys": keys},
     )
     con.execute(f"COPY build TO '{partition / 'part-0000.parquet'}' (FORMAT parquet)")
@@ -80,48 +89,50 @@ def test_each_key_has_its_donor_the_pair_that_joined_it_and_its_best_near_miss(
     tmp_path: Path,
 ) -> None:
     con = linked_file(
-        clusters={"fed a": "fed a", "fed b": "fed a", "fed c": "fed c", "st 1": "fed a"}
-        | {"st 2": "fed a", "st 3": "st 3"},
-        known={"fed a": 1, "fed b": 1, "fed c": 2},
-        new=["st 1", "st 2", "st 3"],
+        clusters={FED_A: FED_A, FED_B: FED_A, FED_C: FED_C, ST_1: FED_A}
+        | {ST_2: FED_A, ST_3: ST_3},
+        known={FED_A: 1, FED_B: 1, FED_C: 2},
+        new=[ST_1, ST_2, ST_3],
         edges=[
-            ("fed a", "st 1", 0.96),
-            ("fed b", "st 1", 0.99),
-            ("fed c", "st 1", 0.93),
+            (FED_A, ST_1, 0.96),
+            (FED_B, ST_1, 0.99),
+            (FED_C, ST_1, 0.93),
             # Its own pair with the donor is too weak: `st 1` joins it.
-            ("fed a", "st 2", 0.94),
-            ("st 1", "st 2", 0.97),
-            ("fed a", "st 3", 0.91),
-            ("fed c", "st 3", 0.92),
+            (FED_A, ST_2, 0.94),
+            (ST_1, ST_2, 0.97),
+            (FED_A, ST_3, 0.91),
+            (FED_C, ST_3, 0.92),
         ],
     )
 
-    found = joins(con, ["fed b", "st 1", "st 2", "st 3"], tmp_path)
+    found = joins(con, [FED_B, ST_1, ST_2, ST_3], tmp_path)
 
     assert found == {
         # Held by the crosswalk already: joined exactly, and never scored.
-        "fed b": {"outcome": "exact", "donor_id": 1} | NO_MATCH | NO_MISS,
-        "st 1": {
+        FED_B: {"outcome": "exact", "refused_as": None, "donor_id": 1} | NO_MATCH | NO_MISS,
+        ST_1: {
             "outcome": "linked",
+            "refused_as": None,
             "donor_id": 1,
             "match_probability": 0.99,
-            "matched_key": "fed b",
+            "matched_key": FED_B,
             "through_state_key": False,
             "near_miss_probability": 0.93,
-            "near_miss_key": "fed c",
+            "near_miss_key": FED_C,
             "near_miss_donor_id": 2,
         },
-        "st 2": {
+        ST_2: {
             "outcome": "linked",
+            "refused_as": None,
             "donor_id": 1,
             "match_probability": 0.97,
-            "matched_key": "st 1",
+            "matched_key": ST_1,
             "through_state_key": True,
         }
         | NO_MISS,
-        "st 3": {"outcome": "none", "donor_id": None}
+        ST_3: {"outcome": "none", "refused_as": None, "donor_id": None}
         | NO_MATCH
-        | {"near_miss_probability": 0.92, "near_miss_key": "fed c", "near_miss_donor_id": 2},
+        | {"near_miss_probability": 0.92, "near_miss_key": FED_C, "near_miss_donor_id": 2},
     }
 
 
@@ -130,23 +141,23 @@ def test_a_new_key_joining_only_returning_keys_takes_the_donor_with_the_most_dol
 ) -> None:
     # The crosswalk holds both, but the working file had lost them: they are linked as new keys.
     con = linked_file(
-        clusters={"back a": "back a", "back b": "back a", "st 1": "back a"},
-        known={"back a": 1, "back b": 2},
-        new=["back a", "back b", "st 1"],
-        edges=[("back a", "st 1", 0.98), ("back b", "st 1", 0.97)],
-        amounts={"back a": 10, "back b": 500},
+        clusters={BACK_A: BACK_A, BACK_B: BACK_A, ST_1: BACK_A},
+        known={BACK_A: 1, BACK_B: 2},
+        new=[BACK_A, BACK_B, ST_1],
+        edges=[(BACK_A, ST_1, 0.98), (BACK_B, ST_1, 0.97)],
+        amounts={BACK_A: 10, BACK_B: 500},
     )
 
-    found = joins(con, ["back a", "back b", "st 1"], tmp_path)
+    found = joins(con, [BACK_A, BACK_B, ST_1], tmp_path)
 
     assert {key: (row["outcome"], row["donor_id"]) for key, row in found.items()} == {
-        "back a": ("exact", 1),
-        "back b": ("exact", 2),
-        "st 1": ("linked", 2),
+        BACK_A: ("exact", 1),
+        BACK_B: ("exact", 2),
+        ST_1: ("linked", 2),
     }
     # The strongest pair with a key now of that donor. Neither key is a donor it did not join.
-    assert found["st 1"]["matched_key"] == "back a"
-    assert found["st 1"]["near_miss_key"] is None
+    assert found[ST_1]["matched_key"] == BACK_A
+    assert found[ST_1]["near_miss_key"] is None
 
 
 def test_a_key_joining_a_returning_key_its_donor_has_left_behind_joins_no_donor(
@@ -155,17 +166,39 @@ def test_a_key_joining_a_returning_key_its_donor_has_left_behind_joins_no_donor(
     # Donor 1 stays with the cluster holding most of its dollars; `back a`, apart from it, would
     # be a new donor's, and `st 1` with it.
     con = linked_file(
-        clusters={"fed a": "fed a", "back a": "back a", "st 1": "back a", "st 2": "back a"},
-        known={"fed a": 1, "back a": 1},
-        new=["back a", "st 1", "st 2"],
-        edges=[("back a", "st 1", 0.98), ("st 1", "st 2", 0.99)],
-        amounts={"fed a": 500},
+        clusters={FED_A: FED_A, BACK_A: BACK_A, ST_1: BACK_A, ST_2: BACK_A},
+        known={FED_A: 1, BACK_A: 1},
+        new=[BACK_A, ST_1, ST_2],
+        edges=[(BACK_A, ST_1, 0.98), (ST_1, ST_2, 0.99)],
+        amounts={FED_A: 500},
     )
 
-    found = joins(con, ["st 1", "st 2"], tmp_path)
+    found = joins(con, [ST_1, ST_2], tmp_path)
 
-    unjoined = {"outcome": "none", "donor_id": None} | NO_MATCH | NO_MISS
-    assert found == {"st 1": unjoined, "st 2": unjoined}
+    unjoined = {"outcome": "none", "refused_as": None, "donor_id": None} | NO_MATCH | NO_MISS
+    assert found == {ST_1: unjoined, ST_2: unjoined}
+
+
+def test_a_key_unlike_the_returning_key_it_joins_is_counted_refused_a_new_donor(
+    tmp_path: Path,
+) -> None:
+    # As above, but `far` has another ZIP5: a real run would refuse it, though it joins no donor
+    # that stands.
+    far = "DOE, JAN|02139|ST 1|"
+    con = linked_file(
+        clusters={FED_A: FED_A, BACK_A: BACK_A, far: BACK_A, ST_2: BACK_A},
+        known={FED_A: 1, BACK_A: 1},
+        new=[BACK_A, far, ST_2],
+        edges=[(BACK_A, far, 0.98), (BACK_A, ST_2, 0.99)],
+        amounts={FED_A: 500},
+    )
+
+    found = joins(con, [far, ST_2], tmp_path)
+    counts = count_joins(con, tmp_path / "contributor", tmp_path / "join.parquet")
+
+    assert {row["outcome"] for row in found.values()} == {"none"}
+    assert (counts["unjoined"], counts["refused_linked"]) == (2, 0)
+    assert counts["new_donors_refused"] == 1
 
 
 def test_a_working_file_a_dead_resolve_left_its_keys_in_is_refused() -> None:

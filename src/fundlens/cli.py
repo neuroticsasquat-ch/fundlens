@@ -803,6 +803,8 @@ def _resolve_incremental(cycle: int, jurisdiction: str) -> None:
         f" {result.edges} pairs scored at or above the match threshold"
     )
     typer.echo(f"attach: {result.attached.summary()}")
+    if jurisdiction != paths.FEDERAL:
+        typer.echo(f"join guard: {result.refused} new keys refused a donor")
     overridden = result.overridden
     typer.echo(
         f"overrides: {overridden.merges} merges joining {overridden.clusters_joined} clusters"
@@ -865,6 +867,15 @@ def _resolve_trial(state: states.State, cycle: int) -> None:
     typer.echo(
         f"{record.keys} contributor keys: {record.exact} exact joins, {record.linked} linked,"
         f" {record.unjoined} joining no donor"
+    )
+    typer.echo(
+        f"join guard: {record.refused_exact} exact and {record.refused_linked} linked joins"
+        f" refused; {record.new_donors_refused} keys of new donors with several middle initials"
+    )
+    typer.echo(
+        f"dollars: ${record.amount_exact:,} exact, ${record.amount_linked:,} linked,"
+        f" ${record.amount_refused_exact:,} refused exact, ${record.amount_refused_linked:,}"
+        f" refused linked, ${record.amount_unjoined:,} joining no donor"
     )
     typer.echo(
         f"{record.donors} donors joined; {record.linked_through_state_keys} keys linked only"
@@ -1211,6 +1222,7 @@ def _echo_sample(result: join_check.Checked) -> None:
     )
     if sample.without_records:
         typer.echo(f"{sample.without_records} keys left out: their donor has no record to compare")
+    typer.echo(f"{sample.left_out} keys left out: an earlier sample holds them")
     for role, labelled in zip(("first", "second", "third"), result.models, strict=True):
         asked = labelled.asked
         cost = "n/a" if asked.cost is None else f"${asked.cost:.4f}"

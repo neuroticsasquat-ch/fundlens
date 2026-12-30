@@ -22,7 +22,9 @@ again, and a key this run did not cluster keeps its row.
 `bucket=<hex2>` directories of `donor_id % 256` (the itemized reader scans one), then its
 `jfc_attribution` partition and last its `contributor` partition with the `donor_id` column, all
 in place under the same build. A cycle whose `contributor` already carries every key's id is left
-alone: the others were rewritten first, with the same ids. R2 is written first and the local
+alone: the others were rewritten first, with the same ids. A state's rows carry an id only where
+the join guard lets their donor have them (`resolve.join_guard`); the rest are written without one,
+in the bucket their key hashes to. R2 is written first and the local
 cache swapped last. While R2's contribution parts are being replaced the partition holds
 `paths.rewrite_sentinel`, and nothing reads past it: a run that dies there leaves the cache in its
 old layout, which the next run reads in place of R2's half-written one, and with no cache the
@@ -46,6 +48,7 @@ from psycopg.rows import TupleRow
 from fundlens import paths
 from fundlens.paths import SilverTable
 from fundlens.r2 import R2
+from fundlens.resolve import join_guard
 from fundlens.resolve.cluster import CLUSTER_TABLE
 from fundlens.transform.runner import CHUNK_BYTES, ROW_GROUP_ROWS, literal
 
@@ -53,6 +56,8 @@ log = logging.getLogger(__name__)
 
 # Each contributor key this run clustered and the donor_id `assign` gave it, in the working file.
 CROSSWALK_TABLE = "crosswalk"
+# Those of its rows whose donor passes the join guard, which a state's silver is stamped from.
+_GUARDED_TABLE = "guarded_crosswalk"
 # The working file's cross-cycle contributor table (`resolve.runner`), whose totals weigh ids.
 CONTRIBUTOR_TABLE = "contributor"
 
@@ -380,8 +385,9 @@ def _swap_in(store: R2, staged: Path, local: Path, prefix: str, sentinel: str | 
     shutil.rmtree(old, ignore_errors=True)
 
 
-def _current(con: duckdb.DuckDBPyConnection, contributors: Path) -> bool:
-    """Whether the `contributor` partition at `contributors` carries every key's donor_id."""
+def _current(con: duckdb.DuckDBPyConnection, contributors: Path, donors: str) -> bool:
+    """Whether the `contributor` partition at `contributors` carries each key's donor_id in the
+    table `donors`, and none for a key it does not hold."""
     files = literal(contributors / "*.parquet")
     columns = {
         name
@@ -394,7 +400,7 @@ def _current(con: duckdb.DuckDBPyConnection, contributors: Path) -> bool:
     stale = _count(
         con,
         f"SELECT * FROM read_parquet({files}, hive_partitioning = false) AS r"
-        f" LEFT JOIN {CROSSWALK_TABLE} AS x USING (contributor_key)"
+        f" LEFT JOIN {donors} AS x USING (contributor_key)"
         " WHERE r.donor_id IS DISTINCT FROM x.donor_id",
     )
     return stale == 0
@@ -414,10 +420,21 @@ def onto_silver(
     contribution in `bucket=<hex2>` directories, unless `contributor` already carries them; the
     contribution rows. No state has `jfc_attribution`.
 
-    Raises `RuntimeError`, before anything is uploaded, if a row's key has no donor_id, or if a
-    rewrite that died left R2 unreadable and no local copy (`local_partition`).
+    A state's row carries a donor_id only when that donor's keys pass the join guard
+    (`join_guard.single_initial`): a key of any other donor, or one the guard kept out of the
+    crosswalk, gets none.
+
+    Raises `RuntimeError`, before anything is uploaded, if a federal row's key has no donor_id, or
+    if a rewrite that died left R2 unreadable and no local copy (`local_partition`).
     """
     federal = jurisdiction == paths.FEDERAL
+    donors, join = CROSSWALK_TABLE, "JOIN"
+    if not federal:
+        donors, join = _GUARDED_TABLE, "LEFT JOIN"
+        con.execute(
+            f"CREATE OR REPLACE TEMP TABLE {donors} AS FROM {CROSSWALK_TABLE} WHERE donor_id IN"
+            f" ({join_guard.single_initial(CROSSWALK_TABLE, by='donor_id')})"
+        )
     of = f"{cycle}" if federal else f"{jurisdiction} {cycle}"
 
     def local_of(table: SilverTable) -> Path:
@@ -432,7 +449,7 @@ def onto_silver(
 
     sentinel = paths.rewrite_sentinel(cycle, build_id, jurisdiction)
     contributors = local_of("contributor")
-    if _current(con, contributors) and not store.exists(sentinel):
+    if _current(con, contributors, donors) and not store.exists(sentinel):
         contributions = local_of("contribution")
         rows = _count(
             con,
@@ -455,11 +472,13 @@ def onto_silver(
         source = (
             f"SELECT {_with_donor_id(con, files)}"
             f" FROM read_parquet({files}, hive_partitioning = false) AS r"
-            f" JOIN {CROSSWALK_TABLE} AS x USING (contributor_key)"
+            f" {join} {donors} AS x USING (contributor_key)"
         )
         if table == "contribution":
+            # A donor's lookup filters on donor_id, so a row without one can be in any bucket.
+            bucket = f"coalesce(donor_id, (hash(contributor_key) % {paths.BUCKETS})::BIGINT)"
             con.execute(
-                f"COPY (SELECT *, printf('%02x', donor_id % {paths.BUCKETS}) AS bucket"
+                f"COPY (SELECT *, printf('%02x', {bucket} % {paths.BUCKETS}) AS bucket"
                 f" FROM ({source})) TO {literal(staged)} (FORMAT parquet, COMPRESSION zstd,"
                 f" ROW_GROUP_SIZE {ROW_GROUP_ROWS}, PARTITION_BY (bucket),"
                 " FILENAME_PATTERN 'part-{i}')"

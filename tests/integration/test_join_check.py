@@ -64,7 +64,7 @@ class Labeller:
 def tried(
     resolved_snapshot: Snapshot, migrated_template: str, tmp_path_factory: pytest.TempPathFactory
 ) -> Iterator[Snapshot]:
-    """The state's trial over the resolved federal fixture: four keys joined to one donor, so one
+    """The state's trial over the resolved federal fixture: two keys joined to one donor, so one
     joined pair, and one near miss."""
 
     def steps(env: pytest.MonkeyPatch) -> None:
@@ -155,7 +155,7 @@ def test_two_models_label_every_pair_and_a_third_settles_what_they_do_not_agree_
     assert Counter(pair.group for pair in sample.pairs) == {"joined": 1, "near_miss": 1}
     # The state's place in FEC's capitals, and the donor's own federal records.
     [joined] = sample.of("joined")
-    assert joined.state.city in {"ROCKVILLE", "BETHESDA"}
+    assert joined.state.city == "ROCKVILLE"
     assert joined.donor and key_of("exact") in {r.contributor_key for r in joined.donor}
 
     # The same trial and seed are the same sample, and nothing is asked twice.
@@ -169,6 +169,39 @@ def test_two_models_label_every_pair_and_a_third_settles_what_they_do_not_agree_
     said = "".join([scored.output, again.output, caplog.text])
     assert caplog.text
     assert not {name for name in SURNAMES if name in said.upper()}
+
+
+def test_a_second_sample_holds_no_key_of_the_first(
+    check_env: R2, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    good = (verdict("merge"), verdict("split"))
+    use(monkeypatch, Labeller(dict.fromkeys((FIRST, SECOND, THIRD), good)))
+    assert validate().exit_code == 0
+    first = stored_sample(check_env)
+    samples = paths.resolution_samples_dir(2024, "XX")
+    [first_key] = check_env.list_keys(samples)
+
+    fresh = validate("--seed", "2")
+
+    [second_key] = set(check_env.list_keys(samples)) - {first_key}
+    second = join_check.Sample.model_validate_json(check_env.get(second_key))
+    try:
+        assert fresh.exit_code == 0, fresh.output
+        drawn = {pair.state.contributor_key for pair in first.pairs}
+        # The donor's other join; the one near miss there is was the first's.
+        assert len(second.pairs) == 1
+        assert drawn.isdisjoint(pair.state.contributor_key for pair in second.pairs)
+        assert second.left_out == len(drawn) == 2
+        assert "2 keys left out: an earlier sample holds them" in fresh.output
+        # The two joins and the near miss are all drawn: a third has nothing to check.
+        third = validate("--seed", "3")
+        assert third.exit_code == 1
+        assert "joined no key that an earlier sample does not hold" in third.output
+        # A stored sample is read back, not drawn again.
+        assert validate().exit_code == 0
+        assert join_check.Sample.model_validate_json(check_env.get(first_key)) == first
+    finally:
+        check_env.delete_keys([second_key])
 
 
 def test_a_sample_short_of_the_mark_exits_non_zero(

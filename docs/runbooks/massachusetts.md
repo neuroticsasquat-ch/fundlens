@@ -420,6 +420,14 @@ then the weekly command the next day.
 **It cannot be fully undone.** Rolling back takes the donors off the site, but the keys stay in `app.crosswalk` under
 the donor_ids they were given. No federal gift changes donor.
 
+**Not every gift gets a donor.** Where the join guard ([The join check](#the-join-check)) refuses a key, its
+Massachusetts gifts carry no `donor_id`. A key the crosswalk already held keeps its donor there and on federal gifts. A
+new key that is refused is not in the crosswalk: each run links it and judges it again.
+
+**Settle first (NEU-3138):** gold gives a candidate's contributor count and gift sizes only in a cycle whose every gift
+has a donor (`sql/gold/01_candidate_cycle.sql`). So once one gift is refused, Massachusetts' pages have top donors but
+neither of those.
+
 ### D1. Preflight
 
 After step 0:
@@ -445,7 +453,8 @@ f resolve --jurisdiction MA --cycle 2026
 ```
 
 **Expected:** for each, `MA <cycle>: build …`, the build `live` has for it; `state threshold …`, D1's; `… new
-contributor keys of …`; `crosswalk: … new donors, 0 keys re-pointed, 0 redirects`; `exit=0`.
+contributor keys of …`; `join guard: … new keys refused a donor`; `crosswalk: … new donors, 0 keys re-pointed, 0
+redirects`; `exit=0`.
 
 - A build that is not `live`'s: a later one was transformed and never published. Stop: D3 would load the live one,
   without donors.
@@ -522,8 +531,9 @@ py < check_dataset.py | awk '/^contribution/ { split($1, p, "/"); rows[p[3]] += 
 ```
 
 **Expected:** `MA 2026: build …` with `state threshold …` and a line of `… new contributor keys of …`; no `MA: failed`;
-`published build …` twice; `took snapshot <today>`; `exit=0`; then a line each for 2024 and 2026 whose two numbers are
-equal: every row has a `donor_id`. The files are now one per bucket, 256 a cycle at most.
+`published build …` twice; `took snapshot <today>`; `exit=0`; then a line each for 2024 and 2026 whose second number is
+above 0 and under the first: the rest are gifts the join guard refused a donor. The files are now one per bucket, 256 a
+cycle at most.
 
 Then record the run in the [Log](#log), counts only, and D3's load in [capacity.md](../capacity.md).
 
@@ -537,12 +547,16 @@ free disk for a copy of the working file (about 14 GB), and no deploy of the wor
 After step 0:
 
 ```bash
-f resolve --jurisdiction MA --cycle 2024 --trial
+docker exec -e RESOLVE_STATE_THRESHOLD=0.95 "$W" fundlens resolve --jurisdiction MA --cycle 2024 --trial 2>>stderr.log; echo "exit=$?"
 ```
 
-**Expected:** `trial of MA 2024: build …`, the keys and joins, `wrote resolution/trial/jurisdiction=MA/cycle=2024/…`
-twice, the seconds and peak memory, `exit=0`. It prints counts only. `join.parquet` names people: never copy a row of
-it into git, a PR or Linear.
+The threshold is given because Massachusetts has no `join_threshold` yet: it must be the one the check is to pass at.
+
+**Expected:** `trial of MA 2024: build …`; the keys joined exactly, linked and joining no donor; `join guard: … exact
+and … linked joins refused; … keys of new donors with several middle initials`; `dollars: …`, the same groups by what
+they gave; `state threshold 0.95`; `wrote resolution/trial/jurisdiction=MA/cycle=2024/…` twice; the seconds and peak
+memory; `exit=0`. The join guard's two lines are what the rule costs. It prints counts only. `join.parquet` names
+people: never copy a row of it into git, a PR or Linear.
 
 `a resolve stopped before its crosswalk was written`: the last weekly resolve did not finish. Finish it first
 ([weekly.md](weekly.md)).
@@ -561,26 +575,33 @@ Each run replaces the cycle's last trial. The setting is a trial's alone: the do
 
 Whether the trial's joins can be trusted (NEU-3135, NEU-3138; state foundation spec §8, ADR-0017): 200 joined pairs
 and 200 near misses of the last trial, each labelled by two models, with a third settling what they do not agree on. At
-least 95% of the joined pairs must be one person. Nobody labels anything by hand. It changes nothing the site, the
-dataset or the weekly run reads. **Not on a Sunday**, as for the trial, and best on the day of the trial: the first run
-reads the donors as the working file has them then. The models are billed, for 1,200 short requests at most; a pair a
-model has labelled is never put to it again. It prints counts only: the labels name people and stay in the private bucket.
+least 95% of the joined pairs must be one person. The joins are those the **join guard** lets through (NEU-3450). A key
+joins a donor only when both hold, and one that fails carries no donor at all:
 
-After step 0:
+- the donor's keys, with the joining key, hold at most one distinct middle initial;
+- a key the crosswalk did not hold has the first name, last name and ZIP5 of a key the donor already had.
+
+A new sample leaves out every Massachusetts key that an earlier sample of the cycle holds, so it never measures the same
+joins again. Nobody labels anything by hand. It changes nothing the site, the dataset or the weekly run reads. **Not on
+a Sunday**, as for the trial, and best on the day of the trial: the first run reads the donors as the working file has
+them then. The models are billed, for 1,200 short requests at most; a pair a model has labelled is never put to it
+again. It prints counts only: the labels name people and stay in the private bucket.
+
+After step 0, and only as [the one run left](#the-one-run-left) says:
 
 ```bash
-f validate --jurisdiction MA --cycle 2024
+f validate --jurisdiction MA --cycle 2024 --seed 3
 ```
 
-**Expected:** `sample …: 200 joined pairs (… exact, … linked) of … joined keys, 200 near misses of …`; a line of counts
-for each of the three models; `the first two agreed on … of 400 pairs; the third
-settled …`; `precision … of 200 joined pairs, 95% interval … to …`; then `passed` and `exit=0`, or `failed` and
-`exit=1`.
+**Expected:** `sample …: 200 joined pairs (… exact, … linked) of … joined keys, 200 near misses of …`; `… keys left out:
+an earlier sample holds them`; a line of counts for each of the three models; `the first two agreed on … of 400 pairs;
+the third settled …`; `precision … of 200 joined pairs, 95% interval … to …`; then `passed` and `exit=0`, or `failed`
+and `exit=1`.
 
 - `… requests to … failed` or `every request of a batch failed`: run it again. It asks only for what it has no label for.
 - `… replies of … were no verdict: not scored`: run it again. The same a second time: use another model in its place,
   `JOIN_CHECK_FIRST_MODEL`, `JOIN_CHECK_SECOND_MODEL` or `JOIN_CHECK_THIRD_MODEL`. `docker exec -e
-  JOIN_CHECK_THIRD_MODEL=<model> "$W" fundlens validate --jurisdiction MA --cycle 2024` sets one for one run.
+  JOIN_CHECK_THIRD_MODEL=<model> "$W" fundlens validate --jurisdiction MA --cycle 2024 --seed 3` sets one for one run.
 
 Passed or failed, add an entry to the [Log](#log), counts only: the sample's id, seed and size, the threshold, the
 three models, how many pairs the first two agreed on, the precision and its interval.
@@ -589,23 +610,26 @@ If it passed, the threshold becomes the state's `join_threshold`, and [Donors](#
 
 If it failed, stop: Massachusetts stays live without donors. Do not raise the state threshold and try again. In 2024
 that was already not enough at the highest there is, 1, where only exact joins are left ([Log](#log), 2026-12-29).
-Nor try other rules until one sample passes: that would not show that the joins are good.
+Nor try other rules or seeds until one sample passes: that would not show that the joins are good.
 
-**Do not run it again until both of these have landed:**
+### The one run left
 
-1. **A second model that answers.** NEU-3437, merged 2026-12-30, made it Qwen3-235B. Qwen3.8-Max, the default before
-   it, hung, so the check could not finish.
-2. **Better matching than 2026-12-29's.** Until then a rerun measures the same joins. None of the three changes to the
-   model that NEU-3101 tested passed ([donor-pair-labels.md](../spikes/donor-pair-labels.md#verdicts)). NEU-3434, which
-   would stop re-clustering from cutting one person into several donors, is the first candidate. Merged is not enough:
-   the trial joins to the live donors, which change only with a `resolve --full`
-   ([weekly.md](weekly.md#re-resolving-with---full)).
+The join guard was found by reading the two samples that failed. Of their 47 joins labelled two people, 39 went to a
+donor whose keys hold more than one middle initial. A sample cannot confirm a rule found by reading it, so the guard gets
+one fresh sample, and only one:
 
-**NEU-3434 may not be enough, or may hurt.** The wrong joins of 2026-12-29 clustered on donors with many keys, so the
-federal donors may be over-merged, which is unproven. NEU-3434 joins more keys, not fewer. Check its result against
-this before expecting the join check to pass.
+1. Check that the worker runs a commit with the join guard (NEU-3450).
+2. Run [the trial](#the-trial-of-donors) at 0.95.
+3. Run the check above with `--seed 3`, **once**. Running that line again because a request failed or a reply was no
+   verdict is the same run: it reads the same sample back. A new seed, or a new trial, is not.
+4. Add the [Log](#log) entry, with the trial's keys and dollars joined and refused.
 
-Then run the trial again, and this check with a seed the Log does not have yet (`--seed 3`).
+**Fewer than 200 joined pairs:** record the number, and score it as it is. Do not loosen the guard.
+
+**If it passed:** 0.95 becomes Massachusetts' `join_threshold` (NEU-3138), and [Donors](#donors) publishes the joins.
+
+**If it failed:** stop. No second rule and no seed 4. Tom decides whether to publish Massachusetts' donors on their own,
+not joined to federal ones.
 
 ## Rolling back
 
