@@ -1089,3 +1089,11 @@ measures*, steps 1 to 4, ran as one script that stops before a publish if a chec
   weekly command by hand had taken it that morning, of build `20261231T031823Z`. `v1/2026-12-31/` had no manifest from
   20:17 to 20:26 UTC, and `latest/` stayed up. The new one, of build `20261231T190348Z`, took 12m28s and holds 14
   measures, 37 links and 77 payments, all under Massachusetts and none in the federal tables.
+
+### 2026-12-31 — Ballot measure totals live (NEU-3140)
+
+*Ballot measure totals*, steps 1 to 6, on `139dc66`: 2026's live build (`20261231T190348Z`) loaded again and published.
+Load 22m35s, peak 32.58 GiB, free disk 726 → 646 GiB. `compare-gold` took 10m19s: the 32 tables equal, and the three
+ballot measure tables `only in gold_build`. They hold 14 measures, 37 committees and 1,309 top donors (832 people, 447
+organizations, 30 committees). Question 2 of 2024 has the expected figures. The publish pruned one silver build of
+2026, the one before the live one: the build it replaced was the same one, so none older was kept.
