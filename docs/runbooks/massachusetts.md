@@ -474,8 +474,11 @@ redirects`; `exit=0`.
 
 - A build that is not `live`'s: a later one was transformed and never published. Stop: D3 would load the live one,
   without donors.
-- `warning: … keys that stood were re-pointed`: an override or a verdict is new since the last federal run. Stop, and
-  see [weekly.md](weekly.md#re-resolving-with---full).
+- `warning: … keys that stood were re-pointed`: an override or a verdict is new since the last federal run, or a key
+  came back to the working file and its cluster no longer keeps its id. Stop, and count what it touches: the retired
+  donors that live gold holds, and their dollars. Their federal gifts keep the old ids until the next
+  [`resolve --full`](weekly.md#re-resolving-with---full). For a few, go on, and record them in the Log (2026-12-31: 17
+  keys, 2 donors in gold).
 - `exit=1`, or a lost shell: run the same line again. It forgets what the dead run left and starts over.
 
 The live site does not change yet, but a gift's row in the API may already carry its donor_id.
@@ -493,8 +496,9 @@ for c in 2024 2026; do py staged $c < check_receipts.py; echo "exit=$?"; done
 ```
 
 **Expected:** `loaded build …`, `peak … GiB: ok`; then `compare-gold` with `exit=1`, since exactly three tables
-differ: `donor`, `donor_top_recipient` and `search_entity`, the ones a donor's federal and state giving share. Then six
-`MATCH` lines, except where a committee filed since the extract (2.3).
+differ: `donor`, `donor_top_recipient` and `search_entity`, the ones a donor's federal and state giving share. If D2
+printed redirects, `donor_redirect` differs too, by exactly that many rows only in `gold_build`. Then six `MATCH`
+lines, except where a committee filed since the extract (2.3).
 
 Then one Massachusetts candidate of 2024, the one with the most contributors, from the staged gold:
 
@@ -887,3 +891,64 @@ settling 104 pairs.
 
 Next, in NEU-3138: 0.95 becomes Massachusetts' `join_threshold`, and [Donors](#donors) publishes the joins, once what it
 says to settle first is settled.
+
+### 2026-12-31 — Massachusetts' donors published (NEU-3138)
+
+On `vm-01`, on commit `e6179d5` (PR #397), model `20261220T220707Z`, builds `20261228T201259Z` of 2024 and
+`20261229T004723Z` of 2026, at a state threshold of 0.95.
+
+**D1, the trial of 2026:** 245,288 contributor keys, 231 s, a peak of 30.98 GiB. 2026 had no sample of its own.
+
+| | Keys | Dollars |
+| --- | --- | --- |
+| Joined: exact | 32,017 | $30,939,851 |
+| Joined: linked | 39,056 | $21,838,501 |
+| Refused: exact | 2,629 | $5,902,265 |
+| Refused: linked | 25,773 | $35,074,941 |
+| Joining no donor | 145,813 | $27,961,701 |
+
+The guard refuses 28.6% of the keys that would have joined, with 43.7% of their dollars.
+
+**D2, the resolves:**
+
+| | 2024 | 2026 |
+| --- | --- | --- |
+| New keys, of all | 192,611 of 214,842 | 155,489 of 245,288 |
+| Returning to the working file | 47 | 32 |
+| Joined donors that stood | 56,346 | 75,298 |
+| Refused a donor | 22,975 | 34,669 |
+| New donors | 99,342 | 72,328 |
+| Keys re-pointed, redirects | 6, 6 | 11, 9 |
+| Time | 7m55s | 7m01s |
+
+- **17 keys were re-pointed where 0 was expected,** so the run stopped until Tom said to go on. They came from 15
+  donors, each now redirected. Two are in gold, with 13 federal gifts, $670.59, from 2016 to 2022. Those gifts stay on
+  the retired donors' pages until the next `resolve --full`. Which of the possible causes it was is not established.
+
+**D3, the load:** 22m49s, a peak of 34.51 GiB, 799 → 718 GiB free. `compare-gold` took 11m01s.
+
+| Table | Only in `gold_build` | Only in `gold` |
+| --- | --- | --- |
+| `donor` | 231,790 | 60,097 |
+| `donor_top_recipient` | 515,261 | 165,261 |
+| `search_entity` | 231,794 | 60,102 |
+| `donor_redirect` | 15 | 0 |
+
+- **`donor_redirect` was not on the list of tables that may differ.** Its 15 rows are D2's redirects. It was published
+  after checking that every donor's federal amount and count per cycle were the same in both, and that no live donor was
+  missing.
+- **No donor's name changed.** 1,199 donors already in gold gained an employer, occupation or address that no federal
+  gift gives. Two totals fell, by $75 and $3: Massachusetts refunds.
+- All six receipts matched OCPF's. The 2024 candidate with the most contributors had 5,969, and its gift sizes added up to
+  it and to its total.
+
+**D4, the publish:** 2m31s, live at 03:17 UTC. `gold.donor_jurisdiction` holds 231,803 donors and $129,184,632 for `MA`,
+beside 14,281,939 and $64,947,716,927 for `US`. The donor, race, candidate and state pages showed what D4 expects, and the
+API gave the governor 22,475 contributors in 2026 and 5,969 in 2024, the same as their gift sizes' donors.
+
+**D5, the weekly command by hand:** 77m52s, `exit=0`, build `20261231T031823Z` of 2026 and of MA 2026, both published.
+
+- **Massachusetts was resolved at 0.95** in 367 s: 34,974 new keys of 245,626, 34,731 of them refused a donor, 147 new
+  donors, 0 keys re-pointed. A refused key is judged again every week, so about this many are new each Sunday.
+- **Snapshot 2026-12-31** was taken of it. 2024 has 812,682 contributions, 749,603 with a `donor_id`, and 2026 has
+  911,360, 801,564 with one. So 7.8% and 12.0% of the gifts have none.

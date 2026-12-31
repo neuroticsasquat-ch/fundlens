@@ -184,14 +184,31 @@ marks nobody shows no such column: whether they were on the ballot is unknown th
 is every Senate and House race, since OCPF gives no mark for legislators. The marks begin in 2012 for county offices and 2017 for city councils, and cover
 most mayors only from 2021.
 
+### Donors
+
+A Massachusetts gift is given to a donor the way a new federal one is: the same model compares its
+giver's name, ZIP code, city, employer and occupation with every donor fundlens knows, and it joins
+the closest that is close enough, or starts a donor of its own. So one person's federal and state
+giving is on one page, which gives the total and how it splits. A donor who gives federally keeps
+the name, employer and address their federal gifts report; a Massachusetts gift only fills in one
+that no federal gift gives.
+
+A giver is joined only to a donor that looks like one person. The donor's records, with the giver's,
+must hold no more than one middle initial, and a giver spelled in a way not seen before must share a
+first name, last name and ZIP code with one of them. Where that fails, the giver's Massachusetts gifts
+have no donor: they are in no donor's page or total and no list of top donors. They still count in a
+candidate's gift sizes, where each spelling of such a giver counts as one donor. So a person spelled
+two ways is counted twice, and may be under a smaller gift size than all they gave.
+
+No FEC id ties a state gift to a person, so before any join was published a sample of 2024's was
+labelled by language models. No person checked the labels. The result is under "How well it scores".
+
 ### What is not covered
 
 - **Candidates who file with a city or town clerk** instead of OCPF. City councilors file with OCPF
   only in the largest cities.
 - **Money not loaded yet.** The note on each Massachusetts page says which kinds of money are loaded
   and which are not. One that is not is left out of the page, never shown as zero.
-- **Donors.** Massachusetts' givers are not resolved into donors yet, so its pages list gifts as
-  reported and have no top donors, and no donor's page or total includes a gift in the state.
 - **Election results and lobbying.**
 
 ## Known limitations

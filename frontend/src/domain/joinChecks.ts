@@ -13,4 +13,4 @@ export type JoinCheck = {
  * state is added with the change that publishes its donors, which also rewrites what the state's
  * section of `content/methodology.md` says of them; until then the page says nothing of a check.
  */
-export const JOIN_CHECKS: JoinCheck[] = [];
+export const JOIN_CHECKS: JoinCheck[] = [{ state: "MA", precision: 0.975, pairs: 200 }];
