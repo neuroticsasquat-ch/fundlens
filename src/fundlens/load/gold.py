@@ -30,7 +30,8 @@ partitions of the builds that have it, or, when none has, an empty view typed fr
 committed dataset schema (`docs/dataset/schema/<table>.json`), so the gold SQL never asks which
 cycles have it, but for a figure that must tell "no rows" from "no table": `silver_held` lists
 each table each cycle's build holds, and `bundled_total` reads it (every-FEC-dollar spec §7.7).
-Any other table a federal build lacks fails the load.
+Any other table a federal build lacks fails the load, a state-only one aside
+(`paths.STATE_ONLY`), which reads as empty in the same way.
 
 A state's build may lack any table it has no model for, which its `transformed` marker does not
 name; it reads as having no rows, as a backfill-pending one does.
@@ -117,6 +118,8 @@ FROM_POSTGRES: frozenset[GoldTable] = frozenset({"meta", "donor_redirect"})
 # facts about a committee and its bundled total (every-FEC-dollar spec §7.7), in no receipt figure.
 # `loan` is a committee's loans at their latest balance, `debt` its debts and `bundler` the
 # lobbyists its Form 3L reports name (every-FEC-dollar spec §9), likewise in no receipt figure.
+# No gold table reads the `ballot_measure` tables yet (NEU-3140): they are here so that `meta`
+# lists them among what a state's build holds, which the snapshot and the coverage note read.
 INPUTS: dict[SilverTable, str] = {
     "committee": "transform",
     "candidate": "transform",
@@ -137,6 +140,9 @@ INPUTS: dict[SilverTable, str] = {
     "loan": "transform",
     "debt": "transform",
     "bundler": "transform",
+    "ballot_measure": "transform",
+    "ballot_measure_committee": "transform",
+    "ballot_measure_spending": "transform",
     "race": "seats",
 }
 
@@ -218,8 +224,9 @@ def _require_inputs(
 
     A partition absent from the local cache is downloaded from R2 first (ADR-0002). R2 decides
     what the build holds, never the cache. With nothing under its prefix in R2, a backfill-pending
-    table (`paths.BACKFILL_PENDING`) is left out, and so is a table a state's transform did not
-    write, by its marker: the cycle reads as having no rows of it.
+    table (`paths.BACKFILL_PENDING`) is left out, and so are a state-only one (`paths.STATE_ONLY`)
+    of a federal build and a table a state's transform did not write, by its marker: the cycle
+    reads as having no rows of it.
     Raises `FileNotFoundError` naming the table and the command that writes it when R2 lacks any
     other table's partition, when a partition holds no Parquet, or when its donor_id rewrite died
     part way.
@@ -239,7 +246,7 @@ def _require_inputs(
         prefix = paths.silver_partition(table, cycle, build_id, jurisdiction)
         keys = store.list_keys(prefix + "/")
         optional = (
-            table in paths.BACKFILL_PENDING
+            table in paths.BACKFILL_PENDING | paths.STATE_ONLY
             if federal
             # `seats` writes `race`, so the `transformed` marker never names it.
             else command == "transform" and table not in transformed.row_counts

@@ -9,3 +9,5 @@ CPF ID	Account Type Code	Comm_Name	Is_Candidate_Only	Candidate First Name	Candid
 90002	"D"	"Sample for Mayor"	False	"Sam"	"Sample"	""	"Amesbury"	""	""	""	""	""	""	""	""	""	""	""	4007	"Mayoral"	"Amesbury"		""	""	0	""	""	
 90005	"D"	"Placeholder for Mayor"	False	"Drew"	"Placeholder"	""	"Attleboro"	""	""	""	""	""	""	""	""	""	""	""	4016	"Mayoral"	"Attleboro"		""	""	0	""	""	
 90006	"D"	"Stand-In for Mayor"	False	"Lee"	"Stand-In"	""	"Amesbury"	""	""	""	""	""	""	""	""	""	""	""	4007	"Mayoral"	"Amesbury"		""	""	0	""	""	
+90400	"X"	"Yes on Examples"	False	""	""	""	""	""	""	"Sam"	"Specimen"	""	"Exampleton"	"MA"	""	""	""	""		""	""		""	""		""	""	
+90401	"X"	"No on One Example"	False	""	""	""	""	""	""	"Alex"	"Specimen"	""	"Exampleton"	"MA"	""	""	""	""		""	""		""	""		""	""	

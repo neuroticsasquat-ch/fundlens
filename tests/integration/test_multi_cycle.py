@@ -25,7 +25,7 @@ from fundlens.api.app import create_app
 from fundlens.paths import SilverTable
 from fundlens.publish import dataset
 from fundlens.publish import gold as gold_publish
-from fundlens.publish.dataset import DATASET_TABLES, BuildNotReady, Manifest
+from fundlens.publish.dataset import FEDERAL_TABLES, BuildNotReady, Manifest
 from fundlens.publish.dataset_schema import columns
 from fundlens.publish.gold import NothingToPublish
 from fundlens.r2 import R2
@@ -795,7 +795,7 @@ def test_a_snapshot_lists_a_backfill_pending_table_with_the_cycles_that_have_it(
     assert manifest.tables[PENDING].rows == len(
         parquet_rows(paths.local_path(copied.data_dir, part))
     )
-    for table in DATASET_TABLES:
+    for table in FEDERAL_TABLES:
         if table != PENDING:
             assert _cycles_of(manifest, table) == {f"cycle={FIXTURE_CYCLE}", f"cycle={EARLY}"}
 

@@ -55,7 +55,7 @@ All made by Tom on 2026-12-17.
 ### 3.3 Code shape
 
 - A state is a package `src/fundlens/states/<st>/` (catalogue, extract, seats) and a folder `sql/silver/<st>/`, whose models write the canonical silver tables. No plugin system: the interface is the silver schema, and one shared set of checks every jurisdiction's build must pass.
-- Federal models and checks stay where they are. A check that states a rule of FEC's runs for `US` only; a check that states a rule of the schema runs for every jurisdiction.
+- Federal models and checks stay where they are. A check that states a rule of FEC's runs for `US` only; a check that states a rule of the schema runs for every jurisdiction, or for every state where the table is a state-only one (§7).
 
 ### 3.4 Gold, API, site
 
@@ -188,11 +188,14 @@ At least 85% within 1% held in every week judged.
 Ballot measure committees reported $47.5M of receipts in 2024, more than the $35.2M every candidate and PAC deposited.
 
 - Silver `ballot_measure(cycle, jurisdiction, measure_id, number, title, election_date)` and `ballot_measure_committee(measure_id, committee_id, side)`, `side` ∈ {support, oppose}.
+- Both carry `cycle`, `source` and `jurisdiction`. `measure_id` is `MA-<cycle>-question-<number>`. The API gives a question's year and no date, so `election_date` is that year's state election (NEU-3139).
+- Silver `ballot_measure_spending(cycle, source, source_record_id, jurisdiction, measure_id, side, spender_id, spender_name, payee_name, amount, date, purpose, file_num)`: one row per payment by a non-committee, with §9's `spender_id`. It is a table of its own because `independent_expenditure` is about candidates, and its money is in race and cycle totals (NEU-3139).
+- The three are **state-only tables** (`CONTEXT.md`): in the dataset under `jurisdiction=<ST>/` alone, with checks marked `-- check: state`, which every state's build must pass.
 - Gold `ballot_measure` and `ballot_measure_top_donor`: money for, money against, each side's committees, and its top donors and organizations.
 - A committee on several measures has its money shown on each page, labelled as shared, and never split or summed across measures.
-- Spending on a measure by non-committees is `outside_spending` type BQS, which names the question and the side itself.
+- Spending on a measure by non-committees is `outside_spending` type BQS, which names the question and the side itself. 2024 has four such reports on its state questions, and 2026 has 61. A regional question's is filed as a state one with no number, and is left out like a local one's (one in each cycle: $1,696.97 and $1,071.81). A report's liabilities (501) are not payments. A report gives its question's number and no year, so one dated in an odd year is about the election of the year before.
 - Local questions have no page: the API lists state questions only.
-- Every measure's two sides are checked against the API's own committee totals.
+- Every measure's two sides are checked against the API's own committee totals: each committee's counted receipts, year by year, to the cent. All 9 committees of 2024 and all 21 of 2026 matched on 2026-12-31. The report files are built nightly and the API answers as of now, so a committee's year is compared only where the API's cash on hand is the closing balance of its last report in the files. A description with no question number is a malformed response (§4).
 
 ## 8. Donors across jurisdictions
 
@@ -245,7 +248,7 @@ Ballot measure committees reported $47.5M of receipts in 2024, more than the $35
 | Federal data is untouched | Rebuild federal gold on the new layout from the live builds; every table equals live gold's, the added columns aside | By hand, in the foundation's own tickets. No waiting |
 | A committee's items match its reported total | Silver check: within 1% for at least 85% of the bank-reported committees with a deposit report, and within 1% over all of them. The 2024 cycle gives 89.0% and 0.06%, and 2026's 88.4% and 0.05%, judged as §5 says, which allows 10% overall until the cycle's first year is settled | Asserted by the pipeline in every build |
 | A dollar is counted once | Silver checks: no item in two tables; none from a type 61 or sub-item report | Asserted by the pipeline in every build |
-| Measure totals | Each side against the API's figure | Asserted by the pipeline in every build |
+| Measure totals | Each committee's receipts against the API's figure, to the cent, where both are as of the same report (§7) | Asserted by the pipeline in every build |
 | Donor joins | §8's sample | One sitting, before the publish that joins them |
 | A state failure does not stop the weekly | Run the weekly command by hand with the state's source address broken: federal publishes, the state's monitor goes down | One sitting. No waiting for a Sunday |
 | Gold memory | Peak of the load that adds the state, against the 40 GiB limit. It was 36.76 GiB before the state (`docs/capacity.md`) | With the first production load |

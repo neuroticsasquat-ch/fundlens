@@ -2,12 +2,20 @@
 NEU-3124)."""
 
 import json
+from decimal import Decimal
 from pathlib import Path
 
 import duckdb
 import pytest
 
-from fundlens.states.ma.catalogue import ApiFile, BadResponse, files, read_tsv
+from fundlens.states.ma.catalogue import (
+    ApiFile,
+    BadResponse,
+    CommitteeYear,
+    ballot_measures,
+    files,
+    read_tsv,
+)
 from tests.fake_ocpf import FIXTURES, fixture
 
 TODAY_FILES = files(2024, 2026)
@@ -20,7 +28,7 @@ def test_a_newline_inside_a_quoted_field_is_part_of_one_row() -> None:
     with duckdb.connect() as con:
         rows = dict(con.execute(query).fetchall())
 
-    assert len(rows) == 22
+    assert len(rows) == 26
     assert rows["700002"] == "Fundraiser at the hall,\r\nsecond night"
 
 
@@ -62,6 +70,17 @@ OTHER_SHAPES = [
         '[{"id": 1, "ballotYear": 2024, "description": "",'
         ' "supportingCommittees": [{}], "opposingCommittees": []}]',
     ),
+    (
+        "ballot_measures_2024",
+        '[{"id": 1, "ballotYear": 2024, "description": "An Example Measure",'
+        ' "supportingCommittees": [], "opposingCommittees": []}]',
+    ),
+    (
+        "ballot_measures_2024",
+        '[{"id": 1, "ballotYear": 2024, "description": "Question 1: An Example Measure",'
+        ' "supportingCommittees": [{"cpfId": 1, "reports": [{"reportYear": 2024,'
+        ' "receiptsYtdNumeric": 5, "currentCashOnHand": "n/a"}]}], "opposingCommittees": []}]',
+    ),
     ("ballot_flags_statewide_2024", "[]"),
     ("ballot_flags_mayoral_2024", '{"reports": []}'),
     ("special_elections_2024", "[null]"),
@@ -89,6 +108,18 @@ def test_a_quiet_year_has_no_records_and_is_no_error(file: str) -> None:
     wrapped = file.startswith("ballot_flags") and "mayoral" not in file
 
     assert RESPONSES[file].records({"reports": []} if wrapped else []) == 0
+
+
+@pytest.mark.parametrize("cash", ["-$1,234.50", "($1,234.50)", "$-1,234.50"])
+def test_a_measures_number_sides_and_totals_are_read(cash: str) -> None:
+    body = fixture("ballot_measures.json").decode().replace("$103.00", cash)
+
+    first, _ = ballot_measures(json.loads(body))
+
+    assert (first.year, first.number, first.title) == (2024, 1, "An Example Measure")
+    yes, no = first.committees
+    assert (yes.cpf_id, yes.side, no.cpf_id, no.side) == ("90400", "support", "90401", "oppose")
+    assert yes.years[1] == CommitteeYear(2024, Decimal(403), Decimal("-1234.50"))
 
 
 def test_a_year_not_begun_has_no_year_file() -> None:

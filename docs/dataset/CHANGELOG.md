@@ -4,6 +4,15 @@ Every change to the dataset's tables or columns, newest first: a table or column
 renamed or retyped, or a column whose meaning changed. Each entry is dated by the change's merge
 and reaches the bucket with the next snapshot. Each table's schema is at `schema/<table>.json`.
 
+## 2026-12-31 — Massachusetts' ballot measures
+
+Three new tables, which only states have. `ballot_measure` is each question put to a state's voters,
+`ballot_measure_committee` the committees for and against it, and `ballot_measure_spending` what
+anyone else spent on it. They have files under `jurisdiction=<ST>/` alone, and `manifest.json` lists
+them under `jurisdictions.<ST>.tables` and not under `tables`. The README's
+[Massachusetts](README.md#massachusetts) section says where they come from. No other table changes. A
+cycle has them from its first build after the change.
+
 ## 2026-12-31 — Massachusetts' gifts have donors
 
 No column added or dropped, and no federal `contribution` row changes. `contribution.donor_id` is no

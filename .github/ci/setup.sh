@@ -32,5 +32,6 @@ uv run --no-sync python -c "import duckdb; duckdb.connect().install_extension('h
   echo "SQL_DIR=$PWD/sql"
   echo "OVERRIDES_PATH=$PWD/resolution/overrides.yaml"
   echo "ADJUDICATE_PROMPT_PATH=$PWD/resolution/prompts/adjudicate_v1.md"
+  echo "DATASET_DOCS_DIR=$PWD/docs/dataset"
   echo "DATA_DIR=${RUNNER_TEMP:-/tmp}/fundlens-data"
 } >> "$GITHUB_ENV"

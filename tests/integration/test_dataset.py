@@ -35,11 +35,13 @@ from fundlens.api.dataset import DATASET_CACHE_CONTROL, PUBLIC_URL, DatasetIndex
 from fundlens.api.schemas import Dataset
 from fundlens.paths import SilverTable
 from fundlens.publish import dataset, dataset_schema
-from fundlens.publish.dataset import DATASET_TABLES, BuildNotReady, DocsMissing, Manifest
+from fundlens.publish.dataset import FEDERAL_TABLES, BuildNotReady, DocsMissing, Manifest
 from fundlens.r2 import R2
 from fundlens.settings import get_settings
+from fundlens.transform import state as state_transform
 from fundlens.transform.runner import literal
 from tests import fec_fixture
+from tests.integration import test_transform_ma as ma
 
 # Pipeline state saved for the session: not a dataset snapshot (CONTEXT.md), whence the name.
 from tests.integration.conftest import Snapshot as SavedState
@@ -235,7 +237,9 @@ def test_a_snapshot_lays_out_every_table_by_cycle_with_a_manifest_of_its_rows(
     assert held.snapshot_date == DAY
     assert (held.build_id, held.cycles) == (BUILD, {CYCLE: BUILD})
     assert held.license == "CC BY 4.0"
-    for table in DATASET_TABLES:
+    # A state-only table is no federal build's.
+    assert set(held.tables) == {*FEDERAL_TABLES, "donor", "crosswalk"}
+    for table in FEDERAL_TABLES:
         assert held.tables[table].rows == silver_rows(published.data_dir, table), table
         assert held.tables[table].files, table
         for file in held.tables[table].files:
@@ -431,7 +435,7 @@ def test_a_build_lacking_its_last_table_copies_nothing(
     # The last table of the manifest, so a check made table by table would have copied the others;
     # not backfill-pending here, so a build lacking it is not ready.
     monkeypatch.setattr(paths, "BACKFILL_PENDING", frozenset[SilverTable]())
-    last = DATASET_TABLES[-1]
+    last = FEDERAL_TABLES[-1]
     partition = paths.silver_partition(last, CYCLE, BUILD) + "/"
     list_objects = R2.list_objects
 
@@ -545,13 +549,49 @@ def test_a_snapshot_without_its_license_copies_nothing(
     assert not public.list_keys("")
 
 
+@pytest.fixture(scope="module")
+def state_only_files(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, Path]]:
+    """One file of each state-only table, by table, from Massachusetts' fixture. Its columns are not
+    held to the committed schemas, so that a new table's can be written from it."""
+    data_dir = tmp_path_factory.mktemp("state-only")
+    store = empty_store(bucket_name("state-only"))
+    ma.put_bronze(store)
+
+    def unchecked(*_: object) -> None: ...
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(state_transform, "_check_columns", unchecked)
+        ma.transform(store, data_dir)
+    yield {
+        table: paths.local_path(
+            data_dir, f"{paths.silver_partition(table, CYCLE, ma.BUILD, 'MA')}/{paths.part(0)}"
+        )
+        for table in sorted(paths.STATE_ONLY)
+    }
+    store.delete_prefix("")
+
+
+def test_the_committed_schemas_of_state_only_tables_are_a_states(
+    state_only_files: dict[str, Path],
+) -> None:
+    """As `test_the_committed_schemas_are_the_snapshots`, and before it: a load reads these tables'
+    schemas, no build of its own holding them, so they are written first."""
+    docs = dataset_schema.load_docs(DOCS / dataset_schema.COLUMNS)
+    for table, path in state_only_files.items():
+        schema = dataset_schema.table_schema(table, dataset_schema.columns(path), docs[table])
+        committed = DOCS / dataset_schema.SCHEMA_DIR / f"{table}.json"
+        if WRITE_SCHEMAS:
+            committed.write_text(dataset_schema.render(schema))
+        assert committed.read_text() == dataset_schema.render(schema), "run `task dataset:schema`"
+
+
 def snapshot_files(published: Published, work: Path) -> dict[str, Path]:
-    """One file of each table a snapshot of `published` would hold, by table: the silver files it
-    copies byte for byte, the donor file it writes and the crosswalk snapshot it copies. Not from
-    a snapshot itself, which is refused while a schema is missing (`DocsMissing`), so a new
-    table's schema can be written here."""
+    """One file of each federal table a snapshot of `published` would hold, by table: the silver
+    files it copies byte for byte, the donor file it writes and the crosswalk snapshot it copies.
+    Not from a snapshot itself, which is refused while a schema is missing (`DocsMissing`), so a
+    new table's schema can be written here."""
     files: dict[str, Path] = {}
-    for table in DATASET_TABLES:
+    for table in FEDERAL_TABLES:
         partition = paths.local_path(
             published.data_dir, paths.silver_partition(table, CYCLE, BUILD)
         )
@@ -561,15 +601,17 @@ def snapshot_files(published: Published, work: Path) -> dict[str, Path]:
     files["crosswalk"] = published.store.download_to(
         paths.resolution_snapshot(BUILD, "crosswalk"), work / dataset.CROSSWALK
     )
-    assert sorted(files) == sorted(dataset.MANIFEST_TABLES)
     return files
 
 
-def test_the_committed_schemas_are_the_snapshots(published: Published, tmp_path: Path) -> None:
+def test_the_committed_schemas_are_the_snapshots(
+    published: Published, state_only_files: dict[str, Path], tmp_path: Path
+) -> None:
     """Each table's schema, generated from its Parquet file and `columns.yaml`, is the one
     committed: a silver column changed without its description and schema fails here. With
     `DATASET_SCHEMA_WRITE=1` (`task dataset:schema`), the schemas are written instead."""
-    files = snapshot_files(published, tmp_path)
+    files = snapshot_files(published, tmp_path) | state_only_files
+    assert sorted(files) == sorted(dataset.MANIFEST_TABLES)
 
     generated = dataset_schema.generate(files, DOCS / dataset_schema.COLUMNS)
 
@@ -643,7 +685,7 @@ def test_v1_dataset_lists_the_snapshot_from_its_manifest(
     assert body.latest == DAY
     (snapshot,) = body.snapshots
     assert snapshot == summarize(manifest(taken.public, paths.dataset_snapshot(DAY)))
-    assert [table.name for table in snapshot.tables] == list(dataset.MANIFEST_TABLES)
+    assert [table.name for table in snapshot.tables] == [*FEDERAL_TABLES, "donor", "crosswalk"]
     # Every cycled table's part is in the fixture cycle's directory on data.fundlens.org.
     for table in snapshot.tables:
         for part in table.parts:

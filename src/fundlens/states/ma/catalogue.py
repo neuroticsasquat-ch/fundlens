@@ -6,11 +6,13 @@ undocumented API, so each endpoint's shape is checked: a list of records, bare o
 `reports`, each with the fields the pipeline reads it by.
 """
 
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import cast
+from typing import Literal, cast
 
 # The first cycle built: 2024 and 2026 come before the backfill of 2002–2022 (spec §10), which
 # measures the older files first.
@@ -149,13 +151,96 @@ def _records(value: object, fields: frozenset[str]) -> list[dict[str, object]]:
 _FLAG_FIELDS = frozenset({"cpfId", "officeSought", "districtCodeSought"})
 
 
+# `Question 1: State Auditor's Authority to Audit the Legislature`: OCPF gives a question's number
+# nowhere else.
+_QUESTION = re.compile(r"Question (\d+): (.+)", re.DOTALL)
+_SIDES: dict[str, Literal["support", "oppose"]] = {
+    "supportingCommittees": "support",
+    "opposingCommittees": "oppose",
+}
+
+
+@dataclass(frozen=True)
+class CommitteeYear:
+    """What OCPF gives as one committee's totals for one year, over the reports it has filed."""
+
+    year: int
+    receipts: Decimal
+    # At the end of the last of those reports.
+    cash_on_hand: Decimal
+
+
+@dataclass(frozen=True)
+class MeasureCommittee:
+    """A committee on one side of a ballot measure."""
+
+    cpf_id: str
+    side: Literal["support", "oppose"]
+    years: tuple[CommitteeYear, ...]
+
+
+@dataclass(frozen=True)
+class BallotMeasure:
+    """One ballot measure of a year, as `ballot_measures` lists it."""
+
+    year: int
+    number: int
+    title: str
+    committees: tuple[MeasureCommittee, ...]
+
+
+def _dollars(value: object) -> Decimal:
+    """`$3,905.73`, or a number, as money; below zero with a minus sign or in brackets."""
+    text = re.sub(r"[$,]", "", str(value))
+    if text.startswith("(") and text.endswith(")"):
+        text = f"-{text[1:-1]}"
+    try:
+        return Decimal(text).quantize(Decimal("0.01"))
+    except InvalidOperation as exc:
+        raise BadResponse(f"{value!r} is no amount") from exc
+
+
+def _whole(value: object) -> int:
+    try:
+        return int(str(value))
+    except ValueError as exc:
+        raise BadResponse(f"{value!r} is no whole number") from exc
+
+
+def ballot_measures(value: object) -> list[BallotMeasure]:
+    """The measures of a `ballot_measures` response. Raises `BadResponse` when it is not of the
+    endpoint's shape, or a description gives no question number."""
+    totals = frozenset({"reportYear", "receiptsYtdNumeric", "currentCashOnHand"})
+    found: list[BallotMeasure] = []
+    for measure in _records(value, frozenset({"ballotYear", "description", *_SIDES})):
+        description = str(measure["description"]).strip()
+        question = _QUESTION.fullmatch(description)
+        if question is None:
+            raise BadResponse(f"{description!r} gives no question number")
+        committees = tuple(
+            MeasureCommittee(
+                str(committee["cpfId"]),
+                side,
+                tuple(
+                    CommitteeYear(
+                        _whole(year["reportYear"]),
+                        _dollars(year["receiptsYtdNumeric"]),
+                        _dollars(year["currentCashOnHand"]),
+                    )
+                    for year in _records(committee["reports"], totals)
+                ),
+            )
+            for listed, side in _SIDES.items()
+            for committee in _records(measure[listed], frozenset({"cpfId", "reports"}))
+        )
+        found.append(
+            BallotMeasure(_whole(measure["ballotYear"]), int(question[1]), question[2], committees)
+        )
+    return found
+
+
 def _measures(value: object) -> int:
-    sides = ("supportingCommittees", "opposingCommittees")
-    measures = _records(value, frozenset({"id", "ballotYear", "description", *sides}))
-    for measure in measures:
-        for side in sides:
-            _records(measure[side], frozenset({"cpfId"}))
-    return len(measures)
+    return len(ballot_measures(value))
 
 
 def _listed_flags(value: object) -> int:

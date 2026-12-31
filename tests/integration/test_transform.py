@@ -30,6 +30,7 @@ from fundlens.transform.runner import (
     fetch_bulk,
     register_bulk,
     render,
+    silver_checks,
     write_order,
 )
 from fundlens.transform.seats import Race
@@ -1447,7 +1448,7 @@ def test_transform_logs_each_check_write_and_upload_after_the_last_model(
         table for table in tables if table != "operating_expenditure"
     ]
     assert steps == [
-        *(f"silver check {path.name}" for path in sorted(CHECKS.glob("silver_*.sql"))),
+        *(f"silver check {path.name}" for path in silver_checks(CHECKS.parent)),
         f"operating_expenditure 2024: {rows:,} rows, {counted:,} counted,"
         f" ${Decimal(spending['total']):,} counted, ${Decimal(spending['unclassified']):,}"
         f" ({Decimal(spending['unclassified']) / Decimal(spending['total']):.2%}) unclassified",
@@ -1484,7 +1485,7 @@ def test_transform_logs_each_check_write_and_upload_after_the_last_model(
     ]
     # A memory line after the views and after each step, each between its step's start line and
     # the next's (NEU-2408): every step, by name, beside the line that starts it.
-    checks = sorted(CHECKS.glob("silver_*.sql"))
+    checks = silver_checks(CHECKS.parent)
     keys = [
         f"{paths.silver_partition(t, 2024, BUILD)}/{paths.part(0)}" for t in write_order(tables)
     ]

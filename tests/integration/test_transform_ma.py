@@ -1,8 +1,9 @@
 """`fundlens transform --jurisdiction MA` over the invented OCPF files of `tests/fixtures/ocpf/`, in
 MinIO (state foundation spec §3.2, §6; NEU-3125), and `fundlens seats --jurisdiction MA` over the
 same (NEU-3126). The receipts of each kind, counted once, are NEU-3127's, and the reported totals
-NEU-3128's."""
+NEU-3128's, and the ballot measures NEU-3139's."""
 
+import hashlib
 from collections.abc import Iterator
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -18,9 +19,10 @@ from fundlens.paths import SilverTable
 from fundlens.r2 import R2
 from fundlens.settings import get_settings
 from fundlens.states.ma import seats
+from fundlens.states.ma.catalogue import BadResponse
 from fundlens.transform import state as state_transform
 from fundlens.transform.runner import ChecksFailed, Limits
-from tests.fake_ocpf import FILER_MEMBERS, fixture, zip_of
+from tests.fake_ocpf import FILER_MEMBERS, SPENDING_MEMBERS, fixture, zip_of
 from tests.integration.conftest import REPO_ROOT, bucket_name, empty_store, point_cli_at
 
 BUILD = "20261225T030000Z"
@@ -30,7 +32,7 @@ type Rows = dict[str, dict[str, object]]
 
 
 # What each API response the transform reads holds: one mayor on 2023's ballot, and one special
-# election in 2024.
+# election in 2024. `put_bronze` adds 2024's ballot measures, which tests edit.
 RESPONSES = {
     f"ballot_flags_{office}_{year}": b'{"reports": []}'
     for office in ("statewide", "county", "council")
@@ -38,15 +40,16 @@ RESPONSES = {
 } | {
     "ballot_flags_mayoral_2023": fixture("mayoral.json"),
     "ballot_flags_mayoral_2024": b"[]",
+    "ballot_measures_2023": b"[]",
     "special_elections_2023": b"[]",
     "special_elections_2024": fixture("special_elections.json"),
 }
 
 
 def put_bronze(store: R2, *, edits: dict[str, tuple[bytes, bytes]] | None = None) -> None:
-    """The cycle's year files, filers, ballot flags and special elections, as extract writes them.
+    """The cycle's year files, filers, outside spending and API responses, as extract writes them.
     A year file holds its own year's reports, and every item is of one of 2024's. `edits` replaces
-    bytes that must be there in the member it names."""
+    bytes that must be there in the member or response it names."""
 
     def body(name: str) -> bytes:
         found = fixture(name)
@@ -59,7 +62,10 @@ def put_bronze(store: R2, *, edits: dict[str, tuple[bytes, bytes]] | None = None
     header, *reports = body("reports.txt").splitlines(keepends=True)
     year = header.split(b"\t").index(b"Report_Year")
     items = body("report-items.txt")
-    zips = {"filers": {name: body(name) for name in FILER_MEMBERS}}
+    zips = {
+        "filers": {name: body(name) for name in FILER_MEMBERS},
+        "outside_spending": {name: body(name) for name in SPENDING_MEMBERS},
+    }
     for file, its_year, its_items in (
         ("reports_2023", b"2023", items.splitlines(keepends=True)[0]),
         ("reports_2024", b"2024", items),
@@ -68,7 +74,8 @@ def put_bronze(store: R2, *, edits: dict[str, tuple[bytes, bytes]] | None = None
         zips[file] = {"reports.txt": b"".join([header, *own]), "report-items.txt": its_items}
     for file, members in zips.items():
         store.put(f"{paths.bronze_dir(CYCLE, file, 'MA')}2026-12-25.zip", zip_of(members))
-    for file, response in RESPONSES.items():
+    responses = {**RESPONSES, "ballot_measures_2024": body("ballot_measures.json")}
+    for file, response in responses.items():
         store.put(f"{paths.bronze_dir(CYCLE, file, 'MA')}2026-12-25.json", response)
 
 
@@ -88,7 +95,7 @@ def transform(store: R2, data_dir: Path) -> None:
 @pytest.fixture(scope="module")
 def silver(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[SilverTable, Rows]]:
     """The fixture's silver tables, transformed once: each row by its committee's or candidate's
-    id, a receipt by its OCPF item's. Read only."""
+    id, a receipt or payment by its OCPF item's, a ballot measure by its own. Read only."""
     store = empty_store(bucket_name("transform-ma"))
     work = tmp_path_factory.mktemp("transform-ma")
     put_bronze(store)
@@ -105,6 +112,9 @@ def silver(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[SilverTabl
         "contributor": "contributor_key",
         "organization_receipt": "source_record_id",
         "reported_total": "committee_id",
+        "ballot_measure": "measure_id",
+        "ballot_measure_committee": "measure_id, committee_id",
+        "ballot_measure_spending": "source_record_id",
     }
     assert marker.row_counts.keys() == keys.keys()
     with duckdb.connect() as con:
@@ -116,7 +126,9 @@ def silver(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[SilverTabl
             )
             names = [column[0] for column in found.description or []]
             rows = [dict(zip(names, row, strict=True)) for row in found.fetchall()]
-            tables[table] = {str(row[key]): row for row in rows}
+            tables[table] = {
+                " ".join(str(row[column]) for column in key.split(", ")): row for row in rows
+            }
             assert len(rows) == len(tables[table]) == marker.row_counts[table]
     yield tables
     store.delete_prefix("")
@@ -137,6 +149,8 @@ def test_every_filer_with_a_report_is_a_committee_of_its_kind(
         "MA-90100": ("N", None),
         "MA-90300": ("SF", None),
         "MA-90301": ("SF", None),
+        "MA-90400": ("BM", None),
+        "MA-90401": ("BM", None),
     }
 
 
@@ -190,6 +204,8 @@ def test_a_party_is_its_fec_code_and_one_the_fec_has_no_code_for_is_other(
         "MA-90100": None,
         "MA-90300": None,
         "MA-90301": None,
+        "MA-90400": None,
+        "MA-90401": None,
     }
 
 
@@ -212,7 +228,7 @@ def test_each_item_is_counted_once_in_the_table_of_its_kind(
 ) -> None:
     """In no table: 700010, a late contribution report's repeat of 700001; 700011, a lump of many
     members' gifts; 700018, a reimbursement's sub-item; 700020, a payment on a
-    bank report; and the two other payments."""
+    bank report; 700024, interest; and the two other payments."""
     assert {
         table: {key: row["amount"] for key, row in silver[table].items()}
         for table in ("contribution", "committee_transfer", "organization_receipt")
@@ -238,6 +254,9 @@ def test_each_item_is_counted_once_in_the_table_of_its_kind(
             "700015": Decimal(15),
             "700017": Decimal(45),
             "700019": Decimal(10),
+            "700023": Decimal(400),
+            "700025": Decimal(50),
+            "700026": Decimal(150),
         },
     }
 
@@ -297,6 +316,9 @@ def test_a_committee_gift_with_no_id_is_the_one_committees_it_names_or_an_organi
         "700015": "FRIENDS OF PAT EXAMPLE",
         "700017": "EXAMPLE WORKERS UNION",
         "700019": "PLACEHOLDER FOR MAYOR",
+        "700023": "EXAMPLE WIDGETS",
+        "700025": "EXAMPLE WIDGETS",
+        "700026": "EXAMPLE WORKERS UNION",
     }
 
 
@@ -366,6 +388,103 @@ def test_a_committees_reported_total_is_its_own_reports(silver: dict[SilverTable
         "individual_unitemized": Decimal(300),
         "candidate_loans": Decimal(0),
     }
+
+
+def test_a_measure_is_a_state_question_of_the_cycle(silver: dict[SilverTable, Rows]) -> None:
+    assert {
+        key: (row["number"], row["title"], row["election_date"])
+        for key, row in silver["ballot_measure"].items()
+    } == {
+        "MA-2024-question-1": (1, "An Example Measure", date(2024, 11, 5)),
+        "MA-2024-question-2": (2, "Another Example Measure", date(2024, 11, 5)),
+    }
+
+
+def test_a_committee_on_two_measures_is_on_a_side_of_each(silver: dict[SilverTable, Rows]) -> None:
+    assert {key: row["side"] for key, row in silver["ballot_measure_committee"].items()} == {
+        "MA-2024-question-1 MA-90400": "support",
+        "MA-2024-question-1 MA-90401": "oppose",
+        "MA-2024-question-2 MA-90400": "support",
+    }
+
+
+def test_a_non_committees_payments_are_on_the_measure_and_side_its_report_names(
+    silver: dict[SilverTable, Rows],
+) -> None:
+    """Left out: 500002 of 600003, a bill not paid, which has the id of another report's payment;
+    500005, on a regional question; 500006, on a local one; and 500007, of the 2022 cycle.
+    600003 is dated the January after the election, so is still about 2024's measure."""
+    spending = silver["ballot_measure_spending"]
+
+    assert {
+        key: (row["measure_id"], row["side"], row["amount"], row["payee_name"])
+        for key, row in spending.items()
+    } == {
+        "500002": ("MA-2024-question-1", "support", Decimal(250), "Example Mail House"),
+        "500003": ("MA-2024-question-2", "oppose", Decimal(45), "Example Mail House"),
+        "500004": ("MA-2024-question-2", "oppose", Decimal(15), "Example Print Shop"),
+    }
+    assert (spending["500003"]["spender_id"], spending["500003"]["spender_name"]) == (
+        "MA-90100",
+        "Examplia Teachers PAC",
+    )
+    assert (spending["500003"]["date"], spending["500003"]["file_num"]) == (
+        date(2024, 10, 12),
+        600003,
+    )
+    # A spender with no filer number has an id made from its organization key.
+    key = hashlib.sha256(b"EXAMPLIANS FOR PROGRESS").hexdigest()[:12]
+    assert spending["500002"]["spender_id"] == f"MA-x{key}"
+
+
+def test_a_measure_with_no_question_number_fails_the_build(store: R2, tmp_path: Path) -> None:
+    put_bronze(store, edits={"ballot_measures.json": (b'"Question 2: ', b'"')})
+
+    with pytest.raises(BadResponse, match="'Another Example Measure' gives no question number"):
+        transform(store, tmp_path)
+
+    assert store.list_keys("silver/") == []
+
+
+@pytest.mark.parametrize(
+    ("member", "old", "new", "check"),
+    [
+        (
+            "ballot_measures.json",
+            b'"receiptsYtdNumeric": 150.0',
+            b'"receiptsYtdNumeric": 150.01',
+            "silver_ballot_measure_committee_receipts.sql",
+        ),
+        (
+            "misc-reports.txt",
+            b"\t60.0000\t",
+            b"\t95.0000\t",
+            "silver_ballot_measure_spending_report.sql",
+        ),
+        (
+            "misc-reports.txt",
+            b'"Supported"\t250',
+            b'"Neutral"\t250',
+            "silver_ballot_measure_side.sql",
+        ),
+        ("misc-reports.txt", b'"STATE"\t2\t', b'"STATE"\t3\t', "silver_ballot_measure_side.sql"),
+    ],
+    ids=[
+        "a committee's receipts",
+        "a report's payments",
+        "a side that is neither",
+        "a measure not listed",
+    ],
+)
+def test_ballot_measure_money_that_does_not_tie_out_fails_the_build(
+    store: R2, tmp_path: Path, member: str, old: bytes, new: bytes, check: str
+) -> None:
+    put_bronze(store, edits={member: (old, new)})
+
+    with pytest.raises(ChecksFailed, match=check):
+        transform(store, tmp_path)
+
+    assert store.list_keys("silver/") == []
 
 
 def test_a_deposit_report_missing_from_the_files_fails_the_build(store: R2, tmp_path: Path) -> None:

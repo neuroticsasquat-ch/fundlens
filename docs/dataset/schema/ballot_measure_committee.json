@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://data.fundlens.org/v1/schema/ballot_measure_committee.json",
+  "title": "ballot_measure_committee",
+  "description": "One committee on one side of a ballot measure, as the state's regulator lists it. A committee on several measures has a row for each. Its money is not split between them, so never add up one measure's committees and another's. The committee's money is in `contribution`, `committee_transfer`, `organization_receipt` and `reported_total`, by `committee_id`. Only states have these. Partitioned by cycle.",
+  "x-key": [
+    "measure_id",
+    "committee_id"
+  ],
+  "type": "object",
+  "properties": {
+    "cycle": {
+      "description": "The two-year election cycle, named by its even year.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "x-duckdb-type": "INTEGER"
+    },
+    "source": {
+      "description": "Where the row comes from, the state's regulator (`ocpf` for Massachusetts).",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-duckdb-type": "VARCHAR"
+    },
+    "jurisdiction": {
+      "description": "The state's two letters.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-duckdb-type": "VARCHAR"
+    },
+    "measure_id": {
+      "description": "The id of the measure, as in `ballot_measure`.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-duckdb-type": "VARCHAR"
+    },
+    "committee_id": {
+      "description": "The committee's id, `<ST>-<the regulator's id>`. One that has filed no report in the cycle has no `committee` row.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-duckdb-type": "VARCHAR"
+    },
+    "side": {
+      "description": "`support` or `oppose`.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-duckdb-type": "VARCHAR"
+    }
+  },
+  "required": [
+    "cycle",
+    "source",
+    "jurisdiction",
+    "measure_id",
+    "committee_id",
+    "side"
+  ],
+  "additionalProperties": false
+}

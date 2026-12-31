@@ -7,8 +7,9 @@ block at a time. Append to the [Log](#log) at the bottom; never rewrite it.
 **Why one cycle at a time.** A load rebuilds all of gold from every *live* build plus the one it is given. 2026's
 load holds 2024 only once 2024 is published.
 
-**What readers see until later milestones:** receipts, without ballot measures or spending, and without donors until
-[Donors](#donors) is done. Every page says so.
+**What readers see until later milestones:** receipts, without spending, and without donors until [Donors](#donors) is
+done. Every page says so. Ballot measures have no page before NEU-3140, and the pages say so until
+[Ballot measures](#ballot-measures) is done.
 
 **Not in this runbook:** the weekly run, which since NEU-3133 builds the current cycle of a state that is live
 ([weekly.md](weekly.md#massachusetts)). Any other cycle it carries forward unchanged. Cycles before 2024 are not
@@ -196,7 +197,8 @@ without it:** the load takes a build that was not resolved, and publishes it wit
 - `seats`: `H: 163 races (3 special)`, `S: 41 races (1 special)`, 305 races in all, then `194 unmatched filings
   recorded` (people who filed for an office with no race that cycle) and a count per office.
 - `transform`: 2,552 committees, 1,680 candidates, 812,682 contributions, 6,762 transfers, 6,571 organization
-  receipts, 2,550 reported totals.
+  receipts, 2,550 reported totals. Since NEU-3139 also 5 ballot measures, 9 committees on them and 6 payments by
+  others.
 
 If a line of `extract` says `failed`, OCPF did not answer for that file, though the step ends `exit=0`. Run all four
 commands again before going on.
@@ -299,7 +301,8 @@ f resolve --jurisdiction MA --cycle 2026
 - `seats`: `H: 163 races (3 special)`, `S: 41 races (1 special)`, `statewide: 6 races`, 302 races in all, then `127
   unmatched filings recorded`.
 - `transform`: 2,451 committees, 1,592 candidates, 909,889 contributions, 6,690 transfers, 7,792 organization
-  receipts, 2,448 reported totals. December's bank reports arrive in January and add to these.
+  receipts, 2,448 reported totals. December's bank reports arrive in January and add to these. Since NEU-3139 also 9
+  ballot measures, 28 committees on them and 71 payments by others.
 
 ### 3.2 Load, staged
 
@@ -585,6 +588,36 @@ above 0 and under the first: the rest are gifts the join guard refused a donor. 
 cycle at most.
 
 Then record the run in the [Log](#log), counts only, and D3's load in [capacity.md](../capacity.md).
+
+## Ballot measures
+
+Puts the ballot measure tables (NEU-3139; state foundation spec §7) in both live cycles and in the dataset. A build has
+them only if it was transformed after NEU-3139 was deployed, and from 2027 the weekly run builds neither cycle, so both
+are rebuilt by hand. **One sitting of about 2 h 30 min**, not on a Sunday.
+
+1. Do step 0, then D1 without its trial.
+2. Do 2.1, 2.2 and 2.3. Expect 3.3's comparison once donors are done, not 2.3's: `donor`, `donor_top_recipient` and
+   `search_entity` differ and nothing else does.
+3. Do 2.4's first block.
+4. Do 3.1, 3.2, 3.3 and 3.4's first block.
+5. Do step 4. If today's snapshot was taken already, do it on the next day that is not a Sunday.
+
+After step 4 of these, `states` no longer has `ballot_measure` in what is not loaded: a state has it once every live
+cycle's build does. Each cycle's own pages stop listing ballot measures as not loaded at its publish, though no page
+shows them before NEU-3140.
+
+After step 5, read the snapshot's tables:
+
+```bash
+echo 'import json, urllib.request as u; r = u.Request("https://data.fundlens.org/v1/latest/manifest.json", headers={"User-Agent": "data-extract/1.0"}); m = json.load(u.urlopen(r)); print(m["snapshot_date"], {t: v["rows"] for t, v in m["jurisdictions"]["MA"]["tables"].items() if t.startswith("ballot")}, any(t.startswith("ballot") for t in m["tables"]))' | py
+```
+
+**Expected:** today's date, `{'ballot_measure': 14, 'ballot_measure_committee': 37, 'ballot_measure_spending': 77}`, or a
+little more of the last two, and `False`.
+
+**`ChecksFailed` naming `silver_ballot_measure_committee_receipts.sql`:** a committee's counted receipts are not the
+figure OCPF gives, at the same cash on hand. Nothing was uploaded and the live build stays. Run `extract` and `transform`
+once more, since OCPF may have changed between the two. If it fails again, open a ticket.
 
 ## The trial of donors
 

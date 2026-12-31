@@ -61,8 +61,8 @@ WHERE NOT gives_way
             AND year_end.period_end >= filed.period_start
     );
 
--- What each report itemizes that no gift table holds, or not as such, by report; the check reads it
--- too. An account's year_end and bank reports itemize no receipts: its deposit reports do, each
+-- What each report itemizes that no gift table holds, or not as such, by report; `counted_report`
+-- reads it too. An account's year_end and bank reports itemize no receipts: its deposit reports do, each
 -- dated the day of the deposit (End_Date).
 --
 --   unitemized       the report's unitemized total and its lumps of many givers' gifts (210, 220).
@@ -102,6 +102,40 @@ SELECT
 FROM ocpf_report AS report
 LEFT JOIN item ON item.Report_ID = report.Report_ID
 WHERE report.Report_Type_ID NOT IN ('61', '63', '65', '66', '70', '71', '72', '80', '90');
+
+-- The receipts this build counts on each report, for the checks that hold them to what OCPF reports
+-- (silver_reported_total_receipts.sql, silver_ballot_measure_committee_receipts.sql): what
+-- `contribution`, `committee_transfer` and `organization_receipt` hold, the unitemized money and the
+-- receipts that are no gift, less card fees. Gifts in kind (4xx) and what a candidate paid out of
+-- pocket (332) never reach an account, so no total holds them. Nor does it hold what an external
+-- activity report (13) lists until that is paid in, as another receipt.
+CREATE TEMP TABLE counted_report AS
+WITH counted_item AS (
+    SELECT source_record_id, amount
+    FROM contribution
+    WHERE transaction_type NOT IN ('401', '332')
+    UNION ALL
+    SELECT source_record_id, amount FROM committee_transfer WHERE transaction_type <> '402'
+    UNION ALL
+    SELECT source_record_id, amount
+    FROM organization_receipt
+    WHERE transaction_type NOT IN ('402', '403', '405')
+),
+gift AS (
+    SELECT item.Report_ID, sum(counted_item.amount) AS amount
+    FROM ocpf_item AS item
+    JOIN counted_item ON counted_item.source_record_id = CAST(item.Item_ID AS UBIGINT)
+    GROUP BY item.Report_ID
+)
+SELECT
+    itemized.CPF_ID,
+    itemized.Report_Type_ID,
+    itemized.period_end,
+    coalesce(gift.amount, 0) + itemized.unitemized + itemized.other - itemized.card_fees
+        AS receipts
+FROM itemized
+LEFT JOIN gift ON gift.Report_ID = itemized.Report_ID
+WHERE itemized.Report_Type_ID <> '13';
 
 -- Balances and debts are those of the reports that begin and end the period: several, summed, when
 -- an account moves between banks. Null where those give none: a bank report and a 64 say nothing of

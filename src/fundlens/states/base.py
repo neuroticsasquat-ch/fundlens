@@ -18,7 +18,7 @@ from fundlens.settings import Settings
 
 # The kinds of money a state's regulator may publish, each named for the silver table that holds
 # it, a ballot measure's sides among them: what `/v1/states` says is loaded and not loaded (state
-# foundation spec §3.4, §5, §7). No build holds `ballot_measure` yet.
+# foundation spec §3.4, §5, §7).
 type MoneyKind = Literal[
     "contribution",
     "committee_transfer",

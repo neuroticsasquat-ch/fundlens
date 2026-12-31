@@ -405,6 +405,9 @@ _Avoid_: current build, latest build (the newest build in R2 need not be live)
 A silver table a live build may lack because the build was transformed before the table existed. A cycle whose build lacks one reads as having no rows of it, in gold and in a snapshot, whose manifest lists the table with only the cycles that have it. The tables are listed in `paths.BACKFILL_PENDING`: a silver ticket adds its table in the PR that creates it, and the backfill that rebuilds every cycle empties the list. Any other table missing from a live build fails the load and the snapshot.
 _Avoid_: optional table, absent table (the state is temporary, and ends with the backfill)
 
+**State-only table**:
+A silver table that no federal build has, because it holds something only states have: the ballot measure tables. Listed in `paths.STATE_ONLY`. A snapshot's manifest lists it under a state and never among the federal tables.
+
 **Rollback**:
 `fundlens publish --rollback`: swapping `gold_prev` back in as `gold` and purging again. A second rollback swaps forward again.
 

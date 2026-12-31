@@ -22,3 +22,7 @@ second night"		""	""	""		""	""	False	False
 700020	800002	202	1/15/2024	65.0000	"Sample Senate Committee"	""	""	"Exampleton"	"MA"	"02199"	"Campaign donation"		""	""	""		""	""	False	False	
 700021	800001	202	1/15/2024	70.0000	"Examplia Teachers PAC"	""	""	"Exampleton"	"MA"	"02199"	""	90001	""	""	""		""	""	False	False	
 700022	800001	305	1/15/2024	40.0000	"Examplia Teachers PAC"	""	""	"Exampleton"	"MA"	"02199"	""		""	""	""		""	""	False	False	
+700023	800018	211	10/15/2024	400.0000	"Example Widgets LLC"	""	""	"Exampleton"	"MA"	"02199"	""		""	""	""		""	""	False	False	
+700024	800018	204	10/15/2024	3.0000	"Exampleton Savings Bank"	""	""	"Exampleton"	"MA"	"02199"	"Interest"		""	""	""		""	""	False	False	
+700025	800018	405	10/15/2024	50.0000	"Example Widgets LLC"	""	""	"Exampleton"	"MA"	"02199"	"Hall rental"		""	""	""		""	""	False	False	
+700026	800019	203	10/15/2024	150.0000	"Example Workers Union, Inc."	""	""	"Exampleton"	"MA"	"02199"	""		""	""	""		""	""	False	False	
