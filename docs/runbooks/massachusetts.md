@@ -616,7 +616,7 @@ Nor try other rules or seeds until one sample passes: that would not show that t
 
 The join guard was found by reading the two samples that failed. Of their 47 joins labelled two people, 39 went to a
 donor whose keys hold more than one middle initial. A sample cannot confirm a rule found by reading it, so the guard gets
-one fresh sample, and only one:
+one fresh sample, and only one. **It was used on 2026-12-31, and passed** ([Log](#log)); do not run it again:
 
 1. Check that the worker runs a commit with the join guard (NEU-3450).
 2. Run [the trial](#the-trial-of-donors) at 0.95.
@@ -805,3 +805,46 @@ the day, `Qwen/Qwen3.8-Max`, hung.
   That is unproven.
 
 What must land before the next run is in [The join check](#the-join-check).
+
+### 2026-12-31 — The join check of 2024 passed with the join guard (NEU-3450)
+
+On `vm-01`, on commit `bb0cb7e`, build `20261228T201259Z` and model `20261220T220707Z`. The guard was merged before the
+sample was drawn. Nothing the site, the dataset or the weekly run reads has changed. No person checked any label.
+
+**The trial**, at a state threshold of 0.95, on 2026-12-30: 214,842 contributor keys, 250 s, a peak of 27.96 GiB.
+
+| | Keys | Dollars |
+| --- | --- | --- |
+| Joined: exact | 20,253 | $12,169,984 |
+| Joined: linked | 33,364 | $15,929,052 |
+| Refused: exact | 1,978 | $5,703,148 |
+| Refused: linked | 22,975 | $8,878,268 |
+| Joining no donor | 136,272 | $21,861,966 |
+
+The guard refuses 8.9% of the exact joins and 40.8% of the linked ones, with 34.2% of the dollars that would have
+joined. A further 91 keys, among those joining no donor, are of new donors with several middle initials.
+
+**The check:**
+
+| | Seed 3 |
+| --- | --- |
+| State threshold | 0.95 |
+| Sample | `7083e97ecb34`, seed 3 |
+| Size | 200 joined pairs (96 exact, 104 linked) of 53,288 joined keys, 200 near misses of 885 |
+| Left out | 488 keys that an earlier sample holds; 43 whose donor has no record to compare |
+| Joined pairs: same person, different, unsure | 195, 2, 3 |
+| **Precision** (95% interval) | **97.5%** (94.3 to 98.9) |
+| The first two models agreed on | 296 of 400 pairs, 74.0% |
+| Result, at 95% needed | **passed** |
+
+The models were `deepseek-ai/DeepSeek-V4-Flash`, then `Qwen/Qwen3-235B-A22B-Instruct-2507`, with `zai-org/GLM-5.3`
+settling 104 pairs.
+
+- **The command was run twice, on one sample.** The first time, one request to GLM-5.3 timed out, and it exited 1
+  without a score. The second asked for that label alone.
+- **The interval starts below 95%.** The pass mark is on the precision itself, so it passed, but a true figure a little
+  under 95% is not ruled out.
+- **Some joins are missed.** 43 of the 200 near misses were labelled the same person.
+
+Next, in NEU-3138: 0.95 becomes Massachusetts' `join_threshold`, and [Donors](#donors) publishes the joins, once what it
+says to settle first is settled.
