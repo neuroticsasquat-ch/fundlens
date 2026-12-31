@@ -1591,10 +1591,15 @@ class _StateBuilds:
                         from_stage=self.from_stage,
                         jurisdiction=code,
                     )
+                    # Not a stage: it has no marker, and a resume that skips the resolve needs it.
+                    if state.join_threshold is not None:
+                        self._restamp(code, store)
                 except Exception as exc:
                     self._fail(state, exc)
                 else:
                     built.append(code)
+            # Built or not: the load reads its live builds either way.
+            resolution.put_back_live(store, jurisdiction=code, data_dir=get_settings().data_dir)
         return built
 
     def _steps(self, state: states.State) -> dict[pipeline.Stage, Callable[[], None]]:
@@ -1618,6 +1623,23 @@ class _StateBuilds:
         if state.join_threshold is not None:
             steps["resolve"] = lambda: resolve(cycle=cycle, jurisdiction=code)
         return steps
+
+    def _restamp(self, code: str, store: R2) -> None:
+        """Stamp the state's other live cycles again: this resolve, or the federal one before it,
+        may have changed which donors pass the join guard (NEU-3451)."""
+        settings = get_settings()
+        with reporting("restamp", None):
+            for each in resolution.restamp_live(
+                store,
+                jurisdiction=code,
+                but=self.cycle,
+                data_dir=settings.data_dir,
+                limits=runner.Limits.from_settings(settings),
+            ):
+                typer.echo(
+                    f"{code} {each.cycle}: restamped build {each.build_id}, {each.changed} of"
+                    f" {each.contributions} contributions changed donor"
+                )
 
     def fail_load(self, built: Collection[str], exc: Exception) -> None:
         """Report the states whose new builds the shared load failed with and passed without."""

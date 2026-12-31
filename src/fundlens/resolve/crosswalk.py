@@ -32,11 +32,17 @@ cycle must be transformed again.
 Swapping the cache is two renames, not one: an itemized request that lands between them, on a
 build already live, fails once.
 
+A donor the guard comes to refuse, or to let through, changes a state's stamps in every cycle, and
+a resolve stamps one. So the weekly run stamps the state's other live cycles again (`restamp`,
+NEU-3451). Those builds are live, and a load of any jurisdiction stops at a sentinel in one of
+them, so the weekly run puts back what a rewrite that died left (`put_back`) before its load.
+
 Postgres and DuckDB exchange rows as CSV over `COPY`, as gold does (ADR-0007).
 """
 
 import logging
 import shutil
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -82,6 +88,17 @@ class Assigned:
     repointed: int
     # Ids merged away, each now redirecting to the id kept.
     redirects: int
+
+
+@dataclass(frozen=True)
+class Restamped:
+    """What `restamp` did to one live cycle of a state."""
+
+    cycle: int
+    build_id: str
+    contributions: int
+    # Of them, those given another donor_id than they had, a first one or none.
+    changed: int
 
 
 def _copy_to(conn: Connection[TupleRow], statement: Query, path: Path) -> None:
@@ -385,6 +402,17 @@ def _swap_in(store: R2, staged: Path, local: Path, prefix: str, sentinel: str | 
     shutil.rmtree(old, ignore_errors=True)
 
 
+def _stale(con: duckdb.DuckDBPyConnection, partition: Path, donors: str) -> int:
+    """How many rows of the stamped `partition` carry another donor_id than the table `donors`
+    gives their key, or one for a key it does not hold."""
+    return _count(
+        con,
+        f"SELECT * FROM read_parquet({literal(partition / '**' / '*.parquet')},"
+        f" hive_partitioning = false) AS r LEFT JOIN {donors} AS x USING (contributor_key)"
+        " WHERE r.donor_id IS DISTINCT FROM x.donor_id",
+    )
+
+
 def _current(con: duckdb.DuckDBPyConnection, contributors: Path, donors: str) -> bool:
     """Whether the `contributor` partition at `contributors` carries each key's donor_id in the
     table `donors`, and none for a key it does not hold."""
@@ -395,15 +423,16 @@ def _current(con: duckdb.DuckDBPyConnection, contributors: Path, donors: str) ->
             f"DESCRIBE SELECT * FROM read_parquet({files}, hive_partitioning = false)"
         ).fetchall()
     }
-    if "donor_id" not in columns:
-        return False
-    stale = _count(
-        con,
-        f"SELECT * FROM read_parquet({files}, hive_partitioning = false) AS r"
-        f" LEFT JOIN {donors} AS x USING (contributor_key)"
-        " WHERE r.donor_id IS DISTINCT FROM x.donor_id",
+    return "donor_id" in columns and _stale(con, contributors, donors) == 0
+
+
+def _guard(con: duckdb.DuckDBPyConnection) -> None:
+    """The temp table a state's silver is stamped from: the working file's `crosswalk`, less the
+    donors that fail the join guard."""
+    con.execute(
+        f"CREATE OR REPLACE TEMP TABLE {_GUARDED_TABLE} AS FROM {CROSSWALK_TABLE}"
+        f" WHERE donor_id IN ({join_guard.single_initial(CROSSWALK_TABLE, by='donor_id')})"
     )
-    return stale == 0
 
 
 def onto_silver(
@@ -427,14 +456,25 @@ def onto_silver(
     Raises `RuntimeError`, before anything is uploaded, if a federal row's key has no donor_id, or
     if a rewrite that died left R2 unreadable and no local copy (`local_partition`).
     """
+    if jurisdiction != paths.FEDERAL:
+        _guard(con)
+    return _stamp(
+        con, store, cycle=cycle, build_id=build_id, data_dir=data_dir, jurisdiction=jurisdiction
+    )
+
+
+def _stamp(
+    con: duckdb.DuckDBPyConnection,
+    store: R2,
+    *,
+    cycle: int,
+    build_id: str,
+    data_dir: Path,
+    jurisdiction: str,
+) -> int:
+    """`onto_silver`, once a state's guarded crosswalk is there (`_guard`)."""
     federal = jurisdiction == paths.FEDERAL
-    donors, join = CROSSWALK_TABLE, "JOIN"
-    if not federal:
-        donors, join = _GUARDED_TABLE, "LEFT JOIN"
-        con.execute(
-            f"CREATE OR REPLACE TEMP TABLE {donors} AS FROM {CROSSWALK_TABLE} WHERE donor_id IN"
-            f" ({join_guard.single_initial(CROSSWALK_TABLE, by='donor_id')})"
-        )
+    donors, join = (CROSSWALK_TABLE, "JOIN") if federal else (_GUARDED_TABLE, "LEFT JOIN")
     of = f"{cycle}" if federal else f"{jurisdiction} {cycle}"
 
     def local_of(table: SilverTable) -> Path:
@@ -509,6 +549,98 @@ def onto_silver(
             rows = written
     log.info("donor_id onto silver %s build %s: %d contributions", of, build_id, rows)
     return rows
+
+
+def restamp(
+    con: duckdb.DuckDBPyConnection,
+    store: R2,
+    *,
+    builds: Mapping[int, str],
+    data_dir: Path,
+    jurisdiction: str,
+) -> Iterator[Restamped]:
+    """Stamp each of `builds`, a state's live and already resolved builds by cycle, again from the
+    working file's guarded crosswalk, as `onto_silver` does; what each took, as it is done. Nothing
+    is linked: a key the guard refused when its cycle was resolved gets a donor_id only if another
+    cycle's resolve has since put it in the crosswalk. A build whose stamps are current is not
+    written.
+
+    Raises `RuntimeError`, before writing the build, when keys it has stamped are not in the working
+    file, which a `resolve --full` leaves without a state's keys: stamping would take their donors
+    off. A rewrite that fails leaves its sentinel in a live build: `put_back` follows it.
+    """
+    _guard(con)
+    for cycle, build_id in sorted(builds.items()):
+        yield _restamp(
+            con, store, cycle=cycle, build_id=build_id, data_dir=data_dir, jurisdiction=jurisdiction
+        )
+
+
+def _restamp(
+    con: duckdb.DuckDBPyConnection,
+    store: R2,
+    *,
+    cycle: int,
+    build_id: str,
+    data_dir: Path,
+    jurisdiction: str,
+) -> Restamped:
+    contributors, contributions = (
+        local_partition(
+            store,
+            paths.silver_partition(table, cycle, build_id, jurisdiction),
+            cycle=cycle,
+            build_id=build_id,
+            data_dir=data_dir,
+            jurisdiction=jurisdiction,
+        )
+        for table in ("contributor", "contribution")
+    )
+    lost = _count(
+        con,
+        f"SELECT * FROM read_parquet({literal(contributors / '*.parquet')},"
+        f" hive_partitioning = false) AS r ANTI JOIN {CROSSWALK_TABLE} USING (contributor_key)"
+        " WHERE r.donor_id IS NOT NULL",
+    )
+    if lost:
+        raise RuntimeError(
+            f"{lost} contributor keys with a donor_id in {jurisdiction} {cycle} are not in the"
+            " working file, as after a `resolve --full`: run"
+            f" `fundlens resolve --jurisdiction {jurisdiction} --cycle {cycle}`"
+        )
+    current = _current(con, contributors, _GUARDED_TABLE)
+    changed = 0 if current else _stale(con, contributions, _GUARDED_TABLE)
+    rows = _stamp(
+        con, store, cycle=cycle, build_id=build_id, data_dir=data_dir, jurisdiction=jurisdiction
+    )
+    return Restamped(cycle, build_id, rows, changed)
+
+
+def put_back(store: R2, *, cycle: int, build_id: str, data_dir: Path, jurisdiction: str) -> None:
+    """If a rewrite of the build's contribution partition died part way, put the parts it had
+    before, which the cache still holds, back in R2 and take the sentinel off. The cache is swapped
+    after the sentinel goes, so while it stands the cache is the old parts. With no cache there is
+    nothing to put back, and the sentinel stays.
+
+    A failure is logged, not raised: the sentinel then stays, and whatever reads the build says so.
+    """
+    prefix = paths.silver_partition("contribution", cycle, build_id, jurisdiction)
+    sentinel = paths.rewrite_sentinel(cycle, build_id, jurisdiction)
+    local = paths.local_path(data_dir, prefix)
+    try:
+        if not store.exists(sentinel):
+            return
+        kept = set(store.upload_dir(local, prefix))
+        if not kept:
+            log.error("no local copy of %s to put back: its rewrite died part way", prefix)
+            return
+        before = set(store.list_keys(prefix + "/"))
+        store.delete_keys(sorted(before - kept - {sentinel}))
+        store.delete_keys([sentinel])
+    except Exception:
+        log.exception("could not put %s back after a rewrite that died part way", prefix)
+    else:
+        log.warning("put %s back after a rewrite that died part way", prefix)
 
 
 def snapshot(conn: Connection[TupleRow], store: R2, *, build_id: str, scratch: Path) -> str:

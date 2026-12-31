@@ -138,8 +138,9 @@ def put_state_build(
     work: Path,
     *,
     build_id: str = STATE_BUILD,
+    cycle: int = 2024,
 ) -> None:
-    """`XX`'s silver partitions of 2024 under the canonical columns, and their `transformed`
+    """`XX`'s silver partitions of `cycle` under the canonical columns, and their `transformed`
     marker, as `transform --jurisdiction XX` leaves them."""
     with duckdb.connect() as con:
         for table, rows in tables.items():
@@ -152,7 +153,7 @@ def put_state_build(
                 marks = ", ".join("?" for _ in row)
                 con.execute(f"INSERT INTO {table} ({names}) VALUES ({marks})", list(row.values()))
             part = work / f"{table}.parquet"
-            prefix = paths.silver_partition(table, 2024, build_id, "XX")
+            prefix = paths.silver_partition(table, cycle, build_id, "XX")
             # A resolved build's gifts are in their donors' buckets (`resolve.crosswalk`), and those
             # with no donor in any: here, the first.
             buckets = {row.get("donor_id", 0) % paths.BUCKETS for row in rows}
@@ -160,7 +161,7 @@ def put_state_build(
                 buckets.clear()
             bucket = f"coalesce(donor_id, 0) % {paths.BUCKETS}"
             for where, directory in [
-                (f"{bucket} = {b}", paths.silver_bucket(2024, build_id, b, "XX"))
+                (f"{bucket} = {b}", paths.silver_bucket(cycle, build_id, b, "XX"))
                 for b in sorted(buckets)
             ] or [("true", prefix)]:
                 con.execute(
@@ -171,7 +172,7 @@ def put_state_build(
     markers.write(
         "transformed",
         store,
-        cycle=2024,
+        cycle=cycle,
         build_id=build_id,
         started_at=now,
         finished_at=now,

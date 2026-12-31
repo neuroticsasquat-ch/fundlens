@@ -414,11 +414,11 @@ with the row counts 2.1 and 3.1 printed.
 
 Joins Massachusetts' givers to donors and publishes them (NEU-3138; state foundation spec §8). Run it once, after the
 [join check](#the-join-check) has passed and its threshold is deployed as Massachusetts' `join_threshold`. From then on
-the weekly run resolves the current cycle itself. **One sitting of about 3 hours**, D1 to D5, on the day the threshold is
-merged: **not on a Sunday**, and finished before Saturday 22:00 UTC. A Sunday's run would resolve and publish on its
-own what this has not checked. If the publish cannot finish that day, [turn the schedule off](weekly.md#facts) (*The
-schedule*) before Sunday 03:00 UTC. Reverting the merge instead is enough only before D2, which writes donor_ids onto
-the live builds: after it, any load publishes them.
+the weekly run resolves the current cycle itself, and restamps the older ones (below). **One sitting of about 3 hours**,
+D1 to D5, on the day the threshold is merged: **not on a Sunday**, and finished before Saturday 22:00 UTC. A Sunday's
+run would resolve and publish on its own what this has not checked. If the publish cannot finish that day, [turn the
+schedule off](weekly.md#facts) (*The schedule*) before Sunday 03:00 UTC. Reverting the merge instead is enough only
+before D2, which writes donor_ids onto the live builds: after it, any load publishes them.
 
 **It cannot be fully undone.** Rolling back takes the donors off the site, but the keys stay in `app.crosswalk` under
 the donor_ids they were given. No federal gift changes donor.
@@ -426,6 +426,12 @@ the donor_ids they were given. No federal gift changes donor.
 **Not every gift gets a donor.** Where the join guard ([The join check](#the-join-check)) refuses a key, its
 Massachusetts gifts carry no `donor_id`. A key the crosswalk already held keeps its donor there and on federal gifts. A
 new key that is refused is not in the crosswalk: each run links it and judges it again.
+
+**Older cycles are restamped weekly** (NEU-3451). A donor can come to fail the guard, or to pass it, long after a cycle
+was resolved. So the weekly run, once it has resolved the current cycle, gives every other live cycle's gifts the
+donor_ids that the crosswalk and the guard have now, and prints how many changed donor. It links nothing: a new key
+refused in an older cycle stays without a donor until that cycle is resolved by hand, or another cycle's resolve puts
+the key in the crosswalk.
 
 **What gold counts:** a gift with no donor counts under its contributor key, in a candidate's contributor count and gift
 sizes alike (`sql/gold/01_candidate_cycle.sql`). So a person the guard refused under two spellings is two contributors.
@@ -572,7 +578,8 @@ grep -v '^{' weekly-donors.txt | grep -E '^MA|^warning|returning|state threshold
 py < check_dataset.py | awk '/^contribution/ { split($1, p, "/"); rows[p[3]] += $2; donors[p[3]] += $4; next } { print } END { for (c in rows) print c, rows[c], "rows,", donors[c], "with a donor_id" }'
 ```
 
-**Expected:** `MA 2026: build …` with `state threshold …` and a line of `… new contributor keys of …`; no `MA: failed`;
+**Expected:** `MA 2026: build …` with `state threshold …` and a line of `… new contributor keys of …`; `MA 2024:
+restamped build …, … of … contributions changed donor`; no `MA: failed`;
 `published build …` twice; `took snapshot <today>`; `exit=0`; then a line each for 2024 and 2026 whose second number is
 above 0 and under the first: the rest are gifts the join guard refused a donor. The files are now one per bucket, 256 a
 cycle at most.

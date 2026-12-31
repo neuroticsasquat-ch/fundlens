@@ -43,6 +43,7 @@ from tests.integration.test_transform import BUILD
 from tests.integration.test_trial import PEOPLE, contributor_rows, key_of
 
 CYCLE = 2024
+OLDER = 2022
 # Each state's live build, older than the run's.
 LIVE = "20261018T030000Z"
 
@@ -55,13 +56,21 @@ LACKS_A_RESPONSE = "EE"
 RESOLVED = "GG"
 # So have this one's, and its build has no `contributor` to resolve.
 FAILS_AT_RESOLVE = "HH"
+# It resolves, and its other live cycle, `OLDER`, cannot be restamped (NEU-3451).
+FAILS_AT_RESTAMP = "II"
 # Registered, and never published.
 NOT_LIVE = "FF"
-FAILED = (FAILS_AT_EXTRACT, FAILS_ITS_CHECKS, FAILS_AT_TRANSFORM, FAILS_AT_RESOLVE)
+FAILED = (
+    FAILS_AT_EXTRACT,
+    FAILS_ITS_CHECKS,
+    FAILS_AT_TRANSFORM,
+    FAILS_AT_RESOLVE,
+    FAILS_AT_RESTAMP,
+)
 WITH_LIVE_BUILD = (WORKS, *FAILED, LACKS_A_RESPONSE, RESOLVED)
 
-# The one silver model of every fake state but `RESOLVED`: its committees, from `filer`, which
-# `register` makes.
+# The one silver model of every fake state but the two with gifts: its committees, from `filer`,
+# which `register` makes.
 COMMITTEE = """
 CREATE TABLE committee AS
 SELECT
@@ -98,10 +107,10 @@ def _committee_model() -> str:
     )
 
 
-def _create_gifts(con: duckdb.DuckDBPyConnection) -> None:
-    """`RESOLVED`'s gifts and givers, `test_trial`'s people, as its two models read them."""
+def _create_gifts(con: duckdb.DuckDBPyConnection, code: str) -> None:
+    """`code`'s gifts and givers, `test_trial`'s people, as its two models read them."""
     for table, rows in (
-        ("contribution", contribution_rows(RESOLVED)),
+        ("contribution", contribution_rows(code)),
         ("contributor", contributor_rows()),
     ):
         columns = ", ".join(f'"{name}" {kind}' for name, kind in _columns(table))
@@ -147,8 +156,8 @@ def _register(code: str) -> Callable[[duckdb.DuckDBPyConnection, states.Inputs],
         con.execute(f"CREATE TABLE filer AS SELECT * FROM (VALUES {ids}) AS filer (id)")
         _create_empty(con, "race")
         _create_empty(con, "candidate")
-        if code == RESOLVED:
-            _create_gifts(con)
+        if code in (RESOLVED, FAILS_AT_RESTAMP):
+            _create_gifts(con, code)
 
     return register
 
@@ -180,6 +189,35 @@ def _put_live_build(store: R2, code: str, work: Path) -> None:
         jurisdiction=code,
     )
     markers.write_live(store, {CYCLE: LIVE}, code)
+
+
+def _put_older_live_build(store: R2, code: str, work: Path) -> None:
+    """`code`'s live build of `OLDER`, resolved, with a giver whose key has a donor_id and is not in
+    the working file, as a `resolve --full` leaves a state's own."""
+    with duckdb.connect() as con:
+        for table in ("committee", "race", "contribution", "contributor"):
+            _create_empty(con, table)
+        con.execute(
+            "INSERT INTO contributor (contributor_key, donor_id) VALUES ('GONE, GILES|21401||', 1)"
+        )
+        for table in ("committee", "race", "contribution", "contributor"):
+            part = work / f"{code}-{OLDER}-{table}.parquet"
+            con.execute(f"COPY {table} TO '{part}' (FORMAT parquet)")
+            key = f"{paths.silver_partition(table, OLDER, LIVE, code)}/{paths.part(0)}"
+            store.put(key, part.read_bytes())
+    at = paths.parse_build_id(LIVE)
+    for step in ("transformed", "resolved"):
+        markers.write(
+            step,
+            store,
+            cycle=OLDER,
+            build_id=LIVE,
+            started_at=at,
+            finished_at=at,
+            row_counts={"committee": 0, "contribution": 0, "contributor": 1},
+            jurisdiction=code,
+        )
+    markers.write_live(store, {OLDER: LIVE, CYCLE: LIVE}, code)
 
 
 type Push = tuple[str, str, str]
@@ -245,19 +283,23 @@ def _weekly(federal: Snapshot, work: Path, purpose: str) -> Generator[Weekly]:
                 register=_register(code),
                 extract=_extract(code),
                 monitor=cast(JobFamily, code),
-                join_threshold=0.95 if code in (RESOLVED, FAILS_AT_RESOLVE) else None,
+                join_threshold=0.95
+                if code in (RESOLVED, FAILS_AT_RESOLVE, FAILS_AT_RESTAMP)
+                else None,
             )
             (sql_dir / "silver" / code.lower()).mkdir()
             model = sql_dir / "silver" / code.lower() / "01_committee.sql"
             model.write_text(_committee_model())
         for name in ("04_contribution", "07_contributor"):
             table = name.partition("_")[2]
-            (sql_dir / "silver" / RESOLVED.lower() / f"{name}.sql").write_text(
-                f"CREATE TABLE {table} AS SELECT * FROM given_{table};\n"
-            )
+            for code in (RESOLVED, FAILS_AT_RESTAMP):
+                (sql_dir / "silver" / code.lower() / f"{name}.sql").write_text(
+                    f"CREATE TABLE {table} AS SELECT * FROM given_{table};\n"
+                )
         env.setattr(states, "STATES", registered)
         for code in WITH_LIVE_BUILD:
             _put_live_build(store, code, work)
+        _put_older_live_build(store, FAILS_AT_RESTAMP, work)
 
         def fake_heartbeat_for(family: JobFamily | None, settings: Settings) -> Heartbeat:
             def send(url: str) -> None:
@@ -324,7 +366,7 @@ def test_a_state_that_fails_leaves_the_run_published_and_its_exit_code_0(
 def test_a_state_failing_at_any_step_keeps_its_live_build(finished: Finished, code: str) -> None:
     weekly = finished.weekly
 
-    assert markers.read_live(weekly.store, code) == {CYCLE: LIVE}
+    assert markers.read_live(weekly.store, code)[CYCLE] == LIVE
     assert weekly.live_gold()[code] == LIVE
     for step in ("loaded", "published"):
         assert not markers.exists(
@@ -342,6 +384,7 @@ def test_a_state_failing_at_any_step_keeps_its_live_build(finished: Finished, co
         # The step only exits 1, saying why on stderr.
         (FAILS_AT_TRANSFORM, "FileNotFoundError: no filers in the state's bronze"),
         (FAILS_AT_RESOLVE, "FileNotFoundError: no silver contributor partition for build"),
+        (FAILS_AT_RESTAMP, "RuntimeError: 1 contributor keys with a donor_id in II 2022 are not"),
     ],
 )
 def test_a_state_that_fails_tells_bugsink_once_and_its_own_monitor(
@@ -387,7 +430,7 @@ def test_a_state_whose_joins_passed_their_check_goes_live_with_its_donors(
         for code in WITH_LIVE_BUILD
         if markers.exists("resolved", weekly.store, cycle=CYCLE, build_id=BUILD, jurisdiction=code)
     }
-    assert resolved == {RESOLVED}
+    assert resolved == {RESOLVED, FAILS_AT_RESTAMP}
     with psycopg.connect(weekly.conninfo) as conn:
         split = conn.execute(
             "SELECT array_agg(jurisdiction ORDER BY jurisdiction) FROM gold.donor_jurisdiction"
