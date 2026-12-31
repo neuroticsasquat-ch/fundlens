@@ -396,6 +396,7 @@ retention included.
 | 2026-12-04 | `20261204T045835Z` | `99ece76` | 16 | — | — | — | — | Taken in three tries: the latest pass failed twice on botocore's 60 s read timeout (NEU-2781). The first Prefect-started run (NEU-2722, flow run `spicy-agama`) took `v1/2026-12-04/` after publishing at 05:54:39 UTC, then failed in the latest pass at 06:18:09 UTC: one server-side copy timed out; the pool warnings at 06:16:08 and 06:17:08 fit the client's three attempts, 60 s apart. A hand resume (`run --build-id 20261204T045835Z --scheduled --dataset`) found the snapshot taken and failed the same way on `v1/latest/contribution/cycle=2020/bucket-12-part-0000.parquet`, `real` 12m24.861s. From NEU-2781 the client waits 300 s for an answer (`READ_TIMEOUT_SECONDS`, `src/fundlens/r2.py`). A second resume, on `98250d6`, found the snapshot taken and copied `latest/`, `real` 7m49.453s. The passes' seconds were not recorded. No wall time: three processes. |
 | 2026-12-28 | `20261228T205820Z` | `3d9b258` | — | — | — | — | 12m08.450s | By hand on `vm-01` (NEU-3132): the first with a state's files, Massachusetts 2024 and 2026. Neither the worker setting nor the passes' log lines were read. |
 | 2026-12-31 | `20261231T031823Z` | `e6179d5` | 16 | 7,072 + 7,076 | 282 | 218 | — | In the weekly run by hand on `vm-01` (NEU-3138): the first whose Massachusetts gifts have a `donor_id`. |
+| 2026-12-31 | `20261231T190348Z` | `5c4bc95` | 16 | 7,078 + 7,082 | 291 | 220 | 12m27.967s | By hand on `vm-01` (NEU-3139): the first with ballot measures, Massachusetts' three tables. The row above's snapshot was the same day's; by Tom's call its 7,076 objects under `v1/2026-12-31/` were deleted and the day retaken. |
 
 ## Database move
 
@@ -483,6 +484,8 @@ beside every federal cycle. Its memory and disk were both sampled at about 10 s.
 | 2026-12-28 | `3d9b258` | 120 GB | 19m46s | 519.82 | 581.32 | 32.58 GiB | 754 → 677 GiB | The first on `vm-01`, production since that day (NEU-3325); the rows above are `music-box-dancer`'s. Massachusetts 2024 (`20261228T201259Z`) beside the 24 federal cycles, published (NEU-3132). |
 | 2026-12-28 | `3d9b258` | 120 GB | 20m28s | 571.27 | 568.83 | 32.35 GiB | 752 → 674 GiB | Massachusetts 2026 (`20261228T205820Z`) beside 2024 and the federal cycles, 26 in all, published (NEU-3132). |
 | 2026-12-31 | `e6179d5` | 120 GB | 22m49s | 558.40 | 728.86 | 34.51 GiB | 799 → 718 GiB | The first with Massachusetts' donors, 2024 and 2026, beside the 24 federal cycles, published (NEU-3138). 2.16 GiB over the last load's peak. |
+| 2026-12-31 | `5c4bc95` | 120 GB | 23m56s | 554.27 | 792.81 | 32.76 GiB | 733 → 656 GiB | Massachusetts 2024 (`20261231T181851Z`), rebuilt with its ballot measures, beside 2026 and the federal cycles, published (NEU-3139). Gold does not take the measures yet. |
+| 2026-12-31 | `5c4bc95` | 120 GB | 23m03s | 572.29 | 718.16 | 33.25 GiB | 733 → 650 GiB | Massachusetts 2026 (`20261231T190348Z`), the same, published (NEU-3139). |
 
 Whether the jurisdiction columns grew the spill is not established: no earlier load's spill was recorded.
 
@@ -498,6 +501,8 @@ Whether the jurisdiction columns grew the spill is not established: no earlier l
 | 2026-12-28 | `3d9b258` | `gold_build` (`20261228T201259Z`) | `gold` (`20261227T030007Z`) | 8m36s | 0 of 31 | On `vm-01`. NEU-3132's load of Massachusetts 2024, before its publish. |
 | 2026-12-28 | `3d9b258` | `gold_build` (`20261228T205820Z`) | `gold` (`20261228T201259Z`) | 8m28s | 0 of 31 | On `vm-01`. NEU-3132's load of Massachusetts 2026, before its publish. |
 | 2026-12-31 | `e6179d5` | `gold_build` (`20261229T004723Z`) | `gold` (`20261229T004723Z`) | 11m01s | 4 of 32 | On `vm-01`. NEU-3138's load with Massachusetts' donors. The three tables federal and state giving share, and `donor_redirect` by D2's 15 redirects. |
+| 2026-12-31 | `5c4bc95` | `gold_build` (`20261231T181851Z`) | `gold` (`20261231T055055Z`) | 10m35s | 3 of 32 | On `vm-01`. NEU-3139's load of Massachusetts 2024. Only `donor`, `donor_top_recipient` and `search_entity`, from the new resolve. |
+| 2026-12-31 | `5c4bc95` | `gold_build` (`20261231T190348Z`) | `gold` (`20261231T181851Z`) | 11m19s | 3 of 32 | On `vm-01`. NEU-3139's load of Massachusetts 2026. The same three tables. |
 
 ## Triggers
 

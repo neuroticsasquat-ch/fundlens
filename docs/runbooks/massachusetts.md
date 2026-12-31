@@ -992,3 +992,36 @@ API gave the governor 22,475 contributors in 2026 and 5,969 in 2024, the same as
   donors, 0 keys re-pointed. A refused key is judged again every week, so about this many are new each Sunday.
 - **Snapshot 2026-12-31** was taken of it. 2024 has 812,682 contributions, 749,603 with a `donor_id`, and 2026 has
   911,360, 801,564 with one. So 7.8% and 12.0% of the gifts have none.
+
+### 2026-12-31 — Massachusetts' ballot measures built (NEU-3139)
+
+On `vm-01`, on commit `5c4bc95` (PR #400), builds `20261231T181851Z` of 2024 and `20261231T190348Z` of 2026. *Ballot
+measures*, steps 1 to 4, ran as one script that stops before a publish if a check fails. It never stopped, and took 1h30m.
+
+| | 2024 | 2026 |
+| --- | --- | --- |
+| Measures | 5 | 9 |
+| Links to a committee | 9 | 28 |
+| Payments by others than committees | 6, $34,430.07 | 71, $185,004.01 |
+| New keys, of all | 22,709 of 214,842 | 35,057 of 246,013 |
+| Refused a donor | 22,419 | 34,802 |
+| New donors | 3 | 180 |
+| Keys re-pointed, redirects | 0, 0 | 0, 0 |
+| Load, and its peak | 23m56s, 32.76 GiB | 23m03s, 33.25 GiB |
+
+`compare-gold` found 29 of 32 tables equal each time. The rest are the three that a new resolve changes:
+
+| Table | 2024, only in `gold_build` | only in `gold` | 2026, only in `gold_build` | only in `gold` |
+| --- | --- | --- | --- | --- |
+| `donor` | 176 | 173 | 989 | 809 |
+| `donor_top_recipient` | 475 | 267 | 2,233 | 1,901 |
+| `search_entity` | 175 | 172 | 990 | 810 |
+
+- **All six receipts matched OCPF's,** 2024's from the two year-end reports, and 2026's from 2025's year-end and
+  November's bank report.
+- **`/v1/states` lists `ballot_measure` as loaded** since the second publish, by 19:49 UTC. No page shows a measure until
+  NEU-3140.
+- **Snapshot 2026-12-31 was deleted and retaken,** by Tom's call, rather than taken the next day as step 5 says. The
+  weekly command by hand had taken it that morning, of build `20261231T031823Z`. `v1/2026-12-31/` had no manifest from
+  20:17 to 20:26 UTC, and `latest/` stayed up. The new one, of build `20261231T190348Z`, took 12m28s and holds 14
+  measures, 37 links and 77 payments, all under Massachusetts and none in the federal tables.
