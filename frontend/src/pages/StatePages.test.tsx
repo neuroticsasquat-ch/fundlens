@@ -74,6 +74,7 @@ describe("/ma", () => {
             loaded: everything,
             not_loaded: [],
             source_date: null,
+            ballot_measures: [],
           }),
         ),
       ],

@@ -667,6 +667,17 @@ minutes**, not on a Sunday, and **before the API that reads the tables is merged
 
    **Expected:** `published build … of MA 2026`, `exit=0`, and both lines of `gmeta` with the same builds of `MA`.
 
+7. Merge the API's PR. Once the API's container runs the merge commit, clear the edge, which can keep a cycle's
+   answer without its measures for a week, and read a measure:
+
+   ```bash
+   purge
+   curl -s https://api.fundlens.org/v1/states/MA/measures/2024/2 | jq '.support.raised, .oppose.raised, (.oppose.top_donors | length)'
+   curl -s https://api.fundlens.org/v1/states/MA/cycles/2024 | jq '.ballot_measures | length'
+   ```
+
+   **Expected:** `purged`; 950000, 5318258.02 and a count over 0; then 5.
+
 Then record the run in the [Log](#log), and the load in [capacity.md](../capacity.md).
 
 **A rollback after this** puts back a gold without the tables. Once the API reads them, its state cycle and ballot

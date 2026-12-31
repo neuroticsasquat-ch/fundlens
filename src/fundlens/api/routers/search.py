@@ -7,7 +7,8 @@ whole-string similarity would sink a short query under a long name. `<%` is the 
 
 Only the kinds `SearchKind` names are returned: gold may hold a kind no route serves yet, whose
 rows the response model would refuse. A payee's `id` is its `payee_id`, its page
-`/v1/payees/{payee_id}` (every-FEC-dollar spec §5.5).
+`/v1/payees/{payee_id}` (every-FEC-dollar spec §5.5). A ballot measure's is its `measure_id`; its
+page's state, cycle and number are in `aliases` (state foundation spec §7).
 """
 
 from typing import Annotated, get_args

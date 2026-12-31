@@ -6,7 +6,7 @@ import type { KeyboardEvent } from "react";
 import { useNavigate } from "react-router";
 import { $api } from "../api/client";
 import type { SearchResult } from "../api/client";
-import { groupByKind, searchAliases, searchTarget } from "./target";
+import { groupByKind, searchAliases, searchTarget, withPages } from "./target";
 
 // The API's `q` minimum; below it the box shows no dropdown and sends no request.
 export const MIN_QUERY = 2;
@@ -26,7 +26,7 @@ function SearchBox({ size, autoFocus }: { size?: MantineSize; autoFocus?: boolea
     "get",
     "/v1/search",
     { params: { query: { q } } },
-    { enabled: q.length >= MIN_QUERY },
+    { enabled: q.length >= MIN_QUERY, select: withPages },
   );
   // Results for what is in the box now, not for what was typed before the debounce caught up.
   const results = q === typed ? search.data : undefined;

@@ -1415,6 +1415,27 @@ def answer(client: TestClient, url: str, **params: Any) -> Any:
     return response.json()
 
 
+# The fixture's two measures. MA-90400 is for both, so its $403, and $50 in kind, is whole in each.
+YES = {"raised": 403, "in_kind": 50, "spending": 250, "committee_count": 1}
+NO = {"raised": 150, "in_kind": 0, "spending": 0, "committee_count": 1}
+MEASURE_2_SIDES = {
+    "support": YES | {"spending": 0},
+    "oppose": {"raised": 0, "in_kind": 0, "spending": 60, "committee_count": 0},
+}
+MEASURE_1 = {
+    "measure_id": "MA-2024-question-1",
+    "cycle": 2024,
+    "number": 1,
+    "title": "An Example Measure",
+    "election_date": "2024-11-05",
+}
+MEASURE_2 = MEASURE_1 | {
+    "measure_id": "MA-2024-question-2",
+    "number": 2,
+    "title": "Another Example Measure",
+}
+
+
 def test_a_states_cycle_has_its_totals_and_its_own_coverage(
     ma_client: TestClient, ma_gold: str
 ) -> None:
@@ -1443,6 +1464,10 @@ def test_a_states_cycle_has_its_totals_and_its_own_coverage(
             "electioneering_communication",
         ],
         "source_date": "2026-12-25",
+        "ballot_measures": [
+            MEASURE_1 | {"support": YES, "oppose": NO},
+            MEASURE_2 | MEASURE_2_SIDES,
+        ],
     }
 
 
@@ -1502,6 +1527,107 @@ def test_a_states_races_come_by_office_the_seats_it_elects_first(ma_client: Test
     assert (special["total_individual"], special["total_committee"]) == (125, 280)
     assert special["ie_support"] is None
     assert mayors[0]["slug"] == "ma/2024/mayor/amesbury"
+
+
+def committee_on(committee_id: str, name: str, side: dict[str, int], *, shared: bool) -> Any:
+    figures = {"raised": side["raised"], "in_kind": side["in_kind"]}
+    return {"committee_id": committee_id, "name": name, "is_shared": shared} | figures
+
+
+def organization_giving(key: str, name: str, amount: int) -> Any:
+    ids = {"donor_id": None, "organization_key": key, "committee_id": None}
+    return {"rank": 1, "kind": "organization", "name": name, "amount": amount} | ids
+
+
+def test_a_measure_has_both_sides_with_their_committees_and_top_donors(
+    ma_client: TestClient,
+) -> None:
+    yes = committee_on("MA-90400", "Yes on Examples", YES, shared=True)
+    widgets = organization_giving("EXAMPLE WIDGETS", "Example Widgets LLC", 450)
+    union = organization_giving("EXAMPLE WORKERS UNION", "Example Workers Union, Inc.", 150)
+
+    assert answer(ma_client, "/v1/states/MA/measures/2024/1") == MEASURE_1 | {
+        "state": "MA",
+        "support": YES | {"committees": [yes], "top_donors": [widgets]},
+        "oppose": NO
+        | {
+            "committees": [committee_on("MA-90401", "No on One Example", NO, shared=False)],
+            "top_donors": [union],
+        },
+    }
+
+
+def test_a_measure_nobody_opposes_has_an_empty_side_at_0(ma_client: TestClient) -> None:
+    """But for what others spent against it. MA-90400 is marked shared here too."""
+    measure = answer(ma_client, "/v1/states/MA/measures/2024/2")
+
+    assert measure["oppose"] == MEASURE_2_SIDES["oppose"] | {"committees": [], "top_donors": []}
+    [committee] = measure["support"]["committees"]
+    assert (committee["committee_id"], committee["raised"], committee["is_shared"]) == (
+        "MA-90400",
+        403,
+        True,
+    )
+
+
+def test_a_measures_donors_of_each_kind_have_their_own_id_and_an_unfiled_committee_no_figures(
+    live_state: tuple[str, TestClient],
+) -> None:
+    conninfo, client = live_state
+    measure = "XX-2024-question-3"
+    execute(
+        conninfo,
+        "INSERT INTO gold.ballot_measure (measure_id, jurisdiction, cycle, number, title,"
+        " raised_support, committee_count_support, committee_count_oppose)"
+        " VALUES (%s, 'XX', 2024, 3, 'A Measure', 5, 2, 0)",
+        (measure,),
+    )
+    for committee, name, raised in (("XX-8", None, None), ("XX-9", "FILED", 5)):
+        execute(
+            conninfo,
+            "INSERT INTO gold.ballot_measure_committee VALUES"
+            " (%s, %s, 2024, 'support', %s, %s, NULL, false)",
+            (measure, committee, name, raised),
+        )
+    for rank, kind, donor_id, committee_id in (
+        (1, "donor", 7, None),
+        (2, "committee", None, "XX-1"),
+    ):
+        execute(
+            conninfo,
+            "INSERT INTO gold.ballot_measure_top_donor VALUES"
+            " (%s, 'support', %s, %s, %s, NULL, %s, 'A NAME', 5)",
+            (measure, rank, kind, donor_id, committee_id),
+        )
+
+    support = answer(client, "/v1/states/XX/measures/2024/3")["support"]
+
+    # Most raised first, one that has filed nothing last.
+    assert [(c["committee_id"], c["name"], c["raised"]) for c in support["committees"]] == [
+        ("XX-9", "FILED", 5),
+        ("XX-8", None, None),
+    ]
+    assert (support["raised"], support["in_kind"], support["spending"]) == (5, None, None)
+    assert [(d["kind"], d["donor_id"], d["committee_id"]) for d in support["top_donors"]] == [
+        ("donor", 7, None),
+        ("committee", None, "XX-1"),
+    ]
+
+
+@pytest.mark.parametrize("q", ["another example measure", "2024 ma question 2"])
+def test_a_measure_is_found_by_its_title_or_number_with_its_path(
+    ma_client: TestClient, q: str
+) -> None:
+    """Among every kind, as the site searches."""
+    found = answer(ma_client, "/v1/search", q=q)
+
+    assert (found[0]["kind"], found[0]["id"], found[0]["name"], found[0]["aliases"]) == (
+        "ballot_measure",
+        "MA-2024-question-2",
+        "2024 MA Question 2: Another Example Measure",
+        "ma/2024/question/2",
+    )
+    assert found[0]["jurisdiction"] == "MA"
 
 
 def test_local_offices_follow_the_ones_the_state_elects(live_state: tuple[str, TestClient]) -> None:
@@ -1590,9 +1716,12 @@ def test_a_state_race_where_nobody_is_flagged_says_unknown(ma_client: TestClient
         ("MA/cycles/2022/races", "No cycle 2022 of MA."),
         ("MA/races/2024/house/99th-suffolk", "No race ma/2024/house/99th-suffolk."),
         ("MA/races/2022/house/1st-suffolk", "No race ma/2022/house/1st-suffolk."),
+        ("NY/measures/2024/1", "No state NY."),
+        ("MA/measures/2024/99", "No ballot measure 99 of MA in 2024."),
+        ("MA/measures/2022/1", "No ballot measure 1 of MA in 2022."),
     ],
 )
-def test_an_unknown_state_cycle_or_race_is_a_404(
+def test_an_unknown_state_cycle_race_or_measure_is_a_404(
     ma_client: TestClient, path: str, detail: str
 ) -> None:
     response = ma_client.get(f"/v1/states/{path}")

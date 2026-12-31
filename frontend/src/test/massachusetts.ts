@@ -49,6 +49,7 @@ export const MA_CYCLE: StateCycle = {
   loaded,
   not_loaded,
   source_date,
+  ballot_measures: [],
 };
 
 const NO_OUTSIDE_SPENDING: OutsideSpending = {

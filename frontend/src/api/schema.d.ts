@@ -371,7 +371,8 @@ export interface paths {
         };
         /**
          * Get State Cycle
-         * @description The state's totals in one cycle, and what that cycle's build does and does not hold.
+         * @description The state's totals in one cycle, what that cycle's build does and does not hold, and its
+         *     ballot measures with what was raised and spent on each side.
          */
         get: operations["get_state_cycle_v1_states__state__cycles__cycle__get"];
         put?: never;
@@ -404,6 +405,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/states/{state}/measures/{cycle}/{number}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get State Measure
+         * @description A ballot measure, with each side's committees and top donors.
+         */
+        get: operations["get_state_measure_v1_states__state__measures__cycle___number__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/states/{state}/races/{cycle}/{office}/{place}": {
         parameters: {
             query?: never;
@@ -426,6 +447,117 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         AnyOffice: string;
+        /**
+         * BallotMeasure
+         * @description A ballot measure's page.
+         */
+        BallotMeasure: {
+            /** Cycle */
+            cycle: number;
+            /** Election Date */
+            election_date: string | null;
+            /** Measure Id */
+            measure_id: string;
+            /** Number */
+            number: number;
+            oppose: components["schemas"]["BallotMeasurePageSide"];
+            /** State */
+            state: string;
+            support: components["schemas"]["BallotMeasurePageSide"];
+            /** Title */
+            title: string;
+        };
+        /**
+         * BallotMeasureCommittee
+         * @description `gold.ballot_measure_committee`: a committee on one side of a ballot measure.
+         */
+        BallotMeasureCommittee: {
+            /** Committee Id */
+            committee_id: string;
+            /** In Kind */
+            in_kind: number | null;
+            /** Is Shared */
+            is_shared: boolean;
+            /** Name */
+            name: string | null;
+            /** Raised */
+            raised: number | null;
+        };
+        /**
+         * BallotMeasurePageSide
+         * @description One side on a ballot measure's page: its money, and whose it is.
+         */
+        BallotMeasurePageSide: {
+            /** Committee Count */
+            committee_count: number;
+            /** Committees */
+            committees: components["schemas"]["BallotMeasureCommittee"][];
+            /** In Kind */
+            in_kind: number | null;
+            /** Raised */
+            raised: number | null;
+            /** Spending */
+            spending: number | null;
+            /** Top Donors */
+            top_donors: components["schemas"]["BallotMeasureTopDonor"][];
+        };
+        /**
+         * BallotMeasureSide
+         * @description The money for a ballot measure, or against it (state foundation spec §7). Its three figures
+         *     are never added together, nor to another measure's.
+         */
+        BallotMeasureSide: {
+            /** Committee Count */
+            committee_count: number;
+            /** In Kind */
+            in_kind: number | null;
+            /** Raised */
+            raised: number | null;
+            /** Spending */
+            spending: number | null;
+        };
+        /**
+         * BallotMeasureSummary
+         * @description A ballot measure in its cycle's list, with each side's money.
+         */
+        BallotMeasureSummary: {
+            /** Cycle */
+            cycle: number;
+            /** Election Date */
+            election_date: string | null;
+            /** Measure Id */
+            measure_id: string;
+            /** Number */
+            number: number;
+            oppose: components["schemas"]["BallotMeasureSide"];
+            support: components["schemas"]["BallotMeasureSide"];
+            /** Title */
+            title: string;
+        };
+        /**
+         * BallotMeasureTopDonor
+         * @description `gold.ballot_measure_top_donor`: one of the 100 who gave most to a side's committees, gifts
+         *     in kind included. Which of the three ids it has is by its `kind`.
+         */
+        BallotMeasureTopDonor: {
+            /** Amount */
+            amount: number;
+            /** Committee Id */
+            committee_id: string | null;
+            /** Donor Id */
+            donor_id: number | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "donor" | "organization" | "committee";
+            /** Name */
+            name: string | null;
+            /** Organization Key */
+            organization_key: string | null;
+            /** Rank */
+            rank: number;
+        };
         /**
          * Candidate
          * @description A candidate page: `gold.candidate` and a row per cycle, newest first.
@@ -1589,7 +1721,7 @@ export interface components {
             transfers_out: number | null;
         };
         /** @enum {string} */
-        SearchKind: "donor" | "candidate" | "committee" | "race" | "payee";
+        SearchKind: "donor" | "candidate" | "committee" | "race" | "payee" | "ballot_measure";
         /**
          * SearchResult
          * @description `gold.search_entity`: one match, best first.
@@ -1655,9 +1787,11 @@ export interface components {
         };
         /**
          * StateCycle
-         * @description One cycle of a state: its totals, and its own coverage.
+         * @description One cycle of a state: its totals, its own coverage and its ballot measures.
          */
         StateCycle: {
+            /** Ballot Measures */
+            ballot_measures: components["schemas"]["BallotMeasureSummary"][];
             /** Contribution Count */
             contribution_count: number;
             /** Cycle */
@@ -1894,6 +2028,12 @@ export interface components {
     pathItems: never;
 }
 export type AnyOffice = components['schemas']['AnyOffice'];
+export type BallotMeasure = components['schemas']['BallotMeasure'];
+export type BallotMeasureCommittee = components['schemas']['BallotMeasureCommittee'];
+export type BallotMeasurePageSide = components['schemas']['BallotMeasurePageSide'];
+export type BallotMeasureSide = components['schemas']['BallotMeasureSide'];
+export type BallotMeasureSummary = components['schemas']['BallotMeasureSummary'];
+export type BallotMeasureTopDonor = components['schemas']['BallotMeasureTopDonor'];
 export type Candidate = components['schemas']['Candidate'];
 export type CandidateBundler = components['schemas']['CandidateBundler'];
 export type CandidateCycle = components['schemas']['CandidateCycle'];
@@ -3069,6 +3209,62 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StateOfficeRaces"][];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationProblem"];
+                    "application/problem+json": components["schemas"]["ValidationProblem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_state_measure_v1_states__state__measures__cycle___number__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The state's code, as `/v1/states` gives it. */
+                state: string;
+                cycle: number;
+                /** @description The measure's number on the ballot. */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BallotMeasure"];
                 };
             };
             /** @description Not Found */
