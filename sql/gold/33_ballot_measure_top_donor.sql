@@ -2,7 +2,12 @@
 -- measure, its committees taken together, net of refunds and gifts in kind included; one whose gifts
 -- net to nothing or less is left out. kind says who, and which id the row has:
 --
---   donor          a person (donor_id). A gift with no donor is in no list, as in every other
+--   donor          a person (donor_id)
+--   contributor    a person's gifts that have no donor, by contributor_key, under the name of the
+--                  largest: the keys the join guard refused. Left out, they would hide some of a
+--                  side's biggest givers (NEU-3458). No other list has them, and nor has this one
+--                  while the state's cycle has no gift with a donor (ADR-0017). One person under two
+--                  spellings or ZIP codes has a row for each, and may have a donor row too
 --   organization   by organization_key, never resolved (ADR-0011), under the spelling with the most
 --                  money across its state's cycle, as committee_top_organization names one
 --   committee      a committee that gave (committee_id is its own), as the receiver filed it. It may
@@ -20,6 +25,7 @@ WITH given AS (
         gift.donor_id,
         CAST(NULL AS VARCHAR) AS organization_key,
         CAST(NULL AS VARCHAR) AS committee_id,
+        CAST(NULL AS VARCHAR) AS contributor_key,
         donor.display_name AS name,
         sum(gift.amount) AS amount
     FROM silver.contribution AS gift
@@ -32,9 +38,31 @@ WITH given AS (
     SELECT
         listed.measure_id,
         listed.side,
+        'contributor',
+        NULL,
+        NULL,
+        NULL,
+        gift.contributor_key,
+        first(gift.contributor_name ORDER BY gift.amount DESC, gift.contributor_name),
+        sum(gift.amount)
+    FROM silver.contribution AS gift
+    JOIN silver.ballot_measure_committee AS listed
+        ON listed.cycle = gift.cycle AND listed.committee_id = gift.recipient_committee_id
+    WHERE gift.jurisdiction <> 'US' AND NOT gift.is_self_funding AND gift.donor_id IS NULL
+        AND (gift.jurisdiction, gift.cycle) IN (
+            SELECT DISTINCT (jurisdiction, cycle)
+            FROM silver.contribution
+            WHERE jurisdiction <> 'US' AND donor_id IS NOT NULL
+        )
+    GROUP BY listed.measure_id, listed.side, gift.contributor_key
+    UNION ALL
+    SELECT
+        listed.measure_id,
+        listed.side,
         'organization',
         NULL,
         receipt.organization_key,
+        NULL,
         NULL,
         spelling.name,
         sum(receipt.amount)
@@ -66,6 +94,7 @@ WITH given AS (
         NULL,
         NULL,
         gift.from_committee_id,
+        NULL,
         giver.name,
         sum(gift.amount)
     FROM silver.committee_transfer AS gift
@@ -81,7 +110,7 @@ ranked AS (
         *,
         row_number() OVER (
             PARTITION BY measure_id, side
-            ORDER BY amount DESC, kind, donor_id, organization_key, committee_id
+            ORDER BY amount DESC, kind, donor_id, organization_key, committee_id, contributor_key
         ) AS rank
     FROM given
     WHERE amount > 0
@@ -94,6 +123,7 @@ SELECT
     donor_id,
     organization_key,
     committee_id,
+    contributor_key,
     name,
     CAST(amount AS DECIMAL(16, 2)) AS amount
 FROM ranked

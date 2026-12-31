@@ -683,6 +683,66 @@ Then record the run in the [Log](#log), and the load in [capacity.md](../capacit
 **A rollback after this** puts back a gold without the tables. Once the API reads them, its state cycle and ballot
 measure routes would then answer 500 until the next publish.
 
+## Ballot measure givers with no donor
+
+Puts the kind `contributor` in `ballot_measure_top_donor` (NEU-3458; state foundation spec §7): a person's gifts that
+have no donor. As for the [totals](#ballot-measure-totals), one load and one publish of the 2026 build that is live
+already. **About 45 minutes**, not on a Sunday, and **before the API that serves the kind is merged**. Until then the
+API leaves those rows out, so its lists skip their ranks.
+
+1. Do step 0.
+2. Check that the worker has the new model:
+
+   ```bash
+   docker exec "$W" grep -c contributor_key sql/gold/ddl/ballot_measure_top_donor.sql && docker exec "$W" python -m fundlens.deploy_gate
+   ```
+
+   **Expected:** `1`, and `nothing is running in the worker; the deploy may proceed`.
+3. Load 2026's live build again:
+
+   ```bash
+   B26=$(pg -Atc "select jurisdictions->'MA'->'2026'->>'build_id' from gold.meta"); echo "B26=$B26"
+   load_ma 2026 "$B26"
+   ```
+
+   **Expected:** about 23 minutes. `ballot_measure_top_donor: 1379 rows` on the builds of 2026-12-31, `exit=0`, and
+   `peak … GiB: ok`. **`OVER 38, STOP`** means what it does in 2.2.
+4. Compare it with what is live. `compare-gold` leaves a state's rows out, so the second command compares the other
+   kinds' rows, by what each gave:
+
+   ```bash
+   time f compare-gold | tee compare-contributors.txt
+   pg -Atc "select count(*) from (select measure_id, side, kind, donor_id, organization_key, committee_id, name, amount from gold_build.ballot_measure_top_donor where kind <> 'contributor' except select measure_id, side, kind, donor_id, organization_key, committee_id, name, amount from gold.ballot_measure_top_donor) as new"
+   ```
+
+   **Expected:** about 11 minutes; every table `equal`, 35 of them, the top donors' with the new `contributor_key` not
+   compared, and `exit=0`; then `0`: the kind only pushes others down or out of a list. **If a table differs,** do what 2.3 says.
+5. Read the largest gift that was missing:
+
+   ```bash
+   pg -c "select rank, kind, name, amount from gold_build.ballot_measure_top_donor where measure_id = 'MA-2024-question-2' and side = 'oppose' order by rank limit 3"
+   ```
+
+   **Expected:** rank 1 is a `contributor` with 2500000.00.
+6. Publish:
+
+   ```bash
+   f publish --jurisdiction MA --cycle 2026 --build-id "$B26"
+   gmeta
+   ```
+
+   **Expected:** `published build … of MA 2026`, `exit=0`, and both lines of `gmeta` with the same builds of `MA`.
+7. Merge the API's PR. Once the API's container runs the merge commit, clear the edge and read the measure:
+
+   ```bash
+   purge
+   curl -s https://api.fundlens.org/v1/states/MA/measures/2024/2 | jq -c '.oppose.top_donors[0]'
+   ```
+
+   **Expected:** `purged`; then rank 1, kind `contributor` and 2500000.
+
+Then record the run in the [Log](#log), and the load in [capacity.md](../capacity.md).
+
 ## The trial of donors
 
 Which federal donors Massachusetts' contributors would join (NEU-3134; state foundation spec §8). It changes nothing
