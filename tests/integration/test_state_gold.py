@@ -1592,7 +1592,7 @@ def test_a_measures_donors_of_each_kind_have_their_own_id_and_an_unfiled_committ
     for rank, kind, donor_id, committee_id, contributor_key in (
         (1, "donor", 7, None, None),
         (2, "committee", None, "XX-1", None),
-        (3, "contributor", None, None, "A NAME|02139||"),
+        (3, "contributor", None, None, "A NAME|02139|A MILL|WEAVER"),
     ):
         execute(
             conninfo,
@@ -1610,11 +1610,21 @@ def test_a_measures_donors_of_each_kind_have_their_own_id_and_an_unfiled_committ
         ("XX-8", None, None),
     ]
     assert (support["raised"], support["in_kind"], support["spending"]) == (5, None, None)
-    # The contributor is left out until the response has the kind.
     assert [(d["kind"], d["donor_id"], d["committee_id"]) for d in support["top_donors"]] == [
         ("donor", 7, None),
         ("committee", None, "XX-1"),
+        ("contributor", None, None),
     ]
+    # Its contributor key, which has a ZIP code and an employer, stays out of the answer.
+    assert support["top_donors"][2] == {
+        "rank": 3,
+        "kind": "contributor",
+        "donor_id": None,
+        "organization_key": None,
+        "committee_id": None,
+        "name": "A NAME",
+        "amount": 5,
+    }
 
 
 @pytest.mark.parametrize("q", ["another example measure", "2024 ma question 2"])

@@ -65,14 +65,10 @@ def read_measure(
         (row["measure_id"],),
     ):
         committees[committee.pop("side")].append(BallotMeasureCommittee(**committee))
-    # A `contributor` row (a person's gifts with no donor) is left out until the response has the
-    # kind, once a load that has such rows is live. Until then one would fail the whole route
-    # (NEU-3458).
     top_donors: dict[str, list[BallotMeasureTopDonor]] = {"support": [], "oppose": []}
     for donor in conn.cursor(row_factory=dict_row).execute(
         "SELECT side, rank, kind, donor_id, organization_key, committee_id, name, amount"
-        " FROM gold.ballot_measure_top_donor WHERE measure_id = %s AND kind <> 'contributor'"
-        " ORDER BY rank",
+        " FROM gold.ballot_measure_top_donor WHERE measure_id = %s ORDER BY rank",
         (row["measure_id"],),
     ):
         top_donors[donor.pop("side")].append(BallotMeasureTopDonor(**donor))

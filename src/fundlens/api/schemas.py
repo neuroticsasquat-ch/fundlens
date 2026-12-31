@@ -1114,10 +1114,13 @@ class BallotMeasureCommittee(BaseModel):
 
 class BallotMeasureTopDonor(BaseModel):
     """`gold.ballot_measure_top_donor`: one of the 100 who gave most to a side's committees, gifts
-    in kind included. Which of the three ids it has is by its `kind`."""
+    in kind included. Which of the three ids it has is by its `kind`. A `contributor` has none, only
+    a name: a person whose gifts could not be matched to a donor. One person under two spellings or
+    ZIP codes has a row for each, and may have a `donor` row too, so two rows are not always two
+    people."""
 
     rank: int
-    kind: Literal["donor", "organization", "committee"]
+    kind: Literal["donor", "contributor", "organization", "committee"]
     donor_id: int | None
     # Grouped by name, never resolved (ADR-0011), so with no page.
     organization_key: str | None
