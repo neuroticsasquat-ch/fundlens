@@ -17,7 +17,7 @@
       "x-duckdb-type": "VARCHAR"
     },
     "donor_id": {
-      "description": "The resolved donor the key belongs to.",
+      "description": "The resolved donor the key belongs to. Null on a state's row wherever its contributions' `donor_id` is.",
       "type": [
         "integer",
         "null"

@@ -228,13 +228,17 @@ GROUP BY jurisdiction;
 
 The columns are the federal ones. A state's committee and candidate ids are
 `<ST>-<the regulator's id>` (`MA-15637`), and its `donor_id` is null until fundlens has checked
-that its contributors can be joined to donors. `donor.parquet` and `crosswalk.parquet` are shared:
-`donor.total_all_cycles` then counts state giving too, and `total_federal` does not.
+that its contributors can be joined to donors, and after that on the gifts of a giver it would not
+join. `donor.parquet` and `crosswalk.parquet` are shared: `donor.total_all_cycles` then counts state
+giving too, and `total_federal` does not.
 
 ### Massachusetts
 
 Cycles 2024 and 2026, in every snapshot whose `manifest.json` lists `MA` under `jurisdictions`.
-`donor_id` is null in all of them so far.
+Most `contribution` rows have a `donor_id`. It is null where the donor's records do not look like one
+person's (they hold more than one middle initial), where the giver matched a donor that does not share
+their first name, last name and ZIP code, and in every row of a snapshot from before Massachusetts'
+givers were joined to donors ([CHANGELOG](CHANGELOG.md)).
 
 - **Source:** the [Office of Campaign and Political Finance](https://www.ocpf.us) (OCPF), from the
   files and API it publishes. Its report files start in 2002. `source` is `ocpf`.

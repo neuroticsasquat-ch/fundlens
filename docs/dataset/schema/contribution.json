@@ -99,7 +99,7 @@
       "x-duckdb-type": "VARCHAR"
     },
     "donor_id": {
-      "description": "The resolved donor the contribution is from, the `donor` table's key. Stable from snapshot to snapshot (the crosswalk), except where a donor is merged or split. Null on a state's row until fundlens joins that state's contributors to donors.",
+      "description": "The resolved donor the contribution is from, the `donor` table's key. Stable from snapshot to snapshot (the crosswalk), except where a donor is merged or split. Null on a state's row until fundlens joins that state's contributors to donors, and after that where it would give the contributor no donor: the README's section on the state says when.",
       "type": [
         "integer",
         "null"

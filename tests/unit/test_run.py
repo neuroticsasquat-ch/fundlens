@@ -350,6 +350,16 @@ def test_the_extract_stage_extracts_the_archive_before_the_bulk_files_that_write
     ]
 
 
+def test_the_weekly_run_resolves_massachusetts_at_the_threshold_its_check_passed_at() -> None:
+    massachusetts = states.STATES["MA"]
+    builds = cli._StateBuilds(2026, BUILD)  # pyright: ignore[reportPrivateUsage]
+
+    steps = builds._steps(massachusetts)  # pyright: ignore[reportPrivateUsage]
+
+    assert massachusetts.join_threshold == 0.95
+    assert list(steps) == ["extract", "transform", "resolve"]
+
+
 @pytest.fixture
 def loads(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, ...]]:
     """The load of a scheduled run whose state `XX` built: the states each call was given, in a

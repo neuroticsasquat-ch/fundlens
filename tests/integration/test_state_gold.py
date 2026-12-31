@@ -153,10 +153,14 @@ def put_state_build(
                 con.execute(f"INSERT INTO {table} ({names}) VALUES ({marks})", list(row.values()))
             part = work / f"{table}.parquet"
             prefix = paths.silver_partition(table, 2024, build_id, "XX")
-            # A resolved build's gifts are in their donors' buckets (`resolve.crosswalk`).
-            buckets = {row.get("donor_id", 0) % paths.BUCKETS for row in rows if "donor_id" in row}
+            # A resolved build's gifts are in their donors' buckets (`resolve.crosswalk`), and those
+            # with no donor in any: here, the first.
+            buckets = {row.get("donor_id", 0) % paths.BUCKETS for row in rows}
+            if not any("donor_id" in row for row in rows):
+                buckets.clear()
+            bucket = f"coalesce(donor_id, 0) % {paths.BUCKETS}"
             for where, directory in [
-                (f"donor_id % {paths.BUCKETS} = {b}", paths.silver_bucket(2024, build_id, b, "XX"))
+                (f"{bucket} = {b}", paths.silver_bucket(2024, build_id, b, "XX"))
                 for b in sorted(buckets)
             ] or [("true", prefix)]:
                 con.execute(
@@ -911,12 +915,16 @@ def test_massachusetts_leaves_every_federal_table_as_it_was(ma_gold: str, tmp_pa
 STATE_ONLY_DONOR = 900_000_001
 JOINED_GIFTS = (Decimal(50_000), Decimal(25))
 JOINED_TOTAL = sum(JOINED_GIFTS)
+# The gifts of the two keys the join guard left without a donor, by key: the first's two are one
+# contributor of $300.
+REFUSED_GIFTS = {"XX KEY 3": (Decimal(150), Decimal(150)), "XX KEY 4": (Decimal(40),)}
 
 
 @dataclass(frozen=True)
 class Joined:
     """`XX`'s build loaded into `gold_build` with its gifts resolved, beside the federal `gold`
-    without it: two gifts are a federal donor's, `donor_id`, and one another's."""
+    without it: two gifts are a federal donor's, `donor_id`, one another's, and `REFUSED_GIFTS`
+    no donor's."""
 
     conninfo: str
     data_dir: Path
@@ -955,6 +963,21 @@ def joined_state(
                 "donor_id": STATE_ONLY_DONOR,
                 "contributor_key": "XX KEY 2",
                 "amount": Decimal(600),
+            },
+            *(
+                gift | {"source_record_id": record, "contributor_key": key, "amount": amount}
+                for record, (key, amount) in enumerate(
+                    ((key, amount) for key, amounts in REFUSED_GIFTS.items() for amount in amounts),
+                    start=1_000,
+                )
+            ),
+            # The candidate's own money, from a key with no donor: no contributor's.
+            gift
+            | {
+                "source_record_id": 2_000,
+                "contributor_key": "XX KEY 5",
+                "is_self_funding": True,
+                "amount": Decimal(700),
             },
         ]
         put_state_build(
@@ -1039,6 +1062,33 @@ def test_a_states_top_donor_lists_fill_once_its_gifts_have_donors(joined: Joined
             (joined.donor_id, JOINED_TOTAL),
             (STATE_ONLY_DONOR, Decimal(600)),
         ], table
+
+
+def test_a_gift_with_no_donor_counts_under_its_contributor_key(joined: Joined) -> None:
+    """The two donors, and one contributor per refused key. The load has passed
+    `gold_candidate_gift_size_total.sql`, which holds the buckets to `total_individual`."""
+    [candidate] = rows(
+        joined.conninfo,
+        "SELECT contributor_count, total_individual FROM gold_build.candidate_cycle"
+        " WHERE candidate_id = 'XX-1'",
+    )
+    buckets = {
+        row["bucket"]: (row["amount"], row["donors"])
+        for row in rows(
+            joined.conninfo,
+            "SELECT bucket, amount, donors FROM gold_build.candidate_gift_size"
+            " WHERE candidate_id = 'XX-1'",
+        )
+    }
+
+    assert candidate == {"contributor_count": 4, "total_individual": JOINED_TOTAL + 600 + 340}
+    assert buckets == {
+        "200_or_less": (40, 1),
+        "under_500": (300, 1),
+        "under_1000": (600, 1),
+        "under_2000": (0, 0),
+        "2000_or_more": (JOINED_TOTAL, 1),
+    }
 
 
 def test_a_donor_of_both_has_their_split_and_each_recipients_jurisdiction(

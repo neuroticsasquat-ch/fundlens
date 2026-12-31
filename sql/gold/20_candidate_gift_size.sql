@@ -4,25 +4,29 @@
 -- A donor's gift size is their net gifts to the candidate in the cycle: the sum, per donor_id, of
 -- the rows candidate_cycle.total_individual counts for the candidate (not self-funding, not
 -- other-lines money, refunds netting). The aggregate decides the bucket, so twenty $50 gifts are one
--- $1,000 donor in under_2000; one netting $0 or less is in 200_or_less. amount is the bucket's
--- donors' gift sizes added up, donors their count. The five itemized buckets add up to the
--- candidate's total_individual (gold_candidate_gift_size_total.sql), and a candidate with a counted
--- contribution has all five, a bucket with no donor at 0. A cycle loaded before `resolve`, whose
--- contributor_count is NULL, has no donor_ids and so no itemized rows. Organization money is in no
--- bucket: an organization is not a donor.
+-- $1,000 donor in under_2000; one netting $0 or less is in 200_or_less. A state's gifts with no
+-- donor are sized by contributor key instead (donorless_contributor, 01_candidate_cycle.sql), each
+-- key counted in donors. amount is the bucket's donors' gift sizes added up, donors their count.
+-- The five itemized buckets add up to the candidate's total_individual
+-- (gold_candidate_gift_size_total.sql), and a candidate with a counted contribution has all five, a
+-- bucket with no donor at 0. A cycle loaded before `resolve`, whose contributor_count is NULL, has
+-- no itemized rows. Organization money is in no bucket: an organization is not a donor.
 --
 -- unitemized is the candidate's reported_individual_unitemized as filed, with no donor count: FEC's
 -- lump beside the itemized buckets, never added to one. Only where the candidate has that figure,
 -- 2008 on; a handoff's first candidate has none.
 CREATE TABLE candidate_gift_size AS
 WITH gift_size AS (
-    SELECT cycle, candidate_id, donor_id, sum(amount) AS gift_size
+    SELECT cycle, candidate_id, sum(amount) AS gift_size
     FROM silver.contribution
     WHERE candidate_id IS NOT NULL
         AND NOT is_self_funding
         AND NOT is_other_line
         AND donor_id IS NOT NULL
     GROUP BY cycle, candidate_id, donor_id
+    UNION ALL
+    SELECT cycle, candidate_id, gift_size
+    FROM donorless_contributor
 ),
 bucketed AS (
     SELECT
