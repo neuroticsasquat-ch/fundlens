@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SearchResult } from "../api/client";
-import { groupByKind, raceRoute, searchTarget } from "./target";
+import { groupByKind, raceRoute, searchTarget, withPages } from "./target";
 
 const hit = (
   kind: SearchResult["kind"],
@@ -38,6 +38,17 @@ describe("searchTarget", () => {
     expect(raceRoute("ma/2024/house/6th-worcester-special")).toBe(
       "/ma/2024/house/6th-worcester-special",
     );
+  });
+});
+
+describe("withPages", () => {
+  it("leaves out ballot measures, which have no page yet, and keeps the order of the rest", () => {
+    const measure = hit("ballot_measure", "MA-2024-question-1", "ma/2024/question/1");
+
+    expect(withPages([hit("donor", "d"), measure, hit("race", "r")]).map(({ id }) => id)).toEqual([
+      "d",
+      "r",
+    ]);
   });
 });
 

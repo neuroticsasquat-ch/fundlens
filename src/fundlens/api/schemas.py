@@ -20,7 +20,7 @@ type MoneyKind = states.MoneyKind
 # donors.
 type CoverageKind = MoneyKind | Literal["donor"]
 type Office = Literal["H", "S", "P"]
-type SearchKind = Literal["donor", "candidate", "committee", "race", "payee"]
+type SearchKind = Literal["donor", "candidate", "committee", "race", "payee", "ballot_measure"]
 # An office as gold names it: an `Office` for a federal one; in a state `H` and `S` are its own
 # legislature's, and any other is a word (`governors_council`, `mayor`), of which each state has its
 # own.
@@ -1045,14 +1045,15 @@ class SearchResult(BaseModel):
 
     kind: SearchKind
     # A candidate's or committee's FEC id, a race's race_id, a donor's donor_id, a payee's
-    # payee_id.
+    # payee_id, a ballot measure's measure_id.
     id: str
     name: str
     # The second string matched on: a race's slug, a candidate's principal committee, a
-    # committee's connected organisation, a payee's other reported spellings.
+    # committee's connected organisation, a payee's other reported spellings, a ballot measure's
+    # path on the site (`ma/2024/question/1`).
     aliases: str | None
-    # The candidate's, committee's or race's: `US` or a state's two letters. None for a donor or
-    # a payee, which every jurisdiction shares.
+    # The candidate's, committee's, race's or measure's: `US` or a state's two letters. None for a
+    # donor or a payee, which every jurisdiction shares.
     jurisdiction: str | None
     # pg_trgm word similarity of the query to the better of name and aliases, 0 to 1.
     score: float
@@ -1079,11 +1080,96 @@ class State(StateCoverage):
     cycles: list[int]
 
 
-class StateCycle(Cycle, StateCoverage):
-    """One cycle of a state: its totals, and its own coverage."""
+class BallotMeasureSide(BaseModel):
+    """The money for a ballot measure, or against it (state foundation spec §7). Its three figures
+    are never added together, nor to another measure's."""
+
+    # Its committees' receipts, as their own reports give them, a committee on other measures too
+    # counted whole. 0 with no committee; None while its committees have all filed nothing.
+    raised: float | None
+    # What those committees were given in goods and services, which no receipts hold. It can be more
+    # than `raised`. None as `raised` is, and for a state whose gifts in kind are not told apart.
+    in_kind: float | None
+    # What others than its committees spent for or against the measure; None where the state's build
+    # does not hold it.
+    spending: float | None
+    committee_count: int
+
+
+class BallotMeasureCommittee(BaseModel):
+    """`gold.ballot_measure_committee`: a committee on one side of a ballot measure."""
+
+    # Its page, `/v1/committees/{committee_id}`. One with no `name` has a page only if it filed in
+    # another cycle.
+    committee_id: str
+    # The cycle's name for it; None for a committee that has filed no report in the cycle, and so
+    # are both figures.
+    name: str | None
+    raised: float | None
+    in_kind: float | None
+    # It is on another measure of the cycle too: its money is whole in each, and was not
+    # necessarily spent on this one.
+    is_shared: bool
+
+
+class BallotMeasureTopDonor(BaseModel):
+    """`gold.ballot_measure_top_donor`: one of the 100 who gave most to a side's committees, gifts
+    in kind included. Which of the three ids it has is by its `kind`."""
+
+    rank: int
+    kind: Literal["donor", "organization", "committee"]
+    donor_id: int | None
+    # Grouped by name, never resolved (ADR-0011), so with no page.
+    organization_key: str | None
+    # The committee that gave, not the one that received.
+    committee_id: str | None
+    name: str | None
+    amount: float
+
+
+class BallotMeasurePageSide(BallotMeasureSide):
+    """One side on a ballot measure's page: its money, and whose it is."""
+
+    # Most raised first.
+    committees: list[BallotMeasureCommittee]
+    # No person is in it until the cycle's donors are loaded.
+    top_donors: list[BallotMeasureTopDonor]
+
+
+class BallotMeasureFacts(BaseModel):
+    """`gold.ballot_measure`: what was put to voters, and when."""
+
+    measure_id: str
+    cycle: int
+    # Its number on the ballot.
+    number: int
+    title: str
+    election_date: date | None
+
+
+class BallotMeasureSummary(BallotMeasureFacts):
+    """A ballot measure in its cycle's list, with each side's money."""
+
+    support: BallotMeasureSide
+    oppose: BallotMeasureSide
+
+
+class BallotMeasure(BallotMeasureFacts):
+    """A ballot measure's page."""
 
     # The state's code, `MA`.
     state: str
+    support: BallotMeasurePageSide
+    oppose: BallotMeasurePageSide
+
+
+class StateCycle(Cycle, StateCoverage):
+    """One cycle of a state: its totals, its own coverage and its ballot measures."""
+
+    # The state's code, `MA`.
+    state: str
+    # By number. Empty in a cycle with none, and where `not_loaded` has `ballot_measure`.
+    ballot_measures: list[BallotMeasureSummary]
 
 
 class StateOfficeRaces(BaseModel):

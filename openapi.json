@@ -4,6 +4,359 @@
       "AnyOffice": {
         "type": "string"
       },
+      "BallotMeasure": {
+        "description": "A ballot measure's page.",
+        "properties": {
+          "cycle": {
+            "title": "Cycle",
+            "type": "integer"
+          },
+          "election_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Election Date"
+          },
+          "measure_id": {
+            "title": "Measure Id",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "oppose": {
+            "$ref": "#/components/schemas/BallotMeasurePageSide"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "support": {
+            "$ref": "#/components/schemas/BallotMeasurePageSide"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "measure_id",
+          "cycle",
+          "number",
+          "title",
+          "election_date",
+          "state",
+          "support",
+          "oppose"
+        ],
+        "title": "BallotMeasure",
+        "type": "object"
+      },
+      "BallotMeasureCommittee": {
+        "description": "`gold.ballot_measure_committee`: a committee on one side of a ballot measure.",
+        "properties": {
+          "committee_id": {
+            "title": "Committee Id",
+            "type": "string"
+          },
+          "in_kind": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "In Kind"
+          },
+          "is_shared": {
+            "title": "Is Shared",
+            "type": "boolean"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "raised": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raised"
+          }
+        },
+        "required": [
+          "committee_id",
+          "name",
+          "raised",
+          "in_kind",
+          "is_shared"
+        ],
+        "title": "BallotMeasureCommittee",
+        "type": "object"
+      },
+      "BallotMeasurePageSide": {
+        "description": "One side on a ballot measure's page: its money, and whose it is.",
+        "properties": {
+          "committee_count": {
+            "title": "Committee Count",
+            "type": "integer"
+          },
+          "committees": {
+            "items": {
+              "$ref": "#/components/schemas/BallotMeasureCommittee"
+            },
+            "title": "Committees",
+            "type": "array"
+          },
+          "in_kind": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "In Kind"
+          },
+          "raised": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raised"
+          },
+          "spending": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spending"
+          },
+          "top_donors": {
+            "items": {
+              "$ref": "#/components/schemas/BallotMeasureTopDonor"
+            },
+            "title": "Top Donors",
+            "type": "array"
+          }
+        },
+        "required": [
+          "raised",
+          "in_kind",
+          "spending",
+          "committee_count",
+          "committees",
+          "top_donors"
+        ],
+        "title": "BallotMeasurePageSide",
+        "type": "object"
+      },
+      "BallotMeasureSide": {
+        "description": "The money for a ballot measure, or against it (state foundation spec \u00a77). Its three figures\nare never added together, nor to another measure's.",
+        "properties": {
+          "committee_count": {
+            "title": "Committee Count",
+            "type": "integer"
+          },
+          "in_kind": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "In Kind"
+          },
+          "raised": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raised"
+          },
+          "spending": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spending"
+          }
+        },
+        "required": [
+          "raised",
+          "in_kind",
+          "spending",
+          "committee_count"
+        ],
+        "title": "BallotMeasureSide",
+        "type": "object"
+      },
+      "BallotMeasureSummary": {
+        "description": "A ballot measure in its cycle's list, with each side's money.",
+        "properties": {
+          "cycle": {
+            "title": "Cycle",
+            "type": "integer"
+          },
+          "election_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Election Date"
+          },
+          "measure_id": {
+            "title": "Measure Id",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "oppose": {
+            "$ref": "#/components/schemas/BallotMeasureSide"
+          },
+          "support": {
+            "$ref": "#/components/schemas/BallotMeasureSide"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "measure_id",
+          "cycle",
+          "number",
+          "title",
+          "election_date",
+          "support",
+          "oppose"
+        ],
+        "title": "BallotMeasureSummary",
+        "type": "object"
+      },
+      "BallotMeasureTopDonor": {
+        "description": "`gold.ballot_measure_top_donor`: one of the 100 who gave most to a side's committees, gifts\nin kind included. Which of the three ids it has is by its `kind`.",
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "number"
+          },
+          "committee_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Committee Id"
+          },
+          "donor_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Donor Id"
+          },
+          "kind": {
+            "enum": [
+              "donor",
+              "organization",
+              "committee"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "organization_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization Key"
+          },
+          "rank": {
+            "title": "Rank",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rank",
+          "kind",
+          "donor_id",
+          "organization_key",
+          "committee_id",
+          "name",
+          "amount"
+        ],
+        "title": "BallotMeasureTopDonor",
+        "type": "object"
+      },
       "Candidate": {
         "description": "A candidate page: `gold.candidate` and a row per cycle, newest first.",
         "properties": {
@@ -4166,7 +4519,8 @@
           "candidate",
           "committee",
           "race",
-          "payee"
+          "payee",
+          "ballot_measure"
         ],
         "type": "string"
       },
@@ -4365,8 +4719,15 @@
         "type": "object"
       },
       "StateCycle": {
-        "description": "One cycle of a state: its totals, and its own coverage.",
+        "description": "One cycle of a state: its totals, its own coverage and its ballot measures.",
         "properties": {
+          "ballot_measures": {
+            "items": {
+              "$ref": "#/components/schemas/BallotMeasureSummary"
+            },
+            "title": "Ballot Measures",
+            "type": "array"
+          },
           "contribution_count": {
             "title": "Contribution Count",
             "type": "integer"
@@ -4422,7 +4783,8 @@
           "race_count",
           "contribution_count",
           "total_amount",
-          "state"
+          "state",
+          "ballot_measures"
         ],
         "title": "StateCycle",
         "type": "object"
@@ -6831,7 +7193,7 @@
     },
     "/v1/states/{state}/cycles/{cycle}": {
       "get": {
-        "description": "The state's totals in one cycle, and what that cycle's build does and does not hold.",
+        "description": "The state's totals in one cycle, what that cycle's build does and does not hold, and its\nballot measures with what was raised and spent on each side.",
         "operationId": "get_state_cycle_v1_states__state__cycles__cycle__get",
         "parameters": [
           {
@@ -7005,6 +7367,104 @@
           }
         },
         "summary": "List State Races"
+      }
+    },
+    "/v1/states/{state}/measures/{cycle}/{number}": {
+      "get": {
+        "description": "A ballot measure, with each side's committees and top donors.",
+        "operationId": "get_state_measure_v1_states__state__measures__cycle___number__get",
+        "parameters": [
+          {
+            "description": "The state's code, as `/v1/states` gives it.",
+            "in": "path",
+            "name": "state",
+            "required": true,
+            "schema": {
+              "description": "The state's code, as `/v1/states` gives it.",
+              "pattern": "^[A-Z]{2}$",
+              "title": "State",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "cycle",
+            "required": true,
+            "schema": {
+              "title": "Cycle",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The measure's number on the ballot.",
+            "in": "path",
+            "name": "number",
+            "required": true,
+            "schema": {
+              "description": "The measure's number on the ballot.",
+              "title": "Number",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BallotMeasure"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblem"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Get State Measure"
       }
     },
     "/v1/states/{state}/races/{cycle}/{office}/{place}": {

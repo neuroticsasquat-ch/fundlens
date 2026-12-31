@@ -486,6 +486,7 @@ beside every federal cycle. Its memory and disk were both sampled at about 10 s.
 | 2026-12-31 | `e6179d5` | 120 GB | 22m49s | 558.40 | 728.86 | 34.51 GiB | 799 → 718 GiB | The first with Massachusetts' donors, 2024 and 2026, beside the 24 federal cycles, published (NEU-3138). 2.16 GiB over the last load's peak. |
 | 2026-12-31 | `5c4bc95` | 120 GB | 23m56s | 554.27 | 792.81 | 32.76 GiB | 733 → 656 GiB | Massachusetts 2024 (`20261231T181851Z`), rebuilt with its ballot measures, beside 2026 and the federal cycles, published (NEU-3139). Gold does not take the measures yet. |
 | 2026-12-31 | `5c4bc95` | 120 GB | 23m03s | 572.29 | 718.16 | 33.25 GiB | 733 → 650 GiB | Massachusetts 2026 (`20261231T190348Z`), the same, published (NEU-3139). |
+| 2026-12-31 | `139dc66` | 120 GB | 22m35s | 588.11 | 679.58 | 32.58 GiB | 726 → 646 GiB | The same builds with gold's three ballot measure tables, published (NEU-3140). They add no peak. |
 
 Whether the jurisdiction columns grew the spill is not established: no earlier load's spill was recorded.
 
@@ -503,6 +504,7 @@ Whether the jurisdiction columns grew the spill is not established: no earlier l
 | 2026-12-31 | `e6179d5` | `gold_build` (`20261229T004723Z`) | `gold` (`20261229T004723Z`) | 11m01s | 4 of 32 | On `vm-01`. NEU-3138's load with Massachusetts' donors. The three tables federal and state giving share, and `donor_redirect` by D2's 15 redirects. |
 | 2026-12-31 | `5c4bc95` | `gold_build` (`20261231T181851Z`) | `gold` (`20261231T055055Z`) | 10m35s | 3 of 32 | On `vm-01`. NEU-3139's load of Massachusetts 2024. Only `donor`, `donor_top_recipient` and `search_entity`, from the new resolve. |
 | 2026-12-31 | `5c4bc95` | `gold_build` (`20261231T190348Z`) | `gold` (`20261231T181851Z`) | 11m19s | 3 of 32 | On `vm-01`. NEU-3139's load of Massachusetts 2026. The same three tables. |
+| 2026-12-31 | `139dc66` | `gold_build` (`20261231T190348Z`) | `gold` (`20261231T190348Z`) | 10m19s | 0 of 32 | On `vm-01`. NEU-3140's load of the same builds. Its three ballot measure tables are `only in gold_build`. |
 
 ## Triggers
 

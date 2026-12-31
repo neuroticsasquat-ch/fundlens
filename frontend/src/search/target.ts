@@ -12,7 +12,17 @@ export function raceRoute(slug: string): string {
     : `/race/${slug}`;
 }
 
-/** The route a search hit opens. A race's `aliases` is its slug (`gold.search_entity`). */
+/**
+ * The hits whose page the site has: every one but a ballot measure's, whose page is NEU-3141's. Drop
+ * this, and its uses, there.
+ */
+export const withPages = (results: SearchResult[]): SearchResult[] =>
+  results.filter(({ kind }) => kind !== "ballot_measure");
+
+/**
+ * The route a search hit opens. A race's `aliases` is its slug, and a ballot measure's
+ * its path (`gold.search_entity`).
+ */
 export function searchTarget(result: SearchResult): string {
   switch (result.kind) {
     case "race":
@@ -25,16 +35,19 @@ export function searchTarget(result: SearchResult): string {
       return `/donor/${result.id}`;
     case "payee":
       return `/payee/${result.id}`;
+    case "ballot_measure":
+      return `/${result.aliases ?? ""}`;
   }
 }
 
-/** The dimmed second line of a hit: its aliases, except a race's, which is only its slug. */
+/** The dimmed second line of a hit: its aliases, except a race's or a measure's, which is a path. */
 export function searchAliases(result: SearchResult): string | null {
-  return result.kind === "race" ? null : result.aliases;
+  return result.kind === "race" || result.kind === "ballot_measure" ? null : result.aliases;
 }
 
 export const KIND_LABELS: Record<SearchKind, string> = {
   race: "Races",
+  ballot_measure: "Ballot measures",
   candidate: "Candidates",
   committee: "Committees",
   donor: "Donors",

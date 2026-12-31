@@ -667,6 +667,17 @@ minutes**, not on a Sunday, and **before the API that reads the tables is merged
 
    **Expected:** `published build … of MA 2026`, `exit=0`, and both lines of `gmeta` with the same builds of `MA`.
 
+7. Merge the API's PR. Once the API's container runs the merge commit, clear the edge, which can keep a cycle's
+   answer without its measures for a week, and read a measure:
+
+   ```bash
+   purge
+   curl -s https://api.fundlens.org/v1/states/MA/measures/2024/2 | jq '.support.raised, .oppose.raised, (.oppose.top_donors | length)'
+   curl -s https://api.fundlens.org/v1/states/MA/cycles/2024 | jq '.ballot_measures | length'
+   ```
+
+   **Expected:** `purged`; 950000, 5318258.02 and a count over 0; then 5.
+
 Then record the run in the [Log](#log), and the load in [capacity.md](../capacity.md).
 
 **A rollback after this** puts back a gold without the tables. Once the API reads them, its state cycle and ballot
@@ -1078,3 +1089,11 @@ measures*, steps 1 to 4, ran as one script that stops before a publish if a chec
   weekly command by hand had taken it that morning, of build `20261231T031823Z`. `v1/2026-12-31/` had no manifest from
   20:17 to 20:26 UTC, and `latest/` stayed up. The new one, of build `20261231T190348Z`, took 12m28s and holds 14
   measures, 37 links and 77 payments, all under Massachusetts and none in the federal tables.
+
+### 2026-12-31 — Ballot measure totals live (NEU-3140)
+
+*Ballot measure totals*, steps 1 to 6, on `139dc66`: 2026's live build (`20261231T190348Z`) loaded again and published.
+Load 22m35s, peak 32.58 GiB, free disk 726 → 646 GiB. `compare-gold` took 10m19s: the 32 tables equal, and the three
+ballot measure tables `only in gold_build`. They hold 14 measures, 37 committees and 1,309 top donors (832 people, 447
+organizations, 30 committees). Question 2 of 2024 has the expected figures. The publish pruned one silver build of
+2026, the one before the live one: the build it replaced was the same one, so none older was kept.

@@ -1,5 +1,6 @@
 """`GET /v1/states`: the states gold holds, each with what is and is not loaded (state foundation
-spec §3.4), and under `/v1/states/{state}` a state's cycles and races. Empty until a state is live.
+spec §3.4), and under `/v1/states/{state}` a state's cycles, races and ballot measures. Empty until
+a state is live.
 
 What is held is read from `gold.meta.jurisdictions`, the live builds `load` recorded. The row is
 read whole, as JSON, so a gold loaded before states, with no such column, lists none.
@@ -18,10 +19,12 @@ from psycopg import Connection
 from psycopg.rows import TupleRow, class_row, dict_row
 
 from fundlens import states
+from fundlens.api.ballot_measures import read_measure, read_measures
 from fundlens.api.deps import Conn
 from fundlens.api.routers.cycles import RACE_COLUMNS
 from fundlens.api.routers.races import read_race
 from fundlens.api.schemas import (
+    BallotMeasure,
     CoverageKind,
     State,
     StateCoverage,
@@ -62,7 +65,8 @@ def list_states(conn: Conn) -> list[State]:
 
 @router.get("/states/{state}/cycles/{cycle}", responses=problem_responses(404, 422, 503))
 def get_state_cycle(conn: Conn, state: StateCode, cycle: int) -> StateCycle:
-    """The state's totals in one cycle, and what that cycle's build does and does not hold."""
+    """The state's totals in one cycle, what that cycle's build does and does not hold, and its
+    ballot measures with what was raised and spent on each side."""
     held = _held(conn, state, cycle)
     totals = (
         conn.cursor(row_factory=dict_row)
@@ -75,7 +79,12 @@ def get_state_cycle(conn: Conn, state: StateCode, cycle: int) -> StateCycle:
     )
     if totals is None:
         raise HTTPException(404, f"No cycle {cycle} of {state}.")
-    return StateCycle(state=state, **totals, **_coverage(conn, state, held).model_dump())
+    return StateCycle(
+        state=state,
+        ballot_measures=read_measures(conn, state, cycle),
+        **totals,
+        **_coverage(conn, state, held).model_dump(),
+    )
 
 
 @router.get("/states/{state}/cycles/{cycle}/races", responses=problem_responses(404, 422, 503))
@@ -125,6 +134,22 @@ def get_state_race(
     if race is None:
         raise HTTPException(404, f"No race {slug}.")
     return StateRace(**race)
+
+
+@router.get("/states/{state}/measures/{cycle}/{number}", responses=problem_responses(404, 422, 503))
+def get_state_measure(
+    conn: Conn,
+    state: StateCode,
+    cycle: int,
+    number: Annotated[int, Path(description="The measure's number on the ballot.")],
+) -> BallotMeasure:
+    """A ballot measure, with each side's committees and top donors."""
+    if state not in _jurisdictions(conn):
+        raise _no_state(state)
+    measure = read_measure(conn, state, cycle, number)
+    if measure is None:
+        raise HTTPException(404, f"No ballot measure {number} of {state} in {cycle}.")
+    return measure
 
 
 def _order(race: StateRaceSummary) -> tuple[int, str, str, int, bool]:

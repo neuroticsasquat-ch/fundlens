@@ -50,6 +50,23 @@ describe("SearchPage", () => {
     expect(within(payees).getByText("BLUE HARBOR STRATEGIES L.L.C.")).toBeInTheDocument();
   });
 
+  it("lists no ballot measure, which has no page yet", async () => {
+    const measure = {
+      kind: "ballot_measure" as const,
+      id: "MA-2024-question-1",
+      name: "2024 MA Question 1: An Example Measure",
+      aliases: "ma/2024/question/1",
+      jurisdiction: "MA",
+      score: 0.9,
+    };
+    renderApp("/search?q=question", {
+      handlers: [http.get("/v1/search", ({ response }) => response(200).json([measure]))],
+    });
+
+    expect(await screen.findByText("No results for ‘question’.")).toBeInTheDocument();
+    expect(screen.queryByText(measure.name)).not.toBeInTheDocument();
+  });
+
   it("says when nothing matched, once the lookup has answered too", async () => {
     renderApp("/search?q=zzz");
 

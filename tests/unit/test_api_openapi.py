@@ -30,6 +30,7 @@ ROUTES = {
     "/v1/states",
     "/v1/states/{state}/cycles/{cycle}",
     "/v1/states/{state}/cycles/{cycle}/races",
+    "/v1/states/{state}/measures/{cycle}/{number}",
     "/v1/states/{state}/races/{cycle}/{office}/{place}",
     "/v1/dataset",
 }
