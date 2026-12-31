@@ -22,7 +22,8 @@ spills under `scratch/`, and each phase's wall time is logged.
 `resolve_incremental` (spec §6.10, NEU-2062) resolves only one cycle's keys the crosswalk has
 not seen, against that working file and with the live model, untrained: the weekly run's. It is also
 how a state's keys are resolved, once its joins have passed their check (state foundation spec §8,
-NEU-3138): `--full` reads federal cycles alone.
+NEU-3138): `--full` reads federal cycles alone. `restamp_live` then stamps the state's other live
+cycles again from what that resolve left (NEU-3451).
 
 `resolve_trial` (state foundation spec §8, ADR-0017, NEU-3134) links a state's keys the same way
 against a copy of that working file, and writes only what each would join, to R2.
@@ -33,7 +34,7 @@ import logging
 import os
 import shutil
 import time
-from collections.abc import Generator
+from collections.abc import Generator, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -1058,6 +1059,43 @@ def resolve_incremental(
         memory_limit,
         times,
     )
+
+
+def restamp_live(
+    store: R2, *, jurisdiction: str, but: int, data_dir: Path, limits: Limits
+) -> Iterator[crosswalk.Restamped]:
+    """Stamp the live build of each of the state's cycles other than `but`, the one just resolved,
+    again from the working file, linking nothing (`crosswalk.restamp`). A cycle whose live build
+    was never resolved has no stamps, and gets none."""
+    builds: dict[int, str] = {}
+    for cycle, build in markers.read_live(store, jurisdiction).items():
+        if cycle == but:
+            continue
+        if markers.exists(
+            "resolved", store, cycle=cycle, build_id=build, jurisdiction=jurisdiction
+        ):
+            builds[cycle] = build
+        else:
+            log.info("%s %d build %s: not resolved, so not restamped", jurisdiction, cycle, build)
+    if not builds:
+        return
+    scratch = paths.scratch_dir(data_dir)
+    scratch.mkdir(parents=True, exist_ok=True)
+    with duckdb.connect(
+        _working_file(data_dir), read_only=True, config=limits.duckdb_config(scratch)
+    ) as con:
+        yield from crosswalk.restamp(
+            con, store, builds=builds, data_dir=data_dir, jurisdiction=jurisdiction
+        )
+
+
+def put_back_live(store: R2, *, jurisdiction: str, data_dir: Path) -> None:
+    """Put back each live build of the state that a donor_id rewrite left half-written, in this
+    run or one before it: a load, the federal one too, reads them all (`crosswalk.put_back`)."""
+    for cycle, build in markers.read_live(store, jurisdiction).items():
+        crosswalk.put_back(
+            store, cycle=cycle, build_id=build, data_dir=data_dir, jurisdiction=jurisdiction
+        )
 
 
 class TrialRecord(BaseModel):

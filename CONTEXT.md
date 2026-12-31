@@ -299,6 +299,10 @@ In a trial, a contributor key's strongest scored pair with a donor it did not jo
 The rule a state's contributor key must pass before its gifts carry a donor's ID: the donor's keys, with the joining key, hold at most one distinct middle initial, and a key new to the crosswalk joins only a donor that already has a key of its first name, last name and ZIP5. A key that fails is refused: its gifts in that state carry no donor ID. It never changes a donor or a federal gift.
 _Avoid_: veto (that is a pair of first names, in re-clustering)
 
+**Restamp**:
+Writing a state's live build again with the donor IDs the crosswalk and the join guard give its gifts now, linking nothing. The weekly run restamps a state's live build of every cycle but the one it has just resolved.
+_Avoid_: re-resolve (that links the cycle's refused keys again)
+
 **Join check**:
 `fundlens validate --jurisdiction <ST>`: a sample of a trial's joins and near misses, labelled, whose joined pairs must be one person at least 95% of the time before a state's donors are public (ADR-0017). It stands in for validation, which needs the FEC ids a state's gifts lack.
 _Avoid_: state validation, audit
