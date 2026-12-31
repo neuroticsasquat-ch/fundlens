@@ -24,6 +24,8 @@ Massachusetts 2024 failed twice, at 77.0% and, on exact joins alone, 92.0%. Of t
 
 The rule was found by reading the two failed samples, where the joins it keeps were 97.2% one person (210 of 216), so that figure is not a pass. It is measured once, on a fresh sample that holds no key of the earlier ones. **On a pass**, the state's donors are published at that threshold. **On a fail**, no second rule and no second sample is tried: Tom decides whether to publish the state's donors on their own, not joined to federal ones.
 
+**Outcome, 2026-12-31:** it passed on the fresh sample, 97.5% of 200 joined pairs (94.3 to 98.9), and Massachusetts' donors were published at a state threshold of 0.95 the same day (NEU-3138).
+
 Rejected: splitting the federal donors that hold several middle initials (the deeper fix, but it changes live donors and needs its own measurement and a `resolve --full`); letting every exact key join (84 of 97 one person where the donor holds several initials); a refused linked key as a donor of its own (two behaviours for one refusal, and refused keys would need clustering among themselves).
 
 ## Consequences

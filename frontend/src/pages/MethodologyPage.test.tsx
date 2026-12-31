@@ -57,14 +57,14 @@ describe("MethodologyPage", () => {
     );
     expect(document.title).toBe("Methodology · fundlens");
     // Every slot was filled: none is left in the text.
-    expect(await tableWith("Precision")).toBeInTheDocument();
+    expect(await tableWith("Recall")).toBeInTheDocument();
     expect(document.body).not.toHaveTextContent("{{");
   });
 
   it("shows the live build's precision and recall, overall and for the top donors", async () => {
     renderApp("/methodology");
 
-    const figures = await tableWith("Precision");
+    const figures = await tableWith("Recall");
     const [, overall, top] = within(figures).getAllByRole("row");
     expect(overall).toHaveTextContent("Everyone matched to DIME62.9%91.2%");
     expect(top).toHaveTextContent("The 10,000 who gave the most matched dollars95.2%80.2%");
@@ -101,15 +101,23 @@ describe("MethodologyPage", () => {
     expect(
       await screen.findByText(/The live build has not been scored against DIME yet\./),
     ).toBeInTheDocument();
-    expect(screen.queryByRole("columnheader", { name: "Precision" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "Recall" })).not.toBeInTheDocument();
     expect(screen.queryByText(/Resolved with model/)).not.toBeInTheDocument();
   });
 
-  it("has no state's figure until one has passed its check", async () => {
+  it("gives Massachusetts' figure beside DIME's, and says what became of its givers", async () => {
     renderApp("/methodology");
 
-    await tableWith("Precision");
-    expect(screen.queryByRole("columnheader", { name: "Joined pairs checked" })).toBeNull();
+    const [, row] = within(await tableWith("Joined pairs checked")).getAllByRole("row");
+    expect(row).toHaveTextContent("Massachusetts97.5%200");
+    expect(screen.getByText(/joined only to a donor that looks like one person/)).toBeInTheDocument();
+    expect(screen.queryByText(/are not resolved into donors yet/)).toBeNull();
+  });
+
+  it("says nothing of a check when no state has passed one", () => {
+    renderWithProviders(<JoinChecks checks={[]} />);
+
+    expect(screen.queryByRole("table")).toBeNull();
   });
 
   it("gives a state's precision with its sample size, and how it was measured", async () => {

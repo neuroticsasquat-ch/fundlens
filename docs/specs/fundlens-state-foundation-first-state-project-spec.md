@@ -69,6 +69,7 @@ All made by Tom on 2026-12-17.
   - `race_candidate.on_ballot` is silver's; NULL where no ballot list covers the race, as for every federal one.
   - `office`, `district` and `slug` are the race row's, and a state race's name in search is its slug's words: `2024 MA House 3rd Suffolk`.
   - While `donor_id` is NULL a state has no row in a donor table, and in `candidate_gift_size` only the `unitemized` one, a reported figure that names no donor.
+  - Once a state's cycle has a gift with a donor, a gift the join guard left without one counts under its contributor key: one key is one contributor in `candidate_cycle.contributor_count` and one gift size in `candidate_gift_size`, whose `donors` counts it (NEU-3138, 2026-12-31). So the buckets still add up to `total_individual`, and a person refused under two spellings is counted twice. Such a gift is in no donor table.
   - A joined donor's display name, employer, occupation and address are chosen from their federal lines, attributions included, and from state gifts only where no federal line reports one, so a federal page never renames them, though a blank may be filled (NEU-3136). Their total, spans, key count, top recipients and search row do change: those are the donor page's and search's. Top-donor lists are keyed by a race, candidate or committee, so each ranks on its own jurisdiction's money.
   - `reconciliation` can list a state's committees, but has none of Massachusetts' while OCPF gives no itemized figure and its spending is not loaded.
 - A federal page's figures never include state money, and the reverse. The donor page, search and payees are the places the two meet.
@@ -222,6 +223,7 @@ Ballot measure committees reported $47.5M of receipts in 2024, more than the $35
   - `resolve --full` reads federal cycles alone and drops a state's keys from the working file. The crosswalk keeps their donors, and resolving each of the state's live cycles again puts them back. A donor the new model splits can then keep its id on the state's side, which re-points a federal key: a second `--full` settles it (`docs/runbooks/weekly.md`).
   - An override may name only keys that federal silver holds: `resolve --full` checks every entry against it and stops at one it does not find.
   - Before the publish, `compare-gold` differs in `donor`, `donor_top_recipient` and `search_entity` alone, the rows every jurisdiction shares (§3.4).
+- **Massachusetts passed on 2026-12-31**, with the join guard, on seed 3: 97.5% of 200 joined pairs (94.3 to 98.9) at a state threshold of 0.95. Its donors for 2024 and 2026 were published at 0.95 the same day (NEU-3138; `docs/runbooks/massachusetts.md`, Log). 2026 had a trial for its counts and no sample of its own: 2024's pass stands for the state.
 - The methodology page gives the state's figure beside DIME's, and says how each was measured.
 
 ## 9. Spending and outside spending
