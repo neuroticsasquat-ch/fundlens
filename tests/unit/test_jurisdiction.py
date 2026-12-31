@@ -8,7 +8,7 @@ import duckdb
 import pytest
 from typer.testing import CliRunner, Result
 
-from fundlens import cli, states
+from fundlens import cli, paths, states
 from fundlens.paths import SilverTable
 from fundlens.settings import get_settings
 from fundlens.transform.runner import check_kind, silver_checks
@@ -148,21 +148,29 @@ def test_a_state_is_two_capital_letters_other_than_us() -> None:
             states.State(code, name="Examplia", register=_no_inputs, kinds=frozenset())
 
 
-def test_every_shared_silver_check_is_marked_schema_or_federal() -> None:
+def test_every_shared_silver_check_is_marked_with_its_kind() -> None:
     marked = {path.name: check_kind(path) for path in (SQL / "checks").glob("silver_*.sql")}
 
-    assert set(marked.values()) == {"schema", "federal"}
+    assert set(marked.values()) == {"schema", "federal", "state"}
 
 
-def test_every_silver_tables_key_check_is_a_schema_check() -> None:
+def test_every_silver_tables_key_check_runs_wherever_the_table_is() -> None:
     kinds = {
-        path.name: check_kind(path)
+        path.name: (check_kind(path), "state" if table in paths.STATE_ONLY else "schema")
         for table in get_args(SilverTable)
         for path in (SQL / "checks").glob(f"silver_{table}_key.sql")
     }
 
     assert kinds
-    assert set(kinds.values()) == {"schema"}, kinds
+    assert all(kind == expected for kind, expected in kinds.values()), kinds
+
+
+def test_a_check_of_a_state_only_table_runs_for_every_state_and_not_for_us() -> None:
+    check = "silver_ballot_measure_key.sql"
+
+    assert check not in {path.name for path in silver_checks(SQL)}
+    for state in ("MA", "XX"):
+        assert check in {path.name for path in silver_checks(SQL, state)}
 
 
 def test_an_unmarked_check_is_refused(tmp_path: Path) -> None:

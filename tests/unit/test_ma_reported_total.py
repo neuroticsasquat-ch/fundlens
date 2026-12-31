@@ -82,7 +82,7 @@ class Reports:
         return row
 
     def build(self) -> None:
-        for table in ("reported", "itemized", "reported_total"):
+        for table in ("reported", "itemized", "counted_report", "reported_total"):
             self.con.execute(f"DROP TABLE IF EXISTS {table}")
         self.con.execute(render(SQL / "silver" / "ma" / "09_reported_total.sql", PARAMS))
 

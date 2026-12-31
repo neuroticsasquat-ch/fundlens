@@ -6,21 +6,88 @@
     "summaryUrl": "",
     "supportingCommittees": [
       {
-        "cpfId": 90300,
-        "committeeName": "Yes on One Example",
+        "cpfId": 90400,
+        "committeeName": "Yes on Examples",
         "ballotQuestionId": 1,
+        "questionDescription": "Question 1: An Example Measure",
         "isSupporting": true,
-        "reports": []
+        "reports": [
+          {
+            "cpfId": 90400,
+            "filerName": "Yes on Examples",
+            "reportYear": 2025,
+            "receiptsYtdNumeric": 12.5,
+            "receiptsYtd": "$12.50",
+            "currentCashOnHand": "$0.00",
+            "questionId": 1
+          },
+          {
+            "cpfId": 90400,
+            "filerName": "Yes on Examples",
+            "reportYear": 2024,
+            "receiptsYtdNumeric": 403.0,
+            "receiptsYtd": "$403.00",
+            "currentCashOnHand": "$103.00",
+            "questionId": 1
+          }
+        ]
       }
     ],
     "opposingCommittees": [
       {
-        "cpfId": 90301,
+        "cpfId": 90401,
         "committeeName": "No on One Example",
         "ballotQuestionId": 1,
+        "questionDescription": "Question 1: An Example Measure",
         "isSupporting": false,
-        "reports": []
+        "reports": [
+          {
+            "cpfId": 90401,
+            "filerName": "No on One Example",
+            "reportYear": 2024,
+            "receiptsYtdNumeric": 150.0,
+            "receiptsYtd": "$150.00",
+            "currentCashOnHand": "$150.00",
+            "questionId": 1
+          }
+        ]
       }
     ]
+  },
+  {
+    "id": 2,
+    "ballotYear": 2024,
+    "description": "Question 2: Another Example Measure",
+    "summaryUrl": "",
+    "supportingCommittees": [
+      {
+        "cpfId": 90400,
+        "committeeName": "Yes on Examples",
+        "ballotQuestionId": 2,
+        "questionDescription": "Question 2: Another Example Measure",
+        "isSupporting": true,
+        "reports": [
+          {
+            "cpfId": 90400,
+            "filerName": "Yes on Examples",
+            "reportYear": 2025,
+            "receiptsYtdNumeric": 12.5,
+            "receiptsYtd": "$12.50",
+            "currentCashOnHand": "$0.00",
+            "questionId": 2
+          },
+          {
+            "cpfId": 90400,
+            "filerName": "Yes on Examples",
+            "reportYear": 2024,
+            "receiptsYtdNumeric": 403.0,
+            "receiptsYtd": "$403.00",
+            "currentCashOnHand": "$103.00",
+            "questionId": 2
+          }
+        ]
+      }
+    ],
+    "opposingCommittees": []
   }
 ]

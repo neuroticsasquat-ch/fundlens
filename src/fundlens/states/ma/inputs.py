@@ -10,6 +10,10 @@ cycle's newest bronze, and the vendored maps from OCPF's words to the canonical 
   `sql/silver/ma/04_contribution.sql` says which items are receipts.
 - `ocpf_filer`: `all_filers.txt`, every filer as it stands today.
 - `account_type`, `office`, `party`: the vendored maps below.
+- `ocpf_spending_report`, `ocpf_spending_item`: the reports of spenders that are not registered
+  committees and their items, of every year OCPF has. Views, as `ocpf_item` is.
+- `ocpf_measure`, `ocpf_measure_committee`, `ocpf_committee_year`: the cycle's ballot measures, the
+  committees on each side and OCPF's totals for them (`measures.register`).
 - `race`, `ballot_flag`, `special_candidate`: the cycle's races, and the filers the state's lists
   put on a ballot or in a special (`seats.register`).
 
@@ -43,7 +47,7 @@ from pathlib import Path
 import duckdb
 
 from fundlens.states.base import Inputs
-from fundlens.states.ma import seats
+from fundlens.states.ma import measures, seats
 from fundlens.states.ma.catalogue import BulkZip, files, read_tsv
 from fundlens.states.ma.extract import newest_bronze
 from fundlens.states.ma.maps import VENDORED
@@ -125,4 +129,8 @@ def register(con: duckdb.DuckDBPyConnection, inputs: Inputs) -> None:
     con.execute(_NAME)
     filers = _text(_unzip(inputs, "filers", "all_filers.txt"))
     con.execute(f"CREATE TABLE ocpf_filer AS {filers}")
+    spending = _unzip(inputs, "outside_spending", "misc-reports.txt", "misc-report-items.txt")
+    for view, path in zip(("ocpf_spending_report", "ocpf_spending_item"), spending, strict=True):
+        con.execute(f"CREATE VIEW {view} AS {_text([path])}")
+    measures.register(con, inputs)
     seats.register(con, inputs)

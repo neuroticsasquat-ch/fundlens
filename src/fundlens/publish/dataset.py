@@ -11,7 +11,8 @@ A snapshot is a directory of the public bucket named for its date, `v1/<YYYY-MM-
   with the cycles that have it;
 - `<table>/jurisdiction=<ST>/cycle=<c>/*.parquet` for each table a state's live build holds
   (`gold.meta.jurisdictions`), laid out the same way. It is beside the federal cycles, never in
-  them, so `<table>/cycle=*/` reads federal rows alone (ADR-0015). The manifest lists a state's
+  them, so `<table>/cycle=*/` reads federal rows alone (ADR-0015). A state-only table
+  (`paths.STATE_ONLY`) has only such files. The manifest lists a state's
   files under `jurisdictions`, apart from `tables`, for the same reason;
 - `donor.parquet`, `gold.donor` (spec §7.1) with `total_federal`, the donor's federal part of
   `total_all_cycles`, from `gold.donor_cycle`: the one dataset table with no cycle, since a donor
@@ -87,6 +88,13 @@ DATASET_TABLES: tuple[SilverTable, ...] = (
     "loan",
     "debt",
     "bundler",
+    "ballot_measure",
+    "ballot_measure_committee",
+    "ballot_measure_spending",
+)
+# Those a federal build has: the manifest's `tables`, which never lists a state-only one.
+FEDERAL_TABLES: tuple[SilverTable, ...] = tuple(
+    table for table in DATASET_TABLES if table not in paths.STATE_ONLY
 )
 # How many snapshots the public bucket keeps (spec §9).
 KEEP = 8
@@ -96,7 +104,7 @@ CROSSWALK = "crosswalk.parquet"
 OVERRIDES = "overrides.yaml"
 LICENSE = "CC BY 4.0"
 ATTRIBUTION = "fundlens (fundlens.org), CC BY 4.0"
-# Every table a manifest lists, each with a schema at `schema/<table>.json`.
+# Every table a manifest lists, federal or a state's, each with a schema at `schema/<table>.json`.
 MANIFEST_TABLES: tuple[str, ...] = (*DATASET_TABLES, "donor", "crosswalk")
 # The documentation beside the snapshots (spec §9): each file's path below `docs/dataset/`, which
 # is its path below `v1/`, and the type it is served as. Then a schema per manifest table.
@@ -407,7 +415,7 @@ def _silver_copies(live: _Live, store: R2, *, data_dir: Path) -> list[_SilverCop
     missing."""
     copies: list[_SilverCopy] = []
     for table in DATASET_TABLES:
-        for cycle, build_id in live.cycles.items():
+        for cycle, build_id in live.cycles.items() if table in FEDERAL_TABLES else ():
             copies += _partition_copies(
                 store,
                 table,
@@ -478,7 +486,7 @@ def _silver_tables(
             ],
         )
 
-    federal = {table: entry(paths.FEDERAL, table) for table in DATASET_TABLES}
+    federal = {table: entry(paths.FEDERAL, table) for table in FEDERAL_TABLES}
     states = {
         code: ManifestJurisdiction(
             cycles={cycle: build.build_id for cycle, build in builds.items()},

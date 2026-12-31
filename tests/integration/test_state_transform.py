@@ -106,7 +106,7 @@ def test_a_state_transforms_under_its_own_paths_and_runs_no_federal_check(
 
     assert result.exit_code == 0, result.output
     assert "committee: 2 rows" in result.output
-    shared = {path.name for path in CHECKS.glob("silver_*.sql") if check_kind(path) == "schema"}
+    shared = {path.name for path in CHECKS.glob("silver_*.sql") if check_kind(path) != "federal"}
     ran = {
         record.getMessage().removeprefix("silver check ")
         for record in caplog.records

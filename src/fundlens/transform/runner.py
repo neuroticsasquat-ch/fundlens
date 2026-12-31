@@ -69,7 +69,8 @@ right side as written (`connect`).
 Then it runs every `sql/checks/silver_*.sql`, each a query that must return no rows, and stops
 with `ChecksFailed` before anything is written if one returns any. Each of those files is marked on
 its first line as a rule of the silver schema, which every jurisdiction's build must pass, or a
-rule of FEC's, run for `US` only (`check_kind`; a state's transform is `transform.state`).
+rule of FEC's, run for `US` only (`check_kind`; a state's transform is `transform.state`), or a
+rule of a table only states have, not run here.
 Only then is each table written as one zstd Parquet part to the local silver path and dropped
 (`WRITTEN_FIRST` first, then the rest in model order), uploaded to R2 (replacing whatever else the
 partition held), and the `transformed` marker written.
@@ -116,9 +117,14 @@ CHUNK_BYTES = 1024 * 1024
 # Failing rows quoted per check in the error; the query itself finds the rest.
 SHOWN_ROWS = 5
 # A shared silver check's first line (state foundation spec §3.3): a rule of the silver schema, run
-# for every jurisdiction, or a rule of FEC's, run for `US` only.
-type CheckKind = Literal["schema", "federal"]
-_CHECK_KINDS: dict[str, CheckKind] = {"-- check: schema": "schema", "-- check: federal": "federal"}
+# for every jurisdiction; a rule of FEC's, run for `US` only; or a rule of a table only states have
+# (`paths.STATE_ONLY`), run for every state.
+type CheckKind = Literal["schema", "federal", "state"]
+_CHECK_KINDS: dict[str, CheckKind] = {
+    "-- check: schema": "schema",
+    "-- check: federal": "federal",
+    "-- check: state": "state",
+}
 # A transaction's place in FEC's itemized files (`indiv`, `oth`, `pas2`): its filer, filing and
 # TRAN_ID there, and FEC's id for the row (NEU-2401).
 TRANSACTION_KEY = ("CMTE_ID", "FILE_NUM", "TRAN_ID", "SUB_ID")
@@ -565,16 +571,17 @@ def check_kind(path: Path) -> CheckKind:
 
 def silver_checks(sql_dir: Path, jurisdiction: str = paths.FEDERAL) -> list[Path]:
     """The silver checks `jurisdiction`'s build must pass: every `sql/checks/silver_*.sql` for
-    `US`; for a state, those marked as the schema's, then its own, `sql/checks/<st>/silver_*.sql`.
+    `US` but the states'; for a state, those marked as the schema's or the states', then its own,
+    `sql/checks/<st>/silver_*.sql`.
 
     Every shared file's mark is read whatever the jurisdiction, so an unmarked one stops the first
     build that meets it.
     """
     kinds = {path: check_kind(path) for path in sorted((sql_dir / "checks").glob("silver_*.sql"))}
     if jurisdiction == paths.FEDERAL:
-        return list(kinds)
+        return [path for path, kind in kinds.items() if kind != "state"]
     own = sorted((sql_dir / "checks" / jurisdiction.lower()).glob("silver_*.sql"))
-    return [path for path, kind in kinds.items() if kind == "schema"] + own
+    return [path for path, kind in kinds.items() if kind != "federal"] + own
 
 
 def check(

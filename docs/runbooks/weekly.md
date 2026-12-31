@@ -626,7 +626,7 @@ browser keeps the old pages, and `gold_prev` would no longer hold last week's Ma
 | `contributor keys with a donor_id in MA <C> are not in the working file` | `<C>` could not be restamped: a `resolve --full` ran, and `<C>` was not resolved again after it | Run the loop at the end of [re-resolving with `--full`](#re-resolving-with---full) step 3, over every live cycle (for the current one it names the build that failed, which is fine), then step 4 or 5 |
 | `the donor_id rewrite of silver … for build <B> of MA <C> died part way`, which fails the federal run too | A restamp was cut off, and the run could not put the build back: R2 was down, or its local copy is gone | `docker exec "$W" fundlens resolve --jurisdiction MA --cycle <C>`, then [resume the run](#a-run-missed). If that says to transform first, do |
 | `NoBaseline` | Its donors could not be resolved: the working file and the crosswalk disagree. The federal resolve just before it found no such thing | A ticket, with the message |
-| `ChecksFailed` | The build broke a check, named in the message, and nothing was uploaded | A ticket. Never publish past it |
+| `ChecksFailed` | The build broke a check, named in the message, and nothing was uploaded | A ticket. Never publish past it. For `silver_ballot_measure_committee_receipts.sql`, [try once more first](massachusetts.md#ballot-measures) |
 | `SupersededBuild` | Someone transformed a newer Massachusetts build since this run started | Find out who made it. The next Sunday's build is newer than both |
 
 **From the first Sunday of 2027 the weekly run builds 2028,** for Massachusetts as for federal, and 2026 stays as last

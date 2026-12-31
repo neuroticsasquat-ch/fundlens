@@ -67,6 +67,23 @@ def newest_bronze(store: R2, cycle: int, file: str) -> str | None:
     return keys[-1] if keys else None
 
 
+def read_responses(store: R2, cycle: int, name: str) -> list[object]:
+    """The newest good copy of each of both years' API responses `<name>_<year>`. OCPF may have
+    none for a year not begun, so only a year begun must have a copy."""
+    this_year = datetime.now(UTC).year
+    found: list[object] = []
+    for year in (cycle - 1, cycle):
+        file = f"{name}_{year}"
+        key = newest_bronze(store, cycle, file)
+        if key is not None:
+            found.append(json.loads(store.get(key)))
+        elif year <= this_year:
+            raise FileNotFoundError(
+                f"no {file} in {JURISDICTION} {cycle}'s bronze: run extract first"
+            )
+    return found
+
+
 def _request(url: str, method: str = "GET") -> Request:
     return Request(url, method=method, headers={"User-Agent": USER_AGENT})
 

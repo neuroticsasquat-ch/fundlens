@@ -24,18 +24,16 @@ The file is kept by hand and nothing checks it, so the regular race lacks a spec
 files for it until they have a row (`docs/runbooks/weekly.md`, *A Massachusetts special election*).
 """
 
-import json
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from typing import cast
 
 import duckdb
 
 from fundlens.states.base import Inputs
 from fundlens.states.ma.catalogue import ApiFile, files
-from fundlens.states.ma.extract import JURISDICTION, newest_bronze
+from fundlens.states.ma.extract import JURISDICTION, read_responses
 from fundlens.states.ma.maps import District, districts, offices, read
 from fundlens.transform.seats import RACE_COLUMNS
 
@@ -157,21 +155,10 @@ def special_candidates(cycle: int, specials: Iterable[SpecialElection]) -> list[
 
 
 def _records(inputs: Inputs, name: str) -> list[dict[str, object]]:
-    """The records of the newest good copy of both years' API responses `<name>_<year>`. OCPF
-    answers no flags for a year not begun, so only a year begun must have a copy."""
-    this_year = datetime.now(UTC).year
+    """The records of both years' API responses `<name>_<year>`."""
     found: list[dict[str, object]] = []
-    for year in (inputs.cycle - 1, inputs.cycle):
-        file = f"{name}_{year}"
-        key = newest_bronze(inputs.store, inputs.cycle, file)
-        if key is None:
-            if year > this_year:
-                continue
-            raise FileNotFoundError(
-                f"no {file} in {JURISDICTION} {inputs.cycle}'s bronze: run extract first"
-            )
+    for response in read_responses(inputs.store, inputs.cycle, name):
         # Its shape was checked before it was kept (`catalogue`): a list, bare or under `reports`.
-        response: object = json.loads(inputs.store.get(key))
         if isinstance(response, dict):
             response = cast(dict[str, object], response)["reports"]
         found += cast(list[dict[str, object]], response)

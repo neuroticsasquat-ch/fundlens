@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://data.fundlens.org/v1/schema/ballot_measure.json",
+  "title": "ballot_measure",
+  "description": "One ballot measure of a cycle: a question put to a state's voters. Only states have them, so this table has no federal files. A question put to one town or region has no row. Partitioned by cycle.",
+  "x-key": [
+    "measure_id"
+  ],
+  "type": "object",
+  "properties": {
+    "cycle": {
+      "description": "The two-year election cycle, named by its even year.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "x-duckdb-type": "INTEGER"
+    },
+    "source": {
+      "description": "Where the row comes from, the state's regulator (`ocpf` for Massachusetts).",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-duckdb-type": "VARCHAR"
+    },
+    "jurisdiction": {
+      "description": "The state's two letters.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-duckdb-type": "VARCHAR"
+    },
+    "measure_id": {
+      "description": "fundlens's id of the measure, `<ST>-<cycle>-question-<number>` (`MA-2024-question-1`).",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-duckdb-type": "VARCHAR"
+    },
+    "number": {
+      "description": "The measure's number on the ballot.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "x-duckdb-type": "INTEGER"
+    },
+    "title": {
+      "description": "The measure's title as its regulator gives it, without the number.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-duckdb-type": "VARCHAR"
+    },
+    "election_date": {
+      "description": "The date of the election it is on. Massachusetts' regulator gives the year alone, so this is the date of that year's state election.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date",
+      "x-duckdb-type": "DATE"
+    }
+  },
+  "required": [
+    "cycle",
+    "source",
+    "jurisdiction",
+    "measure_id",
+    "number",
+    "title",
+    "election_date"
+  ],
+  "additionalProperties": false
+}

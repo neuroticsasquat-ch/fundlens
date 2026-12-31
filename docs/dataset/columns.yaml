@@ -851,3 +851,62 @@ bundler:
     coverage_end: The last day the report covers.
     tran_id: The transaction id the filing gives the line, in capitals.
     file_num: The FEC filing number of the Form 3L report that names the bundler.
+ballot_measure:
+  description: >-
+    One ballot measure of a cycle: a question put to a state's voters. Only states have them, so
+    this table has no federal files. A question put to one town or region has no row. Partitioned by
+    cycle.
+  key: [measure_id]
+  columns:
+    cycle: The two-year election cycle, named by its even year.
+    source: Where the row comes from, the state's regulator (`ocpf` for Massachusetts).
+    jurisdiction: The state's two letters.
+    measure_id: "fundlens's id of the measure, `<ST>-<cycle>-question-<number>` (`MA-2024-question-1`)."
+    number: The measure's number on the ballot.
+    title: The measure's title as its regulator gives it, without the number.
+    election_date: >-
+      The date of the election it is on. Massachusetts' regulator gives the year alone, so this is
+      the date of that year's state election.
+ballot_measure_committee:
+  description: >-
+    One committee on one side of a ballot measure, as the state's regulator lists it. A committee on
+    several measures has a row for each. Its money is not split between them, so never add up one
+    measure's committees and another's. The committee's money is in `contribution`,
+    `committee_transfer`, `organization_receipt` and `reported_total`, by `committee_id`. Only states
+    have these. Partitioned by cycle.
+  key: [measure_id, committee_id]
+  columns:
+    cycle: The two-year election cycle, named by its even year.
+    source: Where the row comes from, the state's regulator (`ocpf` for Massachusetts).
+    jurisdiction: The state's two letters.
+    measure_id: The id of the measure, as in `ballot_measure`.
+    committee_id: >-
+      The committee's id, `<ST>-<the regulator's id>`. One that has filed no report in the cycle has
+      no `committee` row.
+    side: "`support` or `oppose`."
+ballot_measure_spending:
+  description: >-
+    One payment for or against a ballot measure by a spender that is not a ballot measure committee,
+    from the reports such spenders file. A ballot measure committee's own spending is not here. Never
+    add these amounts to `independent_expenditure`, which is about candidates, or to any receipt.
+    Only states have these. Partitioned by cycle.
+  key: [cycle, source, source_record_id]
+  columns:
+    cycle: >-
+      The two-year election cycle, named by its even year: the measure's, also for a report filed
+      the year after its election.
+    source: Where the row comes from, the state's regulator (`ocpf` for Massachusetts).
+    source_record_id: The regulator's id of the payment, unique within this table.
+    jurisdiction: The state's two letters.
+    measure_id: The id of the measure the report names, as in `ballot_measure`.
+    side: "`support` or `oppose`, as the report says."
+    spender_id: >-
+      The spender's id. `<ST>-<the regulator's id>` where the report gives one. Most give none, and
+      then it is `<ST>-x` and 12 characters made from the spender's normalized name: two spellings
+      that normalize alike are one spender, and any others are two.
+    spender_name: The spender's name as filed.
+    payee_name: Whom the payment went to, as filed.
+    amount: The amount paid, in dollars. Money still owed is left out until it is reported as paid.
+    date: The date of the payment as filed; null when the filer gave none.
+    purpose: What the payment was for, as filed; null when the filer gave nothing.
+    file_num: The regulator's id of the report.

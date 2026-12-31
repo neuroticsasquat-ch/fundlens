@@ -37,7 +37,16 @@ SilverTable = Literal[
     "loan",
     "debt",
     "bundler",
+    "ballot_measure",
+    "ballot_measure_committee",
+    "ballot_measure_spending",
 ]
+
+# The state-only tables (CONTEXT.md): no federal build has them, since nothing federal is put to
+# voters. A state's build lacks any table it has no model for, these too.
+STATE_ONLY: frozenset[SilverTable] = frozenset(
+    {"ballot_measure", "ballot_measure_committee", "ballot_measure_spending"}
+)
 
 # The backfill-pending tables (CONTEXT.md): the silver tables a live build may lack, because it
 # was transformed before the table existed. A cycle whose build lacks one reads as having no rows

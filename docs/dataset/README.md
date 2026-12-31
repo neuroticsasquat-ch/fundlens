@@ -39,6 +39,15 @@ it.
 | `debt` | debt a committee's filings list on Schedule D, once, at its latest balance of the cycle (from 2008) | `debt/cycle=<c>/*.parquet` |
 | `bundler` | lobbyist or registrant a committee's Form 3L report names as having bundled contributions, a row for each report (from 2008) | `bundler/cycle=<c>/*.parquet` |
 
+Three more tables hold ballot measures, which only states have, so their files are all under
+[`jurisdiction=<ST>/`](#states):
+
+| Table | One row per | Files |
+|---|---|---|
+| `ballot_measure` | question put to a state's voters | `ballot_measure/jurisdiction=<ST>/cycle=<c>/*.parquet` |
+| `ballot_measure_committee` | committee on one side of a measure | `ballot_measure_committee/jurisdiction=<ST>/cycle=<c>/*.parquet` |
+| `ballot_measure_spending` | payment for or against a measure by a spender that is not one of its committees | `ballot_measure_spending/jurisdiction=<ST>/cycle=<c>/*.parquet` |
+
 Every column of every table is described in its JSON Schema, `schema/<table>.json` (for
 example [`schema/contribution.json`](schema/contribution.json)), and every change to them is in
 the [changelog](CHANGELOG.md). Beside the tables, a snapshot holds
@@ -109,6 +118,10 @@ A few things to know before you add anything up:
   amounts, nor to any other receipt. `spending_category` is fundlens's reading of the purpose,
   not the FEC's code (`fec_category` holds that, as filed); `category_source` says which rule
   gave it. Both are null in a build made before fundlens classified spending.
+- **Never add ballot measures together.** A committee on several measures has a
+  `ballot_measure_committee` row for each, and its money is not split between them. Within one
+  measure, a side's money is its committees' receipts and, apart from them, its
+  `ballot_measure_spending`.
 - A `cycle=<c>` directory is a Hive partition. `contributor`'s files hold no cycle column of
   their own: read it from the path, as DuckDB does, adding a `cycle` column.
 
@@ -289,6 +302,11 @@ givers were joined to donors ([CHANGELOG](CHANGELOG.md)).
   Receipts include interest, refunds and transfers from savings and leave out gifts in kind, so they
   do not equal the gifts added up. A committee whose only reports are of deposits or of activity
   outside its account has no row.
+- **Ballot measures:** those OCPF lists, with the committees it lists on each side. A question put to
+  one town or region is left out. Each committee's receipts for a year are checked, to the cent,
+  against the figure OCPF's website gives, wherever both are as of the same report.
+  `ballot_measure_spending` is from the reports OCPF takes from spenders that are not registered
+  committees. A report's unpaid bills are left out.
 - **Columns:** `report_type` is OCPF's report type (`60` a deposit report), `file_num` its report's
   id and `amendment_indicator` `A` or `N`. `entity_type`, `fec_line`, `image_num` and
   `conduit_committee_id` are null: OCPF has none.

@@ -1370,10 +1370,14 @@ def test_a_states_cycle_has_its_totals_and_its_own_coverage(
         "race_count": totals["race_count"],
         "contribution_count": totals["contribution_count"],
         "total_amount": float(totals["total_amount"]),
-        "loaded": ["contribution", "committee_transfer", "organization_receipt"],
+        "loaded": [
+            "contribution",
+            "committee_transfer",
+            "organization_receipt",
+            "ballot_measure",
+        ],
         "not_loaded": [
             "donor",
-            "ballot_measure",
             "operating_expenditure",
             "independent_expenditure",
             "electioneering_communication",

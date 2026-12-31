@@ -1,0 +1,135 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://data.fundlens.org/v1/schema/ballot_measure_spending.json",
+  "title": "ballot_measure_spending",
+  "description": "One payment for or against a ballot measure by a spender that is not a ballot measure committee, from the reports such spenders file. A ballot measure committee's own spending is not here. Never add these amounts to `independent_expenditure`, which is about candidates, or to any receipt. Only states have these. Partitioned by cycle.",
+  "x-key": [
+    "cycle",
+    "source",
+    "source_record_id"
+  ],
+  "type": "object",
+  "properties": {
+    "cycle": {
+      "description": "The two-year election cycle, named by its even year: the measure's, also for a report filed the year after its election.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "x-duckdb-type": "INTEGER"
+    },
+    "source": {
+      "description": "Where the row comes from, the state's regulator (`ocpf` for Massachusetts).",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-duckdb-type": "VARCHAR"
+    },
+    "source_record_id": {
+      "description": "The regulator's id of the payment, unique within this table.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "x-duckdb-type": "UBIGINT"
+    },
+    "jurisdiction": {
+      "description": "The state's two letters.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-duckdb-type": "VARCHAR"
+    },
+    "measure_id": {
+      "description": "The id of the measure the report names, as in `ballot_measure`.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-duckdb-type": "VARCHAR"
+    },
+    "side": {
+      "description": "`support` or `oppose`, as the report says.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-duckdb-type": "VARCHAR"
+    },
+    "spender_id": {
+      "description": "The spender's id. `<ST>-<the regulator's id>` where the report gives one. Most give none, and then it is `<ST>-x` and 12 characters made from the spender's normalized name: two spellings that normalize alike are one spender, and any others are two.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-duckdb-type": "VARCHAR"
+    },
+    "spender_name": {
+      "description": "The spender's name as filed.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-duckdb-type": "VARCHAR"
+    },
+    "payee_name": {
+      "description": "Whom the payment went to, as filed.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-duckdb-type": "VARCHAR"
+    },
+    "amount": {
+      "description": "The amount paid, in dollars. Money still owed is left out until it is reported as paid.",
+      "type": [
+        "number",
+        "null"
+      ],
+      "x-duckdb-type": "DECIMAL(14,2)"
+    },
+    "date": {
+      "description": "The date of the payment as filed; null when the filer gave none.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date",
+      "x-duckdb-type": "DATE"
+    },
+    "purpose": {
+      "description": "What the payment was for, as filed; null when the filer gave nothing.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-duckdb-type": "VARCHAR"
+    },
+    "file_num": {
+      "description": "The regulator's id of the report.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "x-duckdb-type": "BIGINT"
+    }
+  },
+  "required": [
+    "cycle",
+    "source",
+    "source_record_id",
+    "jurisdiction",
+    "measure_id",
+    "side",
+    "spender_id",
+    "spender_name",
+    "payee_name",
+    "amount",
+    "date",
+    "purpose",
+    "file_num"
+  ],
+  "additionalProperties": false
+}

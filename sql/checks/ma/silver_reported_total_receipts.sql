@@ -4,10 +4,7 @@
 -- difference is most often in its own filing, so a few pass. One with no deposit report itemizes
 -- nothing to compare, so is in the sums alone.
 --
--- Counted is what `contribution`, `committee_transfer` and `organization_receipt` hold, the
--- unitemized money and the receipts that are no gift, less card fees. Gifts in kind (4xx) and what
--- a candidate paid out of pocket (332) never reach an account, so no total holds them. Nor does it
--- hold what an external activity report (13) lists until that is paid in, as another receipt.
+-- Counted is `counted_report` (09_reported_total.sql).
 --
 -- A year not closed is compared through `settled`, three months before the newest bank report. A
 -- bank reports a month within days of its end, and a committee can file a deposit months after it:
@@ -19,23 +16,6 @@ WITH settled AS (
     SELECT last_day(max(period_end) - INTERVAL 3 MONTH) AS through
     FROM reported
     WHERE kind = 'bank'
-),
-counted_item AS (
-    SELECT source_record_id, amount
-    FROM contribution
-    WHERE transaction_type NOT IN ('401', '332')
-    UNION ALL
-    SELECT source_record_id, amount FROM committee_transfer WHERE transaction_type <> '402'
-    UNION ALL
-    SELECT source_record_id, amount
-    FROM organization_receipt
-    WHERE transaction_type NOT IN ('402', '403', '405')
-),
-gift AS (
-    SELECT item.Report_ID, sum(counted_item.amount) AS amount
-    FROM ocpf_item AS item
-    JOIN counted_item ON counted_item.source_record_id = CAST(item.Item_ID AS UBIGINT)
-    GROUP BY item.Report_ID
 ),
 compared AS (
     SELECT
@@ -57,17 +37,14 @@ total AS (
 ),
 counted AS (
     SELECT
-        itemized.CPF_ID,
-        sum(
-            coalesce(gift.amount, 0) + itemized.unitemized + itemized.other - itemized.card_fees
-        ) AS receipts,
-        bool_or(itemized.Report_Type_ID = '60') AS has_deposit
-    FROM itemized
+        counted_report.CPF_ID,
+        sum(counted_report.receipts) AS receipts,
+        bool_or(counted_report.Report_Type_ID = '60') AS has_deposit
+    FROM counted_report
     JOIN compared
-        ON compared.CPF_ID = itemized.CPF_ID AND itemized.period_end <= compared.through
-    LEFT JOIN gift ON gift.Report_ID = itemized.Report_ID
-    WHERE itemized.Report_Type_ID <> '13'
-    GROUP BY itemized.CPF_ID
+        ON compared.CPF_ID = counted_report.CPF_ID
+        AND counted_report.period_end <= compared.through
+    GROUP BY counted_report.CPF_ID
 ),
 difference AS (
     SELECT

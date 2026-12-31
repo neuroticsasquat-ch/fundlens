@@ -1,3 +1,7 @@
 Misc_Report_ID	Report_Type	Date	Start_Date	Filing_Date	Filing_Entity	Filer_CPF_ID	Filer_Type	Filer_First_Name	Filer_Last_Name	Filer_Street_Address	Filer_City	Filer_State	Filer_Zip_Code	Signatory_Name	Signatory_First_Name	Signatory_Last_Name	Signatory_Title	Position	Expenditure_Total	Receipt_Total	Liability_Total	BQ_Type	State_BQ_Number	State_BQ_Description	Local_BQ_City	Local_BQ_Election_Date	Local_BQ_Number	Local_BQ_Description	Candidates	
 600001	"IE"	10/1/2024		10/2/2024	"Examplians for Progress"		"Organization"	""	""	""	""	""	""	""	""	""	""	""	500.0000			""		""	""			""	"Pat Example"	
-600002	"BQS"	10/1/2024		10/2/2024	"Examplians for Progress"		"Organization"	""	""	""	""	""	""	""	""	""	""	"Support"	250.0000			"State"	1	"An example measure"	""			""	""	
+600002	"BQS"	10/1/2024		10/2/2024	"Examplians for Progress"		"Organization"	""	""	""	""	""	""	""	""	""	""	"Supported"	250.0000			"STATE"	1	"Question 1: An Example Measure"	""			""	""	
+600003	"BQS"	1/15/2025		1/20/2025	"Examplia Teachers PAC"	90100	"Organization"	""	""	""	""	""	""	""	""	""	""	"Opposed"	60.0000		35.0000	"STATE"	2	"Question 2: Another Example Measure"	""		""	""	""	
+600004	"BQS"	10/15/2024		10/15/2024	"Alex Specimen"	0	"Individual"	""	""	""	""	""	""	""	""	""	""	"Opposed"	20.0000			"STATE"		"Regional Ballot Question: An example pipeline"	""		""	""	""	
+600005	"BQS"	10/15/2024		10/15/2024	"Alex Specimen"	0	"Individual"	""	""	""	""	""	""	""	""	""	""	"Supported"	30.0000			"LOCAL"		""	"Exampleton"		""	""	""	
+600006	"BQS"	10/15/2022		10/15/2022	"Examplians for Progress"	0	"Organization"	""	""	""	""	""	""	""	""	""	""	"Opposed"	90.0000			"STATE"	1	"Question 1: An Older Measure"	""		""	""	""	

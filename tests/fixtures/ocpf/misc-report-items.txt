@@ -1,3 +1,9 @@
 Item_ID	Report_ID	Record_Type_ID	Date	Amount	Name	First_Name	Street_Address	City	State	Zip_Code	Description	Related_CPF_ID	Affected_Candidate_Name	Is_Supported	
 500001	600001	315	10/1/2024	500.0000	"Example Print Shop"	""	""	""	""	""	""	90001	"Pat Example"	True	
 500002	600002	301	10/1/2024	250.0000	"Example Mail House"	""	""	""	""	""	""		""	True	
+500003	600003	301	10/12/2024	45.0000	"Example Mail House"	""	""	""	""	""	"Mailing"		""	0	
+500004	600003	301	10/12/2024	15.0000	"Example Print Shop"	""	""	""	""	""	"Mailing"		""	0	
+500002	600003	501	10/12/2024	35.0000	"Example Print Shop"	""	""	""	""	""	"Mailing"		""		
+500005	600004	301	10/12/2024	20.0000	"Example Mail House"	""	""	""	""	""	"Mailing"		""	0	
+500006	600005	301	10/12/2024	30.0000	"Example Mail House"	""	""	""	""	""	"Mailing"		""	0	
+500007	600006	301	10/12/2022	90.0000	"Example Mail House"	""	""	""	""	""	"Mailing"		""	0	
