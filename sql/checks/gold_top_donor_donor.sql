@@ -9,5 +9,7 @@ FROM (
     SELECT 'committee_top_donor', donor_id FROM committee_top_donor
     UNION ALL
     SELECT 'donor_top_recipient', donor_id FROM donor_top_recipient
+    UNION ALL
+    SELECT 'ballot_measure_top_donor', donor_id FROM ballot_measure_top_donor WHERE kind = 'donor'
 ) AS listed
 WHERE NOT EXISTS (SELECT 1 FROM donor WHERE donor.donor_id = listed.donor_id);

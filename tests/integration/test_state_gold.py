@@ -1326,6 +1326,66 @@ def test_a_state_race_is_searched_by_the_words_of_its_slug(ma_gold: str) -> None
     ]
 
 
+def test_each_side_of_a_measure_has_its_committees_receipts_and_others_spending(
+    ma_gold: str,
+) -> None:
+    """MA-90400 is for both measures, so its $403 is whole in each one's total. Nobody has a
+    committee against the second. The load has passed `gold_ballot_measure_total.sql`."""
+    measures = rows(
+        ma_gold,
+        "SELECT measure_id, title, raised_support, raised_oppose, in_kind_support, in_kind_oppose,"
+        " spending_support, spending_oppose, committee_count_support, committee_count_oppose"
+        " FROM gold_build.ballot_measure ORDER BY number",
+    )
+    committees = rows(
+        ma_gold,
+        "SELECT measure_id, side, committee_id, name, raised, in_kind, is_shared"
+        " FROM gold_build.ballot_measure_committee ORDER BY measure_id, committee_id",
+    )
+
+    q1, q2 = "MA-2024-question-1", "MA-2024-question-2"
+    assert [tuple(row.values()) for row in measures] == [
+        (q1, "An Example Measure", 403, 150, 50, 0, 250, 0, 1, 1),
+        (q2, "Another Example Measure", 403, 0, 50, 0, 0, 60, 1, 0),
+    ]
+    assert [tuple(row.values()) for row in committees] == [
+        (q1, "support", "MA-90400", "Yes on Examples", 403, 50, True),
+        (q1, "oppose", "MA-90401", "No on One Example", 150, 0, False),
+        (q2, "support", "MA-90400", "Yes on Examples", 403, 50, True),
+    ]
+
+
+def test_a_measures_top_donors_are_its_sides_own(ma_gold: str) -> None:
+    listed = rows(
+        ma_gold,
+        "SELECT measure_id, side, rank, kind, name, amount"
+        " FROM gold_build.ballot_measure_top_donor ORDER BY measure_id, side, rank",
+    )
+
+    # The first's $450 is $400 of money and $50 in kind.
+    assert [tuple(row.values()) for row in listed] == [
+        ("MA-2024-question-1", "oppose", 1, "organization", "Example Workers Union, Inc.", 150),
+        ("MA-2024-question-1", "support", 1, "organization", "Example Widgets LLC", 450),
+        ("MA-2024-question-2", "support", 1, "organization", "Example Widgets LLC", 450),
+    ]
+
+
+def test_a_measure_is_searched_by_its_number_and_title(ma_gold: str) -> None:
+    [found] = rows(
+        ma_gold,
+        "SELECT kind, jurisdiction, name, aliases, weight FROM gold_build.search_entity"
+        " WHERE id = 'MA-2024-question-1'",
+    )
+
+    assert tuple(found.values()) == (
+        "ballot_measure",
+        "MA",
+        "2024 MA Question 1: An Example Measure",
+        "ma/2024/question/1",
+        553,
+    )
+
+
 def test_searching_a_state_candidate_finds_them_with_their_jurisdiction(
     staged_ma: Snapshot, tmp_path: Path
 ) -> None:

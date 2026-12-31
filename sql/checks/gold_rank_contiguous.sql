@@ -62,4 +62,9 @@ UNION ALL
 SELECT 'donor_top_recipient', CAST(donor_id AS VARCHAR), count(*), min(rank), max(rank)
 FROM donor_top_recipient
 GROUP BY donor_id
+HAVING min(rank) <> 1 OR max(rank) <> count(*) OR count(DISTINCT rank) <> count(*)
+UNION ALL
+SELECT 'ballot_measure_top_donor', measure_id || '/' || side, count(*), min(rank), max(rank)
+FROM ballot_measure_top_donor
+GROUP BY measure_id, side
 HAVING min(rank) <> 1 OR max(rank) <> count(*) OR count(DISTINCT rank) <> count(*);

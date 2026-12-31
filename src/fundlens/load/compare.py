@@ -3,11 +3,11 @@ foundation spec §3.4), for a change that must not move one.
 
 For each table either schema has, the rows each side holds that the other lacks, one count per
 direction of `EXCEPT ALL` over the columns both have. A row is left out only when it is a state's:
-its `jurisdiction` column names another than `US`, or one of its race, candidate or committee ids
-is a state's (`<ST>-…`, the tables keyed by those ids having no such column). `donor`, `payee` and
-the other rows every jurisdiction shares are compared whole, so a state that adds to them shows
-there. `meta` is left out: it is a build's own record, of its id, its date and what it was loaded
-from.
+its `jurisdiction` column names another than `US`, or one of its race, candidate, committee or
+ballot measure ids is a state's (`<ST>-…`, the tables keyed by those ids having no such column).
+`donor`, `payee` and the other rows every jurisdiction shares are compared whole, so a state that
+adds to them shows there. `meta` is left out: it is a build's own record, of its id, its date and
+what it was loaded from.
 
 A hand tool, not to be run across a publish or a rollback: each query commits on its own, so no
 lock outlives it, and a swap between two queries changes which builds the names mean. A publish
@@ -22,9 +22,9 @@ from psycopg.rows import TupleRow
 from fundlens import paths
 
 NOT_COMPARED = frozenset({"meta"})
-# The id columns that name one jurisdiction's race, candidate or committee, and a state's such id
-# (state foundation spec §3.2). No federal id has a hyphen after two leading letters.
-ENTITY_IDS = ("race_id", "candidate_id", "old_candidate_id", "committee_id")
+# The id columns that name one jurisdiction's race, candidate, committee or measure, and a state's
+# such id (state foundation spec §3.2). No federal id has a hyphen after two leading letters.
+ENTITY_IDS = ("race_id", "candidate_id", "old_candidate_id", "committee_id", "measure_id")
 STATE_ID = "^[A-Z]{2}-"
 
 

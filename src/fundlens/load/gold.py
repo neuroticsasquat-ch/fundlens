@@ -103,6 +103,9 @@ GoldTable = Literal[
     "committee_loan",
     "committee_debt",
     "committee_bundler",
+    "ballot_measure_committee",
+    "ballot_measure",
+    "ballot_measure_top_donor",
 ]
 
 # `meta`'s one row is inserted from Python; `donor_redirect` is copied from `app`, which only
@@ -118,8 +121,7 @@ FROM_POSTGRES: frozenset[GoldTable] = frozenset({"meta", "donor_redirect"})
 # facts about a committee and its bundled total (every-FEC-dollar spec §7.7), in no receipt figure.
 # `loan` is a committee's loans at their latest balance, `debt` its debts and `bundler` the
 # lobbyists its Form 3L reports name (every-FEC-dollar spec §9), likewise in no receipt figure.
-# No gold table reads the `ballot_measure` tables yet (NEU-3140): they are here so that `meta`
-# lists them among what a state's build holds, which the snapshot and the coverage note read.
+# The `ballot_measure` tables are a state's alone (state foundation spec §7).
 INPUTS: dict[SilverTable, str] = {
     "committee": "transform",
     "candidate": "transform",
