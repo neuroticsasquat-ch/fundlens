@@ -414,8 +414,11 @@ with the row counts 2.1 and 3.1 printed.
 
 Joins Massachusetts' givers to donors and publishes them (NEU-3138; state foundation spec §8). Run it once, after the
 [join check](#the-join-check) has passed and its threshold is deployed as Massachusetts' `join_threshold`. From then on
-the weekly run resolves the current cycle itself. **Not on a Sunday**, and not within 5 hours of one. About 1 h 30 min,
-then the weekly command the next day.
+the weekly run resolves the current cycle itself. **One sitting of about 3 hours**, D1 to D5, on the day the threshold is
+merged: **not on a Sunday**, and finished before Saturday 22:00 UTC. A Sunday's run would resolve and publish on its
+own what this has not checked. If the publish cannot finish that day, [turn the schedule off](weekly.md#facts) (*The
+schedule*) before Sunday 03:00 UTC. Reverting the merge instead is enough only before D2, which writes donor_ids onto
+the live builds: after it, any load publishes them.
 
 **It cannot be fully undone.** Rolling back takes the donors off the site, but the keys stay in `app.crosswalk` under
 the donor_ids they were given. No federal gift changes donor.
@@ -424,9 +427,9 @@ the donor_ids they were given. No federal gift changes donor.
 Massachusetts gifts carry no `donor_id`. A key the crosswalk already held keeps its donor there and on federal gifts. A
 new key that is refused is not in the crosswalk: each run links it and judges it again.
 
-**Settle first (NEU-3138):** gold gives a candidate's contributor count and gift sizes only in a cycle whose every gift
-has a donor (`sql/gold/01_candidate_cycle.sql`). So once one gift is refused, Massachusetts' pages have top donors but
-neither of those.
+**What gold counts:** a gift with no donor counts under its contributor key, in a candidate's contributor count and gift
+sizes alike (`sql/gold/01_candidate_cycle.sql`). So a person the guard refused under two spellings is two contributors.
+Such a gift is in no donor's total and no top-donor list. A cycle has neither figure until one of its gifts has a donor.
 
 ### D1. Preflight
 
@@ -441,9 +444,22 @@ gmeta
 date -u
 ```
 
-**Expected:** the threshold in the [Log](#log), not `None`; `nothing is running in the worker; the deploy may proceed`;
-at least `150 GiB free`; `live` with `'MA': {2024: …, 2026: …}`; `gmeta`'s `gold` line with the same two builds; not a
-Sunday.
+**Expected:** the threshold in the [Log](#log), 0.95, not `None`; `nothing is running in the worker; the deploy may
+proceed`; at least `150 GiB free`; `live` with `'MA': {2024: …, 2026: …}`; `gmeta`'s `gold` line with the same two
+builds; not a Sunday.
+
+Then the trial of 2026, for its counts: 2024 had one and a check, 2026 neither. Before D2, since after it the
+keys that joined are exact, and the counts no longer say what linkage did:
+
+```bash
+f resolve --jurisdiction MA --cycle 2026 --trial
+```
+
+**Expected:** the lines of [The trial of donors](#the-trial-of-donors), with `state threshold 0.95`, and `exit=0`. No
+`RESOLVE_STATE_THRESHOLD`: the trial uses the deployed one. Record the keys and dollars joined and refused.
+
+**Stop and ask Tom** if no key joined, exactly or linked, or if the refused keys are more than half of those that would
+have joined: refused ÷ (joined + refused), exact and linked together. 2024's was 31.8%.
 
 ### D2. Resolve both cycles
 
@@ -480,6 +496,15 @@ for c in 2024 2026; do py staged $c < check_receipts.py; echo "exit=$?"; done
 differ: `donor`, `donor_top_recipient` and `search_entity`, the ones a donor's federal and state giving share. Then six
 `MATCH` lines, except where a committee filed since the extract (2.3).
 
+Then one Massachusetts candidate of 2024, the one with the most contributors, from the staged gold:
+
+```bash
+pg -c "select c.candidate_id, c.contributor_count, c.total_individual, sum(s.amount) as buckets, sum(s.donors) as in_buckets, count(*) as n from gold_build.candidate_cycle c join gold_build.candidate_gift_size s using (candidate_id, cycle) where c.candidate_id like 'MA-%' and c.cycle = 2024 and s.bucket <> 'unitemized' group by 1, 2, 3 order by 2 desc limit 1"
+```
+
+**Expected:** one row, with a `contributor_count`; `buckets` equal to `total_individual`; `in_buckets` equal to
+`contributor_count`; `n` 5. No row means gold still calls the cycle unresolved: do not publish, and do what follows.
+
 **Any other table that is not `equal`:** a federal figure changed.
 
 1. Do not publish.
@@ -514,15 +539,28 @@ pages:
 1. Open the first of the three pages.
 2. Check that it splits the total between federal and Massachusetts, and lists gifts of both.
 3. Open `https://fundlens.org/ma/2026/statewide/governor` and check that it has top donors.
-4. Open `https://fundlens.org/ma/2024` and check that the note no longer lists donors as not loaded.
-5. Open `https://fundlens.org/methodology` and check the Massachusetts figure beside DIME's.
+4. Open the governor's page from there, `https://fundlens.org/candidate/MA-15710`, and check that 2026 has gift sizes.
+5. Open `https://fundlens.org/ma/2024` and check that the note no longer lists donors as not loaded.
+
+No page shows the contributor count, so read the governor's from the API:
+
+```bash
+echo 'import json, urllib.request as u; r = u.Request("https://api.fundlens.org/v1/candidates/MA-15710", headers={"User-Agent": "data-extract/1.0"}); print([(c["cycle"], c["contributor_count"], sum(s["donors"] or 0 for s in c["gift_sizes"])) for c in json.load(u.urlopen(r))["cycles"]])' | py
+```
+
+**Expected:** 2024 and 2026, each with a contributor count and the same number again, its gift sizes' donors.
+
+The methodology page gets its Massachusetts figure after D5, with the PR that records the run: check it there then.
 
 Wrong on the page: [take the donors off](#the-donors-are-wrong).
 
 ### D5. The weekly command, by hand, and the snapshot
 
-On the next UTC day that is not a Sunday: a snapshot is taken once a day, and that day's may have been taken before
-D4. About 1 h 30 min. It pushes the monitors, as a Sunday does:
+The same day, straight after D4. About 1 h 30 min. It pushes the monitors, as a Sunday does.
+
+A snapshot is taken once a UTC day. If one was taken today before D4, by hand or by a run, this would print `already
+took snapshot`, and the public files would be from before the publish. Only then, wait for the next UTC day that is not
+a Sunday.
 
 ```bash
 time docker exec "$W" opentelemetry-instrument fundlens run --scheduled --dataset --cycle 2026 2>&1 | tee weekly-donors.txt; echo "exit=${PIPESTATUS[0]}"
@@ -550,7 +588,8 @@ After step 0:
 docker exec -e RESOLVE_STATE_THRESHOLD=0.95 "$W" fundlens resolve --jurisdiction MA --cycle 2024 --trial 2>>stderr.log; echo "exit=$?"
 ```
 
-The threshold is given because Massachusetts has no `join_threshold` yet: it must be the one the check is to pass at.
+The threshold is given for a state that has no `join_threshold` yet: it must be the one the check is to pass at.
+Massachusetts has had 0.95 since NEU-3138, and a trial uses it when none is given.
 
 **Expected:** `trial of MA 2024: build …`; the keys joined exactly, linked and joining no donor; `join guard: … exact
 and … linked joins refused; … keys of new donors with several middle initials`; `dollars: …`, the same groups by what

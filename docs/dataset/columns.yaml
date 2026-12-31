@@ -32,7 +32,8 @@ contribution:
     donor_id: >-
       The resolved donor the contribution is from, the `donor` table's key. Stable from snapshot
       to snapshot (the crosswalk), except where a donor is merged or split. Null on a state's row
-      until fundlens joins that state's contributors to donors.
+      until fundlens joins that state's contributors to donors, and after that where it would
+      give the contributor no donor: the README's section on the state says when.
     recipient_committee_id: The id of the committee that received the contribution.
     candidate_id: >-
       The id of the candidate the recipient committee raises for, when it is their principal
@@ -85,7 +86,9 @@ contributor:
   key: [contributor_key]
   columns:
     contributor_key: The normalized name, ZIP5, employer and occupation joined by `|`.
-    donor_id: The resolved donor the key belongs to.
+    donor_id: >-
+      The resolved donor the key belongs to. Null on a state's row wherever its contributions'
+      `donor_id` is.
     name_raw: >-
       The name as the key's chosen variant reports it. The variant is a whole set of reported
       name, city, state, ZIP, employer and occupation: the one most of the key's contributions in

@@ -126,7 +126,7 @@ The dates a committee's reported totals run from and to: the start of its first 
 _Avoid_: coverage dates, coverage period, as-of date
 
 **Gift size**:
-A donor's net gifts to one candidate's committees in a cycle, the amount that places the donor in a bucket: twenty $50 gifts are one $1,000 donor. Never the amount of a single contribution. Unitemized money has no donors and is a bucket of its own.
+A donor's net gifts to one candidate's committees in a cycle, the amount that places the donor in a bucket: twenty $50 gifts are one $1,000 donor. Never the amount of a single contribution. Unitemized money has no donors and is a bucket of its own. In a state, a gift the join guard left without a donor is sized under its contributor key, which also counts as one contributor of the candidate.
 _Avoid_: contribution size, donation size, small-dollar donor
 
 **Bundled contributions**:

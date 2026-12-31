@@ -37,6 +37,9 @@ STATES: dict[str, State] = {
         ),
         register=register_ma,
         extract=extract_ma,
+        # Its 2024 cycle passed the join check at this on 2026-12-31: sample 7083e97ecb34, seed 3
+        # (docs/runbooks/massachusetts.md, Log).
+        join_threshold=0.95,
         monitor="state_ma",
     ),
 }

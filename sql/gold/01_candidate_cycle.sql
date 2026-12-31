@@ -34,6 +34,21 @@ UNION ALL
 SELECT cycle, committee_id, to_candidate_id AS candidate_id, false AS is_converted
 FROM handoff;
 
+-- donorless_contributor: each contributor key whose gifts to a candidate have no donor, and its net
+-- gifts to the candidate (NEU-3138). In a resolved build those are the keys a state's join guard
+-- refused (`resolve.join_guard`); a federal gift always has a donor.
+-- candidate_cycle (below) counts them beside the donors, and candidate_gift_size
+-- (20_candidate_gift_size.sql) sizes them, over the rows total_individual counts. Apart from the
+-- donors' own aggregates, so that the federal rows' keys are never read.
+CREATE TEMP TABLE donorless_contributor AS
+SELECT cycle, candidate_id, contributor_key, sum(amount) AS gift_size
+FROM silver.contribution
+WHERE donor_id IS NULL
+    AND candidate_id IS NOT NULL
+    AND NOT is_self_funding
+    AND NOT is_other_line
+GROUP BY cycle, candidate_id, contributor_key;
+
 -- candidate_cycle (spec §7.1, NEU-2039 §3): one row per silver candidate of each cycle (NEU-2059:
 -- every figure below is the cycle's own, summed over that cycle's silver rows), with or
 -- without a race (the fixture's H4MD09109 has money but no seat), but an alias (NEU-2127): a
@@ -55,10 +70,11 @@ FROM handoff;
 -- totals take them all). It is in neither figure above, and counts nothing twice: the JFC's own
 -- contributions raise for no candidate.
 -- Refunds are negative amounts and net out. Nothing to sum is 0, never NULL.
--- contributor_count is the donors whose counted gifts reached the candidate, their own money aside;
--- NULL for every candidate of a cycle whose build was loaded before `resolve`, whose contributions
--- have no donor (the loader gives them a NULL donor_id); and of a state's cycle in which the join
--- guard refused any gift a donor (`resolve.join_guard`), since the count would be short of it.
+-- contributor_count is the donors whose counted gifts reached the candidate, their own money aside,
+-- and in a state each contributor key whose gifts the join guard left without a donor
+-- (donorless_contributor, above): a person it refused under two spellings is counted twice. NULL
+-- for every candidate of a cycle whose build was loaded before `resolve`, whose contributions have
+-- no donor (the loader gives them a NULL donor_id).
 -- ie_support and ie_oppose are the independent expenditures for and against the candidate
 -- (silver's kind 'ie': 24E and 24A, NEU-2057, and the 24/48-hour rows NEU-2165 adds), net of
 -- corrections, by anyone: spending, never money the candidate received, in no figure above. A
@@ -113,16 +129,28 @@ WITH money AS (
             AS total_individual,
         coalesce(sum(amount) FILTER (WHERE is_self_funding), 0) AS self_funding,
         count(DISTINCT donor_id) FILTER (WHERE NOT is_self_funding AND NOT is_other_line)
-            AS contributor_count
+            AS donors
     FROM silver.contribution
     WHERE candidate_id IS NOT NULL
     GROUP BY cycle, candidate_id
 ),
 resolved AS (
-    -- By jurisdiction: a state's gifts have no donor_id until its donor joins pass their check.
-    SELECT jurisdiction, cycle, count(donor_id) = count(*) AS resolved
+    -- Every federal gift of a resolved cycle has a donor. A state's has none before its first
+    -- resolve, and after it all but the ones the join guard refused.
+    SELECT
+        jurisdiction,
+        cycle,
+        CASE
+            WHEN jurisdiction = 'US' THEN count(donor_id) = count(*)
+            ELSE count(donor_id) > 0
+        END AS resolved
     FROM silver.contribution
     GROUP BY jurisdiction, cycle
+),
+donorless AS (
+    SELECT cycle, candidate_id, count(*) AS contributors
+    FROM donorless_contributor
+    GROUP BY cycle, candidate_id
 ),
 from_committees AS (
     SELECT cycle, candidate_id, sum(amount) AS total_committee
@@ -308,7 +336,8 @@ SELECT
     CAST(spent.total_operating_expenditures AS DECIMAL(16, 2)) AS total_operating_expenditures,
     CASE
         -- A cycle with no contributions at all has nothing to leave unresolved.
-        WHEN coalesce(resolved.resolved, true) THEN CAST(coalesce(money.contributor_count, 0) AS INTEGER)
+        WHEN coalesce(resolved.resolved, true)
+            THEN CAST(coalesce(money.donors, 0) + coalesce(donorless.contributors, 0) AS INTEGER)
     END AS contributor_count,
     reported.source_file AS reported_source_file,
     reported.period_start AS reported_period_start,
@@ -343,6 +372,7 @@ FROM silver.candidate AS candidate
 LEFT JOIN money_held USING (jurisdiction, cycle)
 LEFT JOIN resolved USING (jurisdiction, cycle)
 LEFT JOIN money USING (cycle, candidate_id)
+LEFT JOIN donorless USING (cycle, candidate_id)
 LEFT JOIN from_committees USING (cycle, candidate_id)
 LEFT JOIN jfc_transfers USING (cycle, candidate_id)
 LEFT JOIN independent USING (cycle, candidate_id)

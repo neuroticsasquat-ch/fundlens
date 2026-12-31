@@ -4,6 +4,28 @@ Every change to the dataset's tables or columns, newest first: a table or column
 renamed or retyped, or a column whose meaning changed. Each entry is dated by the change's merge
 and reaches the bucket with the next snapshot. Each table's schema is at `schema/<table>.json`.
 
+## 2026-12-31 — Massachusetts' gifts have donors
+
+No column added or dropped, and no federal `contribution` row changes. `contribution.donor_id` is no
+longer null throughout Massachusetts' files: most gifts are given to a donor, one with federal giving
+where the two look like the same person, else one of its own. It stays null where the donor's records
+do not look like one person's (they hold more than one middle initial), or where the giver matched a
+donor that does not share their first name, last name and ZIP code. `contributor.donor_id` is filled
+and left null in the same way. A sample of the joins was labelled by language models first, and the
+[methodology page](https://fundlens.org/methodology) gives the result. So:
+
+- `donor.total_all_cycles` counts a donor's Massachusetts giving too, and `total_federal` does not.
+  `first_cycle`, `last_cycle` and `contributor_key_count` count both.
+- `donor` and `crosswalk` have rows for donors and contributor keys seen only in Massachusetts. A
+  contributor key seen only there that was not joined to the donor it matched is in neither. One
+  `crosswalk` does hold can still have gifts in Massachusetts with no `donor_id`, and a donor with no
+  other gifts then has no `donor` row.
+- The state's `contribution` files are now split by donor, as the federal ones are, so there are up
+  to 256 a cycle: read the paths from `manifest.json`. A row with no donor is in the file its
+  contributor key hashes to.
+
+The first snapshot after the change is published has it.
+
 ## 2026-12-29 — a joined donor keeps their federal name
 
 No column added or dropped, and no value changes: no state gift is joined to a donor yet. Once one

@@ -309,7 +309,8 @@ function CandidateDetail({ candidate }: { candidate: Candidate }) {
               }
             />
             {/* Until a state's donors are resolved, its candidate has only the lump the reported
-                totals above already give. */}
+                totals above already give. After that, a gift the join guard left without a donor is
+                in the buckets too, sized under its contributor key. */}
             {(federal || shown.gift_sizes.some((size) => size.bucket !== "unitemized")) && (
               <section aria-labelledby="gift-sizes">
                 <Title order={3} id="gift-sizes" mb="sm">

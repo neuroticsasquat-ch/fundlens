@@ -294,7 +294,8 @@ class GiftSize(BaseModel):
 
     bucket: GiftSizeBucket
     amount: float
-    # The bucket's donors; None for `unitemized`, FEC's lump, which names no donor.
+    # The bucket's donors, a state's contributor keys with no donor among them; None for
+    # `unitemized`, FEC's lump, which names no donor.
     donors: int | None
 
 
@@ -526,7 +527,8 @@ class CandidateCycle(BaseModel):
     ie_oppose: float | None
     # Every kind of outside spending naming them, for and against (every-FEC-dollar spec §6.5).
     outside_spending: OutsideSpending
-    # None until M3 resolves donors.
+    # The donors who gave to the candidate, and in a state each contributor key whose gifts have no
+    # donor. None in a cycle whose givers have not been resolved.
     contributor_count: int | None
     # Reported totals (spec §4.3): from 2008 the credited committees' added up, before it the
     # candidate's `weball` row; None where there is none.
