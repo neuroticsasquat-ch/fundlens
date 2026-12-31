@@ -1589,15 +1589,17 @@ def test_a_measures_donors_of_each_kind_have_their_own_id_and_an_unfiled_committ
             " (%s, %s, 2024, 'support', %s, %s, NULL, false)",
             (measure, committee, name, raised),
         )
-    for rank, kind, donor_id, committee_id in (
-        (1, "donor", 7, None),
-        (2, "committee", None, "XX-1"),
+    for rank, kind, donor_id, committee_id, contributor_key in (
+        (1, "donor", 7, None, None),
+        (2, "committee", None, "XX-1", None),
+        (3, "contributor", None, None, "A NAME|02139||"),
     ):
         execute(
             conninfo,
-            "INSERT INTO gold.ballot_measure_top_donor VALUES"
-            " (%s, 'support', %s, %s, %s, NULL, %s, 'A NAME', 5)",
-            (measure, rank, kind, donor_id, committee_id),
+            "INSERT INTO gold.ballot_measure_top_donor (measure_id, side, rank, kind, donor_id,"
+            " committee_id, contributor_key, name, amount)"
+            " VALUES (%s, 'support', %s, %s, %s, %s, %s, 'A NAME', 5)",
+            (measure, rank, kind, donor_id, committee_id, contributor_key),
         )
 
     support = answer(client, "/v1/states/XX/measures/2024/3")["support"]
@@ -1608,6 +1610,7 @@ def test_a_measures_donors_of_each_kind_have_their_own_id_and_an_unfiled_committ
         ("XX-8", None, None),
     ]
     assert (support["raised"], support["in_kind"], support["spending"]) == (5, None, None)
+    # The contributor is left out until the response has the kind.
     assert [(d["kind"], d["donor_id"], d["committee_id"]) for d in support["top_donors"]] == [
         ("donor", 7, None),
         ("committee", None, "XX-1"),

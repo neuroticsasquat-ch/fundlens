@@ -70,6 +70,11 @@ def gift(committee: str, donor: int | None, amount: int, **more: Any) -> dict[st
     } | more
 
 
+def keyed(committee: str, key: str, name: str, amount: int) -> dict[str, Any]:
+    """A gift with no donor: its contributor key, and the name it was reported under."""
+    return gift(committee, None, amount, contributor_key=key, contributor_name=name)
+
+
 def receipt(committee: str, name: str, amount: int, **more: Any) -> dict[str, Any]:
     return {
         "recipient_committee_id": committee,
@@ -148,8 +153,9 @@ def failing(con: duckdb.DuckDBPyConnection, check: str) -> list[tuple[Any, ...]]
 
 def top(con: duckdb.DuckDBPyConnection, measure: str, side: str) -> list[tuple[Any, ...]]:
     return con.execute(
-        "SELECT kind, coalesce(CAST(donor_id AS VARCHAR), organization_key, committee_id), name,"
-        " amount FROM ballot_measure_top_donor WHERE measure_id = ? AND side = ? ORDER BY rank",
+        "SELECT kind, coalesce(CAST(donor_id AS VARCHAR), organization_key, committee_id,"
+        " contributor_key), name, amount"
+        " FROM ballot_measure_top_donor WHERE measure_id = ? AND side = ? ORDER BY rank",
         [measure, side],
     ).fetchall()
 
@@ -235,10 +241,9 @@ def test_a_sides_top_donors_are_people_organizations_and_committees_ranked_toget
         gift("XX-YES", 1, 300),
         gift("XX-BOTH", 1, 100),
         gift("XX-YES", 1, -50),
-        # Nets to nothing, has no donor, or is a candidate's own
+        # Nets to nothing, or is a candidate's own
         gift("XX-YES", 2, 40),
         gift("XX-YES", 2, -40),
-        gift("XX-YES", None, 9000),
         gift("XX-YES", 2, 9000, is_self_funding=True),
     )
     insert(
@@ -273,6 +278,96 @@ def test_a_sides_top_donors_are_people_organizations_and_committees_ranked_toget
         assert failing(con, check) == [], check
 
 
+def test_a_gift_with_no_donor_is_listed_under_its_contributor_key_among_the_other_kinds(
+    con: duckdb.DuckDBPyConnection,
+) -> None:
+    poe, poe_moved = "POE, ANN|02139||", "POE, ANN|02140||"
+    insert(
+        con,
+        "contribution",
+        gift("XX-YES", 1, 300),
+        # One key to both of the side's committees, under the spelling of its largest gift
+        keyed("XX-YES", poe, "Poe, Ann", 150),
+        keyed("XX-BOTH", poe, "POE, ANN", 250),
+        # The same name at another ZIP code is a row of its own
+        keyed("XX-YES", poe_moved, "Poe, Ann", 200),
+        # Nets to nothing, or is a candidate's own
+        keyed("XX-YES", "NIL, BOB|02139||", "Nil, Bob", 60),
+        keyed("XX-YES", "NIL, BOB|02139||", "Nil, Bob", -60),
+        keyed("XX-YES", "OWN, SUE|02139||", "Own, Sue", 9000) | {"is_self_funding": True},
+    )
+    insert(con, "organization_receipt", receipt("XX-YES", "Acme", 500))
+    insert(con, "committee_transfer", transfer("XX-PAC", "XX-YES", 250))
+
+    build(con)
+
+    assert top(con, Q1, "support") == [
+        ("organization", "ACME", "Acme", 500),
+        ("contributor", poe, "POE, ANN", 400),
+        ("donor", "1", "ROE, JANE", 300),
+        ("committee", "XX-PAC", "PAC COMMITTEE", 250),
+        ("contributor", poe_moved, "Poe, Ann", 200),
+    ]
+    assert top(con, Q2, "support") == [("contributor", poe, "POE, ANN", 250)]
+    for check in CHECKED:
+        assert failing(con, check) == [], check
+
+
+def test_a_cycle_with_no_donors_yet_lists_no_person(con: duckdb.DuckDBPyConnection) -> None:
+    """A state's pages name nobody until its joins have passed their check (ADR-0017)."""
+    insert(con, "contribution", keyed("XX-YES", "POE, ANN|02139||", "Poe, Ann", 150))
+    insert(con, "organization_receipt", receipt("XX-YES", "Acme", 100))
+
+    build(con)
+
+    assert top(con, Q1, "support") == [("organization", "ACME", "Acme", 100)]
+    assert failing(con, "gold_ballot_measure_top_donor_amount.sql") == []
+
+
+def test_the_check_fails_when_a_giver_who_belongs_in_a_full_list_is_missing(
+    con: duckdb.DuckDBPyConnection,
+) -> None:
+    """102 people gave $1 to $102: the least two are rightly in no row. The other side's donor is
+    what makes the cycle a resolved one."""
+    check = "gold_ballot_measure_top_donor_amount.sql"
+    insert(
+        con,
+        "contribution",
+        gift("XX-NO", 1, 5),
+        *(keyed("XX-YES", f"P{n}|||", f"Person {n}", n) for n in range(1, 103)),
+    )
+    build(con)
+    assert len(top(con, Q1, "support")) == 100
+    assert failing(con, check) == []
+
+    # As a model that never saw the largest giver would have it: 100 rows, each of them right.
+    con.execute("DELETE FROM ballot_measure_top_donor WHERE name = 'Person 102'")
+    con.execute("UPDATE ballot_measure_top_donor SET rank = rank - 1")
+    con.execute(
+        f"INSERT INTO ballot_measure_top_donor BY NAME SELECT '{Q1}' AS measure_id,"
+        " 'support' AS side, 100 AS rank, 'contributor' AS kind, 'P2|||' AS contributor_key,"
+        " 'Person 2' AS name, 2 AS amount"
+    )
+
+    assert [(row[3], row[4], row[6], row[7]) for row in failing(con, check)] == [
+        ("contributor", "P102|||", None, 102)
+    ]
+
+
+@pytest.mark.parametrize("kind", ["donor", "organization", "committee", "contributor"])
+def test_the_check_fails_when_a_giver_is_missing_from_a_short_list(
+    con: duckdb.DuckDBPyConnection, kind: str
+) -> None:
+    insert(con, "contribution", gift("XX-YES", 1, 9), keyed("XX-YES", "POE, ANN|||", "Poe", 8))
+    insert(con, "organization_receipt", receipt("XX-YES", "Acme", 7))
+    insert(con, "committee_transfer", transfer("XX-PAC", "XX-YES", 6))
+    build(con)
+    con.execute("DELETE FROM ballot_measure_top_donor WHERE kind = ?", [kind])
+
+    [missing] = failing(con, "gold_ballot_measure_top_donor_amount.sql")
+    assert (missing[0], missing[1], missing[2], missing[3]) == (Q1, "support", None, kind)
+
+
 def test_federal_money_is_in_no_measure(con: duckdb.DuckDBPyConnection) -> None:
     insert(con, "contribution", gift("XX-YES", 1, 300) | {"jurisdiction": "US"})
 
@@ -299,7 +394,7 @@ def test_the_checks_fail_on_totals_and_donors_silver_does_not_hold(
         (Q3, "oppose"),
     ]
     listed = failing(con, "gold_ballot_measure_top_donor_amount.sql")
-    assert sorted((row[1], row[5], row[6]) for row in listed) == [
+    assert sorted((row[1], row[6], row[7]) for row in listed) == [
         ("oppose", Decimal(20), Decimal(20)),
         ("support", Decimal(301), Decimal(300)),
     ]
