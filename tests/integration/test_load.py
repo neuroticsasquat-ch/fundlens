@@ -1479,9 +1479,14 @@ def test_a_committee_cm_lists_as_a_skeleton_keeps_the_name_an_earlier_cycle_gave
         con.execute(
             "CREATE TABLE payee_row (payee_key VARCHAR, payee_name VARCHAR, amount DECIMAL(14, 2))"
         )
+        con.execute(
+            "CREATE TABLE ballot_measure (measure_id VARCHAR, jurisdiction VARCHAR, cycle INTEGER,"
+            " number INTEGER, title VARCHAR, raised_support DECIMAL(16, 2),"
+            " raised_oppose DECIMAL(16, 2))"
+        )
 
         con.execute(render(gold / "06_committee.sql", {}))
-        con.execute(render(gold / "26_search_entity.sql", {}))
+        con.execute(render(gold / "34_search_entity.sql", {}))
 
         committees = con.execute(
             "SELECT committee_id, name, type, designation, party, cycles FROM committee"
@@ -1553,9 +1558,14 @@ def test_a_candidate_cn_lists_as_a_skeleton_keeps_an_earlier_name_or_is_not_sear
         con.execute(
             "CREATE TABLE payee_row (payee_key VARCHAR, payee_name VARCHAR, amount DECIMAL(14, 2))"
         )
+        con.execute(
+            "CREATE TABLE ballot_measure (measure_id VARCHAR, jurisdiction VARCHAR, cycle INTEGER,"
+            " number INTEGER, title VARCHAR, raised_support DECIMAL(16, 2),"
+            " raised_oppose DECIMAL(16, 2))"
+        )
 
         con.execute(render(gold / "05_candidate.sql", {}))
-        con.execute(render(gold / "26_search_entity.sql", {}))
+        con.execute(render(gold / "34_search_entity.sql", {}))
 
         candidates = con.execute(
             "SELECT candidate_id, name, party, office, state, district, cycles FROM candidate"

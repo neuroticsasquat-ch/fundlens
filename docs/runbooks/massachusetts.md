@@ -8,7 +8,7 @@ block at a time. Append to the [Log](#log) at the bottom; never rewrite it.
 load holds 2024 only once 2024 is published.
 
 **What readers see until later milestones:** receipts, without spending, and without donors until [Donors](#donors) is
-done. Every page says so. Ballot measures have no page before NEU-3140, and the pages say so until
+done. Every page says so. Ballot measures have no page before NEU-3141, and the pages say so until
 [Ballot measures](#ballot-measures) is done.
 
 **Not in this runbook:** the weekly run, which since NEU-3133 builds the current cycle of a state that is live
@@ -227,7 +227,7 @@ time f compare-gold | tee compare-2024.txt
 grep -c ': equal$' compare-2024.txt
 ```
 
-**Expected:** about 10 minutes; every table `equal`, `exit=0`, then the number of tables: `31`, or `32` since `donor_jurisdiction` (NEU-3136).
+**Expected:** about 10 minutes; every table `equal`, `exit=0`, then the number of tables: `31`, `32` since `donor_jurisdiction` (NEU-3136), or `35` since the ballot measures' (NEU-3140).
 
 **A table that is not `equal`:** a federal figure changed. Do not publish. Keep `compare-2024.txt` and open a
 ticket. Nothing is live, and nothing needs undoing.
@@ -321,7 +321,7 @@ grep -c ': equal$' compare-2026.txt
 py staged 2026 < check_receipts.py; echo "exit=$?"
 ```
 
-**Expected:** every table `equal`, `exit=0`, `31` (`32` since NEU-3136), then three `MATCH` lines and `exit=0`. On 2026-12-28, with 2026
+**Expected:** every table `equal`, `exit=0`, `31` (`32` since NEU-3136, `35` since NEU-3140), then three `MATCH` lines and `exit=0`. On 2026-12-28, with 2026
 from 11 bank reports each: Healey 10,703,099.62, Wu 3,102,739.77, Republican State Committee 2,031,544.46.
 
 **Once [Donors](#donors) is done,** a rebuild differs in three tables and `compare-gold` ends `exit=1`: `donor`,
@@ -604,7 +604,7 @@ are rebuilt by hand. **One sitting of about 2 h 30 min**, not on a Sunday.
 
 After step 4 of these, `states` no longer has `ballot_measure` in what is not loaded: a state has it once every live
 cycle's build does. Each cycle's own pages stop listing ballot measures as not loaded at its publish, though no page
-shows them before NEU-3140.
+shows them before NEU-3141.
 
 After step 5, read the snapshot's tables:
 
@@ -618,6 +618,59 @@ little more of the last two, and `False`.
 **`ChecksFailed` naming `silver_ballot_measure_committee_receipts.sql`:** a committee's counted receipts are not the
 figure OCPF gives, at the same cash on hand. Nothing was uploaded and the live build stays. Run `extract` and `transform`
 once more, since OCPF may have changed between the two. If it fails again, open a ticket.
+
+## Ballot measure totals
+
+Puts gold's three ballot measure tables (NEU-3140) live. Gold is built whole from the live silver, so nothing is
+extracted, transformed or resolved: one load and one publish of the 2026 build that is live already. **About 45
+minutes**, not on a Sunday, and **before the API that reads the tables is merged**.
+
+1. Do step 0.
+2. Check that the worker has the new models:
+
+   ```bash
+   docker exec "$W" ls sql/gold/32_ballot_measure.sql && docker exec "$W" python -m fundlens.deploy_gate
+   ```
+
+   **Expected:** the path, and `nothing is running in the worker; the deploy may proceed`.
+3. Load 2026's live build again:
+
+   ```bash
+   B26=$(pg -Atc "select jurisdictions->'MA'->'2026'->>'build_id' from gold.meta"); echo "B26=$B26"
+   load_ma 2026 "$B26"
+   ```
+
+   **Expected:** about 23 minutes. `ballot_measure_committee: 37 rows`, `ballot_measure: 14 rows`, `exit=0`, and `peak …
+   GiB: ok`. **`OVER 38, STOP`** means what it does in 2.2.
+4. Compare it with what is live:
+
+   ```bash
+   time f compare-gold | tee compare-measures.txt
+   grep -v ': equal$' compare-measures.txt
+   ```
+
+   **Expected:** about 11 minutes; `exit=1`, since live gold has no such tables: three lines, one per ballot measure
+   table, each `only in gold_build`. Every other table, 32 of them, is `equal`. **If another differs,** do what 2.3 says.
+5. Read the totals:
+
+   ```bash
+   pg -c "select measure_id, raised_support, raised_oppose, in_kind_support, in_kind_oppose, spending_support, spending_oppose from gold_build.ballot_measure order by cycle, number"
+   ```
+
+   **Expected:** 14 rows. 2024's question 2 has 950000.00 raised for and 5318258.02 against, and 15600360.49 in kind for.
+6. Publish:
+
+   ```bash
+   f publish --jurisdiction MA --cycle 2026 --build-id "$B26"
+   gmeta
+   ```
+
+   **Expected:** `published build … of MA 2026`, `exit=0`, and both lines of `gmeta` with the same builds of `MA`.
+
+Then record the run in the [Log](#log), and the load in [capacity.md](../capacity.md).
+
+**A rollback after this** puts back a gold without the tables. Once the API reads them, its state cycle and ballot
+measure routes would then answer 500 until the next publish.
 
 ## The trial of donors
 

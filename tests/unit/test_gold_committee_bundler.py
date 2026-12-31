@@ -177,12 +177,14 @@ def test_the_rank_check_fails_on_a_gap_in_a_committees_bundlers(
         "committee_top_payee",
         "payee_top_payer",
         "donor_top_recipient",
+        "ballot_measure_top_donor",
         "committee_loan",
         "committee_debt",
     ):
         con.execute(
             f"CREATE TABLE {table} (race_id VARCHAR, committee_id VARCHAR, candidate_id VARCHAR,"
-            " payee_id VARCHAR, donor_id BIGINT, cycle INTEGER, rank INTEGER)"
+            " payee_id VARCHAR, donor_id BIGINT, measure_id VARCHAR, side VARCHAR, cycle INTEGER,"
+            " rank INTEGER)"
         )
     con.execute(
         "CREATE TABLE committee_bundler AS SELECT * FROM (VALUES"

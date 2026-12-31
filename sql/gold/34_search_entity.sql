@@ -1,5 +1,5 @@
 -- search_entity (spec §7.1): what `GET /v1/search` matches by trigram. One row per candidate,
--- committee, race, donor and payee, across every cycle (NEU-2059): a candidate or committee by its
+-- committee, race, donor, payee and ballot measure, across every cycle (NEU-2059): a candidate or committee by its
 -- newest name, weighed by its money in every cycle; not per candidate alias (NEU-2127), which
 -- candidate_cycle leaves out. weight orders ties in the search results; aliases is a second string
 -- to match on (the race's slug, the candidate's principal committee, the committee's connected
@@ -8,7 +8,9 @@
 -- (every-FEC-dollar spec §5.5) is one with a page (payee, 22_payee.sql), by its display_name, its
 -- aliases the key's other reported spellings, most payee dollars first, weighed by its payee
 -- dollars over every cycle; a person's key and a name that names nobody have no page, so no row.
--- jurisdiction is the candidate's, committee's or race's; NULL for a donor or a payee, the two
+-- A ballot measure (state foundation spec §7) is named by its cycle, state, number and title, its
+-- alias its page's path, weighed by what both its sides raised.
+-- jurisdiction is the candidate's, committee's, race's or measure's; NULL for a donor or a payee, the two
 -- every jurisdiction shares (state foundation spec §3.4). A state race's name is its slug's words,
 -- which name any office and district a state has, since there is no list of them here. Money of a
 -- kind a state's build does not hold is NULL, and weighs nothing.
@@ -131,4 +133,14 @@ LEFT JOIN (
     JOIN payee USING (payee_key)
     WHERE payee_name <> payee.display_name
     GROUP BY payee_key
-) AS spellings USING (payee_key);
+) AS spellings USING (payee_key)
+UNION ALL
+SELECT
+    'ballot_measure' AS kind,
+    measure_id AS id,
+    jurisdiction,
+    -- '2024 MA Question 1: An Example Measure', from 'ma/2024/question/1'
+    cycle || ' ' || jurisdiction || ' Question ' || number || ': ' || title AS name,
+    lower(jurisdiction) || '/' || cycle || '/question/' || number AS aliases,
+    CAST(coalesce(raised_support, 0) + coalesce(raised_oppose, 0) AS DECIMAL(16, 2)) AS weight
+FROM ballot_measure;
