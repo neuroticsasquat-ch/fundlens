@@ -68,14 +68,31 @@ docker exec "$W" fundlens recluster; echo "exit=$?"
 
 ```bash
 # VM
-docker exec "$W" fundlens adjudicate --dry-run > /tmp/adjudicate-dry-run.txt; echo "exit=$?"
-head -3 /tmp/adjudicate-dry-run.txt; tail -1 /tmp/adjudicate-dry-run.txt
+docker exec -i "$W" python - > /tmp/adjudicate-dry-run.txt 2> /tmp/adjudicate-dry-run.log <<'EOF'; echo "exit=$?"
+import resource, subprocess, sys, time
+started = time.monotonic()
+code = subprocess.run(["fundlens", "adjudicate", "--dry-run"]).returncode
+peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / 1024**2
+print(f"wall {time.monotonic() - started:.0f} s, peak memory {peak:.1f} GiB", file=sys.stderr)
+sys.exit(code)
+EOF
+head -2 /tmp/adjudicate-dry-run.txt; tail -1 /tmp/adjudicate-dry-run.txt; tail -1 /tmp/adjudicate-dry-run.log
 ```
+
+The pairs are scored in rounds of about 50 million pairs of keys, a log line each (NEU-3435). On 2027-01-01
+every cycle's pair candidates held 822 million, so expect about 17 rounds.
 
 **Expected:** `exit=0`, a `candidates: <n> clusters, <m> pairs of at least $50000; 0 already decided …`
 line, `chosen: <k>`, then one line per candidate (`pair <fingerprint> $<amount> p=<score>: …` or
 `cluster <fingerprint> $<amount>: …`), the most dollars first, and `dry run: nothing sent, nothing
-written`. Record `n`, `m` and `k` for the Log.
+written`, then the wall time and peak memory. Record `n`, `m`, `k` and both of those for the Log.
+
+The output names donors. Delete it once read:
+
+```bash
+# VM
+rm /tmp/adjudicate-dry-run.txt /tmp/adjudicate-dry-run.log
+```
 
 ## 3. Time the model on 50 candidates
 
