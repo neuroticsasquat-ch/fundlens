@@ -13,7 +13,7 @@ adjudications):
   them, with `amount_total` of at least `min_amount` together, and whose best-scoring pair of such
   keys lies in linkage's ambiguous band `BAND`. Linkage's `edge` table keeps no pair under the
   match threshold, so `adjudicate` scores the pairs again with the saved model, blocking on last
-  name and ZIP3 only. The question: is A the same person as B?
+  name and ZIP3 only, in rounds. The question: is A the same person as B?
 - a *cluster*: one cluster of at least `min_amount` whose keys report two or more employers. Side
   A is the keys of its employer with the most dollars, with the keys that report none; side B is
   the rest. The question: does B belong with A?
@@ -88,6 +88,10 @@ SPLIT_CLUSTER_PREFIX = "adjudication:"
 # The most records of one side the prompt lists, those with the most dollars; the rest are
 # summed in one line. The cluster cap allows a side of hundreds of keys.
 MAX_RECORDS_PER_SIDE = 40
+# The pairs of keys scored at a time. Splink writes out every pair it scores, and every cycle's
+# pair candidates hold 822 million (measured 2027-01-01, NEU-3435).
+PAIRS_PER_ROUND = 50_000_000
+RECORDS_PER_FETCH = 100_000
 
 DEEPINFRA_URL = "https://api.deepinfra.com/v1/openai/chat/completions"
 ATTEMPTS = 3
@@ -228,17 +232,19 @@ def _candidates(con: duckdb.DuckDBPyConnection, *, min_amount: int, excluded: se
 
 
 def _side_keys_sql(side: Literal["A", "B"]) -> str:
-    """SQL over `candidate AS c` and `held AS h`: whether key `h` is on `side` of candidate `c`."""
+    """SQL over `candidate AS c` and `held AS h`: whether key `h` is on `side` of candidate `c`.
+
+    One equality on the cluster serves both kinds, since a cluster's `cluster_b` is its own id.
+    Never an OR of two equalities on it: DuckDB runs that as a nested loop, which does not finish
+    over every cycle (NEU-3435)."""
     if side == "A":
         return (
-            "((c.kind = 'pair' AND h.cluster_id = c.cluster_a) OR (c.kind = 'cluster'"
-            " AND h.cluster_id = c.cluster_a"
-            " AND (h.employer_norm IS NULL OR h.employer_norm = c.employer)))"
+            "(h.cluster_id = c.cluster_a AND (c.kind = 'pair'"
+            " OR h.employer_norm IS NULL OR h.employer_norm = c.employer))"
         )
     return (
-        "((c.kind = 'pair' AND h.cluster_id = c.cluster_b) OR (c.kind = 'cluster'"
-        " AND h.cluster_id = c.cluster_a"
-        " AND h.employer_norm IS NOT NULL AND h.employer_norm <> c.employer))"
+        "(h.cluster_id = c.cluster_b AND (c.kind = 'pair'"
+        " OR (h.employer_norm IS NOT NULL AND h.employer_norm <> c.employer)))"
     )
 
 
@@ -486,9 +492,10 @@ def parse_verdict(content: str) -> Verdict | None:
 # --- The run -------------------------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Record:
-    """One contributor key as the prompt shows it."""
+    """One contributor key as the prompt shows it. Slotted: `select` holds millions of them over
+    every cycle."""
 
     contributor_key: str
     city: str | None
@@ -567,60 +574,122 @@ def _band_pairs(
     con: duckdb.DuckDBPyConnection, saved: dict[str, Any]
 ) -> dict[tuple[str, str], float]:
     """Each pair candidate of `con`'s `candidate` table whose best-scoring pair of keys sharing a
-    last name and ZIP3 lies in `BAND`, scored by the saved model `saved`, and that score."""
+    last name and ZIP3 lies in `BAND`, scored by the saved model `saved`, and that score.
+
+    Scored in rounds of whole blocks (one last name and ZIP3), about `PAIRS_PER_ROUND` pairs of
+    keys each: a pair of keys is in one block, so it is scored once, in whichever round."""
     con.execute(
-        f"""
-        CREATE OR REPLACE TABLE pool AS
-        SELECT * FROM {_CONTRIBUTOR_TABLE}
-        WHERE contributor_key IN (
-            SELECT h.contributor_key FROM held AS h
-            JOIN candidate AS c ON c.kind = 'pair' AND h.cluster_id IN (c.cluster_a, c.cluster_b)
-        )
         """
+        CREATE OR REPLACE TEMP TABLE pooled AS
+        WITH
+            paired AS (
+                SELECT cluster_a AS cluster_id FROM candidate WHERE kind = 'pair'
+                UNION
+                SELECT cluster_b FROM candidate WHERE kind = 'pair'
+            ),
+            member AS (
+                SELECT h.contributor_key, h.cluster_id, h.last_name, h.zip3
+                FROM held AS h
+                JOIN paired USING (cluster_id)
+            ),
+            block AS (
+                SELECT last_name, zip3, count(*) * (count(*) - 1) // 2 AS pairs
+                FROM member
+                GROUP BY ALL
+                HAVING count(DISTINCT cluster_id) > 1
+            ),
+            placed AS (
+                SELECT last_name, zip3,
+                    (sum(pairs) OVER (ORDER BY last_name, zip3) - pairs) // $per_round AS round
+                FROM block
+            )
+        SELECT m.contributor_key, m.cluster_id, p.round
+        FROM member AS m
+        JOIN placed AS p USING (last_name, zip3)
+        """,
+        {"per_round": PAIRS_PER_ROUND},
     )
-    [(pooled,)] = con.execute("SELECT count(*) FROM pool").fetchall()
-    if not pooled:
-        return {}
+    con.execute(
+        "CREATE OR REPLACE TEMP TABLE scored"
+        " (cluster_a VARCHAR, cluster_b VARCHAR, probability DOUBLE)"
+    )
     settings = {
         **saved,
         "blocking_rules_to_generate_predictions": [
             {"blocking_rule": 'l."last_name" = r."last_name" AND l."zip3" = r."zip3"'}
         ],
     }
+    rounds = con.execute(
+        "SELECT round, count(*) FROM pooled GROUP BY round ORDER BY round"
+    ).fetchall()
+    for number, (place, keys) in enumerate(rounds, start=1):
+        started = time.perf_counter()
+        _score(con, settings, place)
+        log.info(
+            "adjudicate: round %d of %d scored %d keys of pair candidates in %.1f s",
+            number,
+            len(rounds),
+            keys,
+            time.perf_counter() - started,
+        )
+    rows = con.execute(
+        """
+        WITH best AS (
+            SELECT cluster_a, cluster_b, max(probability) AS probability
+            FROM scored
+            GROUP BY ALL
+        )
+        SELECT b.cluster_a, b.cluster_b, b.probability
+        FROM best AS b
+        JOIN candidate AS c USING (cluster_a, cluster_b)
+        WHERE c.kind = 'pair' AND b.probability >= $low AND b.probability < $high
+        """,
+        {"low": BAND[0], "high": BAND[1]},
+    ).fetchall()
+    for scratch in ("pooled", "scored"):
+        con.execute(f"DROP TABLE {scratch}")
+    log.info("adjudicate: %d pair candidates in the band", len(rows))
+    return {(a, b): probability for a, b, probability in rows}
+
+
+def _score(con: duckdb.DuckDBPyConnection, settings: dict[str, Any], place: int) -> None:
+    """Add to `scored` each two clusters' best score of at least `BAND`'s lower end among the keys
+    of `pooled`'s round `place`."""
+    con.execute(
+        f"""
+        CREATE OR REPLACE TABLE pool AS
+        SELECT k.* FROM {_CONTRIBUTOR_TABLE} AS k
+        JOIN pooled AS p USING (contributor_key)
+        WHERE p.round = $place
+        """,
+        {"place": place},
+    )
     linker = model.linker(DuckDBAPI(con), "pool", settings)
     predictions = linker.inference.predict(
         threshold_match_probability=BAND[0], warning_mode="never"
     )
-    rows = con.execute(
+    con.execute(
         f"""
-        WITH scored AS (
-            SELECT
-                least(l.cluster_id, r.cluster_id) AS cluster_a,
-                greatest(l.cluster_id, r.cluster_id) AS cluster_b,
-                max(p.match_probability) AS probability
-            FROM {predictions.physical_name} AS p
-            JOIN held AS l ON l.contributor_key = p.contributor_key_l
-            JOIN held AS r ON r.contributor_key = p.contributor_key_r
-            WHERE l.cluster_id <> r.cluster_id
-            GROUP BY ALL
-        )
-        SELECT s.cluster_a, s.cluster_b, s.probability
-        FROM scored AS s
-        JOIN candidate AS c USING (cluster_a, cluster_b)
-        WHERE c.kind = 'pair' AND s.probability >= $low AND s.probability < $high
-        """,
-        {"low": BAND[0], "high": BAND[1]},
-    ).fetchall()
+        INSERT INTO scored
+        SELECT
+            least(l.cluster_id, r.cluster_id) AS cluster_a,
+            greatest(l.cluster_id, r.cluster_id) AS cluster_b,
+            max(p.match_probability) AS probability
+        FROM {predictions.physical_name} AS p
+        JOIN pooled AS l ON l.contributor_key = p.contributor_key_l
+        JOIN pooled AS r ON r.contributor_key = p.contributor_key_r
+        WHERE l.cluster_id <> r.cluster_id
+        GROUP BY ALL
+        """
+    )
     linker.table_management.delete_tables_created_by_splink_from_db()
     con.execute("DROP TABLE pool")
-    log.info("adjudicate: scored %d keys of pair candidates, %d in the band", pooled, len(rows))
-    return {(a, b): probability for a, b, probability in rows}
 
 
 def _records(con: duckdb.DuckDBPyConnection, side: Literal["A", "B"]) -> dict[str, list[Record]]:
     """Each chosen candidate's records on `side`, by fingerprint."""
     found: dict[str, list[Record]] = {}
-    for fingerprint, *fields in con.execute(
+    result = con.execute(
         f"""
         SELECT c.fingerprint, k.contributor_key, k.city, k.state, k.zip5, k.employer_norm,
             k.occupation_norm, k.contribution_count, k.amount_total
@@ -629,13 +698,14 @@ def _records(con: duckdb.DuckDBPyConnection, side: Literal["A", "B"]) -> dict[st
         JOIN {_CONTRIBUTOR_TABLE} AS k USING (contributor_key)
         ORDER BY c.fingerprint, k.contributor_key
         """
-    ).fetchall():
-        key, city, state, zip5, employer, occupation, contributions, amount = fields
-        found.setdefault(fingerprint, []).append(
-            Record(
-                key, city, state, zip5, employer, occupation, int(contributions), Decimal(amount)
+    )
+    # A batch at a time: the rows of every chosen candidate are as large again as the records.
+    while rows := result.fetchmany(RECORDS_PER_FETCH):
+        for fingerprint, *fields in rows:
+            key, city, state, zip5, employer, occupation, count, amount = fields
+            found.setdefault(fingerprint, []).append(
+                Record(key, city, state, zip5, employer, occupation, int(count), Decimal(amount))
             )
-        )
     return found
 
 

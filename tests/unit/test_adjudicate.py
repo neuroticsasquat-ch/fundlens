@@ -4,7 +4,7 @@ reply's validation, the DeepInfra client and a batch's figures (spec §6.8). The
 to end, with the fake model, is in `tests/integration/test_adjudicate.py`."""
 
 import json
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, cast
@@ -13,9 +13,10 @@ import duckdb
 import pytest
 from psycopg import Connection
 from psycopg.rows import TupleRow
+from splink import DuckDBAPI
 
 from fundlens.resolve import adjudicate as adjudication
-from fundlens.resolve import overrides
+from fundlens.resolve import model, overrides
 from fundlens.resolve.adjudicate import (
     AdjudicationError,
     Applied,
@@ -184,6 +185,121 @@ def test_no_verdicts_keeps_the_clusters_and_still_writes_unadjudicated() -> None
     assert applied(con, {}) == Applied(0, 0, 0, 0)
     assert partition(con) == before
     assert con.execute("SELECT count(*) FROM unadjudicated").fetchall() == [(len(FIXTURE),)]
+
+
+# Clusters whose keys the untrained model scores. `a` and `b`, and `c` and `d`, share one block each
+# and score in the band there. So do `e` and `f` in ZIP3 214, but in 100 they are surely one person.
+SCORED: list[tuple[str, str | None, str, str, str, str | None]] = [
+    # cluster, first name, last name, ZIP5, city, employer
+    ("a", "ANN", "SMITH", "21401", "ARNOLD", "NAVY"),
+    ("b", None, "SMITH", "21409", "ODENTON", None),
+    ("c", "ANN", "LEE", "20814", "ARNOLD", "NAVY"),
+    ("d", None, "LEE", "20815", "ODENTON", None),
+    ("e", "ANN", "ROE", "21401", "ARNOLD", "NAVY"),
+    ("e", "ANN", "ROE", "10001", "ALBANY", "NAVY"),
+    ("f", None, "ROE", "21409", "ODENTON", None),
+    ("f", "ANN", "ROE", "10001", "ALBANY", None),
+]
+
+
+def scored_file() -> duckdb.DuckDBPyConnection:
+    """An in-memory working file of `SCORED`, each key worth $40,000, in the columns the model and
+    the prompt read, with its `candidate` and `held` tables made."""
+    con = duckdb.connect()
+    con.execute(
+        "CREATE TABLE contributor (contributor_key VARCHAR, first_name VARCHAR, last_name VARCHAR,"
+        " first_initial VARCHAR, last_name_soundex VARCHAR, zip5 VARCHAR, zip3 VARCHAR,"
+        " city VARCHAR, state VARCHAR, employer_norm VARCHAR, occupation_norm VARCHAR,"
+        " first_name_nicknames VARCHAR[], contribution_count BIGINT, amount_total DECIMAL(14, 2))"
+    )
+    con.execute("CREATE TABLE unadjudicated (cluster_id VARCHAR, contributor_key VARCHAR)")
+    for cluster_id, first, last, zip5, city, employer in SCORED:
+        key = f"{last}, {first or ''}|{zip5}|{employer or ''}|"
+        con.execute(
+            "INSERT INTO contributor VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'MD', ?, NULL, [], 1, 40000)",
+            [key, first, last, first and first[0], model.soundex(last), zip5, zip5[:3], city]
+            + [employer],
+        )
+        con.execute("INSERT INTO unadjudicated VALUES (?, ?)", [cluster_id, key])
+    adjudication._candidates(con, min_amount=MIN, excluded=set())  # pyright: ignore[reportPrivateUsage]
+    return con
+
+
+def band_pairs(con: duckdb.DuckDBPyConnection) -> dict[tuple[str, str], float]:
+    saved = model.settings().create_settings_dict(sql_dialect_str="duckdb")
+    return adjudication._band_pairs(con, saved)  # pyright: ignore[reportPrivateUsage]
+
+
+def test_the_pairs_in_the_band_are_the_same_however_many_rounds_score_them(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level("INFO", logger="fundlens.resolve.adjudicate")
+    with scored_file() as con:
+        at_once = band_pairs(con)
+        assert "round 1 of 1 " in caplog.text
+        monkeypatch.setattr(adjudication, "PAIRS_PER_ROUND", 1)
+        in_rounds = band_pairs(con)
+        tables = {name for (name,) in con.execute("SHOW TABLES").fetchall()}
+
+    # A round for each of the four blocks; `e` and `f` are above the band by their best pair.
+    assert "round 4 of 4 " in caplog.text
+    assert set(at_once) == {("a", "b"), ("c", "d")}
+    assert in_rounds == at_once
+    assert tables == {"contributor", "unadjudicated", "candidate", "held"}
+
+
+def operators(plan: list[dict[str, Any]]) -> Iterator[str]:
+    """The name of every operator of an `EXPLAIN (FORMAT json)` plan."""
+    for operator in plan:
+        yield operator["name"]
+        yield from operators(operator.get("children", []))
+
+
+class Planned:
+    """A DuckDB connection that keeps the join operators planned for each joining statement."""
+
+    def __init__(self, con: duckdb.DuckDBPyConnection) -> None:
+        self.con = con
+        self.joins: set[str] = set()
+
+    def execute(self, query: str, params: object = None) -> duckdb.DuckDBPyConnection:
+        if "JOIN" in query:
+            [(_, plan)] = self.con.execute(f"EXPLAIN (FORMAT json) {query}", params).fetchall()
+            self.joins |= {name for name in operators(json.loads(plan)) if name.endswith("_JOIN")}
+        return self.con.execute(query, params)
+
+
+def test_no_join_of_keys_to_candidates_is_a_nested_loop(monkeypatch: pytest.MonkeyPatch) -> None:
+    def api(planned: Planned) -> DuckDBAPI:
+        return DuckDBAPI(planned.con)
+
+    monkeypatch.setattr(adjudication, "DuckDBAPI", api)
+    with scored_file() as con:
+        banding = Planned(con)
+        assert band_pairs(cast(duckdb.DuckDBPyConnection, banding))
+        con.execute("CREATE TEMP TABLE chosen AS FROM candidate")
+        reading = Planned(con)
+        for side in ("A", "B"):
+            assert adjudication._records(cast(duckdb.DuckDBPyConnection, reading), side)  # pyright: ignore[reportPrivateUsage]
+    with working_file(FIXTURE) as con:
+        applying = Planned(con)
+        result = applied(cast(duckdb.DuckDBPyConnection, applying), {sides(LEE_A, LEE_B): "split"})
+        assert result.splits == 1
+
+    assert banding.joins == {"HASH_JOIN"}
+    assert reading.joins == {"HASH_JOIN"}
+    assert applying.joins == {"HASH_JOIN"}
+
+
+def test_the_plan_check_sees_the_nested_loop_of_an_or_of_two_equalities() -> None:
+    with scored_file() as con:
+        planned = Planned(con)
+        planned.execute(
+            "SELECT count(*) FROM held AS h"
+            " JOIN candidate AS c ON h.cluster_id IN (c.cluster_a, c.cluster_b)"
+        )
+
+    assert planned.joins == {"BLOCKWISE_NL_JOIN"}
 
 
 class Verdicts:
