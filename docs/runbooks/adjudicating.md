@@ -982,3 +982,20 @@ crosswalk: 458 new donors, 2610 keys re-pointed, 357 redirects
 loaded build 20261103T175128Z into gold_build (aggregates 72.86 s, copy 96.19 s)
 published build 20261103T175128Z of 2024
 ```
+
+### 2027-01-01 — First dry run over every cycle (NEU-3435)
+
+Step 2 on the worker at `f92f49f`, on the working file of 2026-12-31 (34 million keys), minimum $50,000. Nothing
+was sent, and no verdict was written.
+
+```text
+exit=0
+candidates: 109632 clusters, 4297274 pairs of at least $50000; 115 already decided by deepseek-ai/DeepSeek-V4-Flash adjudicate_v1
+chosen: 246601
+dry run: nothing sent, nothing written
+wall 381 s, peak memory 20.2 GiB
+```
+
+- **Chosen:** 109,518 clusters, and the 137,083 pairs in the score band (3.2% of the pair candidates).
+- **Scoring:** 17 rounds of 5.3 to 13.8 s, 196 s in all.
+- **Before NEU-3435** this step was stopped unfinished after 2 h 35 min (`docs/spikes/donor-pair-labels.md`, step 5).
