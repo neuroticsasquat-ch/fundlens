@@ -719,11 +719,30 @@ export interface components {
             type: string | null;
         };
         /**
+         * CommitteeBallotMeasure
+         * @description A ballot measure a committee is on a side of, as the committee's page lists it.
+         */
+        CommitteeBallotMeasure: {
+            /** Measure Id */
+            measure_id: string;
+            /** Number */
+            number: number;
+            /**
+             * Side
+             * @enum {string}
+             */
+            side: "support" | "oppose";
+            /** Title */
+            title: string;
+        };
+        /**
          * CommitteeCycle
          * @description `gold.committee_cycle`: a committee's money in one cycle, whom it gave most to, and who
          *     gave most to it.
          */
         CommitteeCycle: {
+            /** Ballot Measures */
+            ballot_measures: components["schemas"]["CommitteeBallotMeasure"][];
             /** Bundled Total */
             bundled_total: number | null;
             /** Communication Cost Total */
@@ -2042,6 +2061,7 @@ export type CandidateBundler = components['schemas']['CandidateBundler'];
 export type CandidateCycle = components['schemas']['CandidateCycle'];
 export type CandidateLoan = components['schemas']['CandidateLoan'];
 export type Committee = components['schemas']['Committee'];
+export type CommitteeBallotMeasure = components['schemas']['CommitteeBallotMeasure'];
 export type CommitteeCycle = components['schemas']['CommitteeCycle'];
 export type CommitteeTopRecipient = components['schemas']['CommitteeTopRecipient'];
 export type Contribution = components['schemas']['Contribution'];

@@ -1,5 +1,8 @@
 import type { HttpHandler } from "msw";
 import type {
+  BallotMeasure,
+  BallotMeasurePageSide,
+  BallotMeasureSummary,
   Candidate,
   CandidateCycle,
   Committee,
@@ -51,6 +54,107 @@ export const MA_CYCLE: StateCycle = {
   source_date,
   ballot_measures: [],
 };
+
+const EMPTY_SIDE: BallotMeasurePageSide = {
+  raised: 0,
+  in_kind: 0,
+  spending: 0,
+  committee_count: 0,
+  committees: [],
+  top_donors: [],
+};
+
+// On both of the cycle's measures, so its money is whole in each.
+const YES_ON_EXAMPLES: BallotMeasurePageSide = {
+  raised: 403,
+  in_kind: 50,
+  spending: 250,
+  committee_count: 1,
+  committees: [
+    { committee_id: "MA-90400", name: "Yes on Examples", raised: 403, in_kind: 50, is_shared: true },
+  ],
+  top_donors: [
+    {
+      rank: 1,
+      kind: "organization",
+      donor_id: null,
+      organization_key: "EXAMPLE WIDGETS",
+      committee_id: null,
+      name: "Example Widgets LLC",
+      amount: 450,
+    },
+  ],
+};
+
+/** The measures by number: one with both sides, and one with nobody against it. */
+export const MA_MEASURES: Record<string, BallotMeasure> = {
+  "1": {
+    measure_id: "MA-2024-question-1",
+    state: "MA",
+    cycle: 2024,
+    number: 1,
+    title: "An Example Measure",
+    election_date: "2024-11-05",
+    support: YES_ON_EXAMPLES,
+    oppose: {
+      raised: 150,
+      in_kind: 0,
+      spending: 0,
+      committee_count: 1,
+      committees: [
+        {
+          committee_id: "MA-90401",
+          name: "No on One Example",
+          raised: 150,
+          in_kind: 0,
+          is_shared: false,
+        },
+      ],
+      top_donors: [
+        {
+          rank: 1,
+          kind: "donor",
+          donor_id: DONOR_IDS.marlowe,
+          organization_key: null,
+          committee_id: null,
+          name: "MARLOWE, AUGUSTINE MR.",
+          amount: 100,
+        },
+        {
+          rank: 2,
+          kind: "committee",
+          donor_id: null,
+          organization_key: null,
+          committee_id: "MA-90100",
+          name: "Examplia Teachers PAC",
+          amount: 40,
+        },
+        {
+          rank: 3,
+          kind: "contributor",
+          donor_id: null,
+          organization_key: null,
+          committee_id: null,
+          name: "Sample, Sam",
+          amount: 10,
+        },
+      ],
+    },
+  },
+  "2": {
+    measure_id: "MA-2024-question-2",
+    state: "MA",
+    cycle: 2024,
+    number: 2,
+    title: "Another Example Measure",
+    election_date: "2024-11-05",
+    support: { ...YES_ON_EXAMPLES, spending: 0 },
+    oppose: { ...EMPTY_SIDE, spending: 60 },
+  },
+};
+
+/** The cycle's list of them, for a `StateCycle` whose build holds them. */
+export const MA_MEASURE_LIST: BallotMeasureSummary[] = Object.values(MA_MEASURES);
 
 const NO_OUTSIDE_SPENDING: OutsideSpending = {
   independent_expenditure: { support: null, oppose: null },
@@ -292,6 +396,7 @@ export const MA_COMMITTEE_CYCLE: CommitteeCycle = {
   ],
   loans: [],
   debts: [],
+  ballot_measures: [],
 };
 
 export const MA_COMMITTEE: Committee = {
@@ -386,6 +491,13 @@ export const massachusettsApi = (): HttpHandler[] => [
     return page
       ? response(200).json(page)
       : response(404).json(problem(404, "Not Found", `No race ${slug}.`));
+  }),
+  http.get("/v1/states/{state}/measures/{cycle}/{number}", ({ params, response }) => {
+    const measure =
+      params.state === "MA" && params.cycle === "2024" ? MA_MEASURES[params.number] : undefined;
+    return measure
+      ? response(200).json(measure)
+      : response(404).json(problem(404, "Not Found", `No ballot measure ${params.number}.`));
   }),
   http.get("/v1/candidates/{candidate_id}", ({ response }) => response(200).json(MA_CANDIDATE)),
   http.get("/v1/committees/{committee_id}", ({ response }) => response(200).json(MA_COMMITTEE)),

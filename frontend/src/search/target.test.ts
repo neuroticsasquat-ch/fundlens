@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SearchResult } from "../api/client";
-import { groupByKind, raceRoute, searchTarget, withPages } from "./target";
+import { groupByKind, raceRoute, searchTarget } from "./target";
 
 const hit = (
   kind: SearchResult["kind"],
@@ -24,6 +24,9 @@ describe("searchTarget", () => {
     expect(searchTarget(hit("committee", "C00800106"))).toBe("/committee/C00800106");
     expect(searchTarget(hit("donor", "d-1"))).toBe("/donor/d-1");
     expect(searchTarget(hit("payee", "6f774ca924cb0a0b"))).toBe("/payee/6f774ca924cb0a0b");
+    expect(
+      searchTarget(hit("ballot_measure", "MA-2024-question-1", "ma/2024/question/1")),
+    ).toBe("/ma/2024/question/1");
   });
 
   it("turns a special race's slug suffix into the query the race route takes", () => {
@@ -38,17 +41,6 @@ describe("searchTarget", () => {
     expect(raceRoute("ma/2024/house/6th-worcester-special")).toBe(
       "/ma/2024/house/6th-worcester-special",
     );
-  });
-});
-
-describe("withPages", () => {
-  it("leaves out ballot measures, which have no page yet, and keeps the order of the rest", () => {
-    const measure = hit("ballot_measure", "MA-2024-question-1", "ma/2024/question/1");
-
-    expect(withPages([hit("donor", "d"), measure, hit("race", "r")]).map(({ id }) => id)).toEqual([
-      "d",
-      "r",
-    ]);
   });
 });
 

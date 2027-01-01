@@ -8,7 +8,7 @@ block at a time. Append to the [Log](#log) at the bottom; never rewrite it.
 load holds 2024 only once 2024 is published.
 
 **What readers see until later milestones:** receipts, without spending, and without donors until [Donors](#donors) is
-done. Every page says so. Ballot measures have no page before NEU-3141, and the pages say so until
+done. Every page says so. Ballot measures are missing, and the pages say so, until
 [Ballot measures](#ballot-measures) is done.
 
 **Not in this runbook:** the weekly run, which since NEU-3133 builds the current cycle of a state that is live
@@ -603,8 +603,7 @@ are rebuilt by hand. **One sitting of about 2 h 30 min**, not on a Sunday.
 5. Do step 4. If today's snapshot was taken already, do it on the next day that is not a Sunday.
 
 After step 4 of these, `states` no longer has `ballot_measure` in what is not loaded: a state has it once every live
-cycle's build does. Each cycle's own pages stop listing ballot measures as not loaded at its publish, though no page
-shows them before NEU-3141.
+cycle's build does. Each cycle's own pages stop listing ballot measures as not loaded at its publish.
 
 After step 5, read the snapshot's tables:
 
@@ -742,6 +741,19 @@ API leaves those rows out, so its lists skip their ranks.
    **Expected:** `purged`; then rank 1, kind `contributor` and 2500000.
 
 Then record the run in the [Log](#log), and the load in [capacity.md](../capacity.md).
+
+## Ballot measure pages
+
+The site's pages (NEU-3141) read what is live already, so nothing is loaded or published. The API's answer for a
+committee gains its `ballot_measures`, and the edge can keep an older answer for a week, whose page then lacks the
+section. Once the API's container runs the merge commit, do step 0, then clear the edge and read a committee:
+
+```bash
+purge
+curl -s https://api.fundlens.org/v1/committees/MA-95507 | jq -c '[.cycles[] | {cycle, ballot_measures}]'
+```
+
+**Expected:** `purged`; then 2026 with none, and 2024 with question 2, `support`.
 
 ## The trial of donors
 
@@ -1166,3 +1178,20 @@ the top donors' without the new `contributor_key`, and no other kind's rows chan
 1,379: 204 people with no donor, $11,846,219.84 in all, came in, and 122 of the 832 donors and 12 of the 447
 organizations fell below their list's 100. First against question 2 of 2024 is now the gift of $2,500,000. The publish
 pruned no silver build.
+
+### 2027-01-01 — A ballot measure's totals checked against OCPF (NEU-3141)
+
+2024's question 2, as live on `https://api.fundlens.org/v1/states/MA/measures/2024/2`, against the committees' figures
+that the state website's API gives (`https://api.ocpf.us/reports/ballotQuestions/byQuestion/2024`), 2023 and
+2024 added up. OCPF also lists 2025, which is in the 2026 cycle: $4,000.00 in kind for 95507 and $49.00 raised by 95518.
+All four are equal to the cent.
+
+| Side | Committee | | OCPF 2023 | OCPF 2024 | fundlens |
+| --- | --- | --- | --- | --- | --- |
+| For | 95507 | Raised | 0.00 | 950,000.00 | 950,000.00 |
+| For | 95507 | In kind | 1,102,713.61 | 14,497,646.88 | 15,600,360.49 |
+| Against | 95518 | Raised | no report | 5,318,258.02 | 5,318,258.02 |
+| Against | 95518 | In kind | no report | 93,763.81 | 93,763.81 |
+
+Both cycles' builds already held the measures, and both already listed them as loaded, so the pages needed no rebuild
+and no publish.

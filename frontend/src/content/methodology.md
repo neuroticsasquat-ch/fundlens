@@ -184,6 +184,33 @@ marks nobody shows no such column: whether they were on the ballot is unknown th
 is every Senate and House race, since OCPF gives no mark for legislators. The marks begin in 2012 for county offices and 2017 for city councils, and cover
 most mayors only from 2021.
 
+### Ballot measures
+
+A ballot measure is a question put to the state's voters. Each has a page with the money for it
+beside the money against it. OCPF lists the committees on each side of each measure, and that list is
+how fundlens knows a committee's side: nothing is inferred from its name. Anyone else who spends on a
+measure files a report that says which one and which side. A town's or a region's own question is not
+in the list, and has no page.
+
+Each side has three figures for the cycle's two years. Money from any other year is left out, and no
+figure is part of another:
+
+- **Raised** is the receipts its committees' own reports give. What one of them gave another on the
+  same side is in both committees' receipts, so it is in the side's figure twice.
+- **In kind** is the goods and services given to those committees, such as staff time. No receipts
+  include them, and they can be the larger figure.
+- **Spent by others** is what anyone but those committees reported spending for or against the
+  measure.
+
+A committee can be on more than one measure, and its receipts do not say which one they are for. Its
+own page lists its measures, and each measure's page marks it as shared and counts all of its money,
+what it was given in kind included, even where OCPF ties some of that to one measure. So measures are never added together, and a shared committee's money was not necessarily spent on the
+measure whose page it is on.
+
+A side's top donors are the people, organizations and committees that gave its committees most, in
+money and in kind together, up to 100 of them. A person whose gifts could not be matched to a donor is there under the
+name reported. One reported in two ways is there twice, and may be there as a donor too.
+
 ### Donors
 
 A Massachusetts gift is given to a donor the way a new federal one is: the same model compares its
@@ -196,7 +223,8 @@ that no federal gift gives.
 A giver is joined only to a donor that looks like one person. The donor's records, with the giver's,
 must hold no more than one middle initial, and a giver spelled in a way not seen before must share a
 first name, last name and ZIP code with one of them. Where that fails, the giver's Massachusetts gifts
-have no donor: they are in no donor's page or total and no list of top donors. They still count in a
+have no donor: they are in no donor's page or total, and in no list of top donors but a ballot
+measure's. They still count in a
 candidate's gift sizes, where each spelling of such a giver counts as one donor. So a person spelled
 two ways is counted twice, and may be under a smaller gift size than all they gave.
 

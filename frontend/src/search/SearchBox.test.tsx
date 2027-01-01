@@ -64,7 +64,7 @@ describe("SearchBox", () => {
     expect(queries).toEqual(["calloway"]);
   });
 
-  it("passes over a ballot measure, which has no page, and opens the hit after it", async () => {
+  it("opens a ballot measure, the best hit, on Enter", async () => {
     const measure: SearchResult = {
       kind: "ballot_measure",
       id: "MA-2024-question-1",
@@ -78,11 +78,10 @@ describe("SearchBox", () => {
     });
 
     await type("maryland");
-    await screen.findByRole("option", { name: /OKAFOR FOR MARYLAND/ });
-    expect(screen.queryByText(/Question 1/)).not.toBeInTheDocument();
+    await screen.findByRole("option", { name: "2024 MA Question 1: Calloway" });
     key("Enter");
 
-    expect(router.state.location.pathname).toBe("/committee/C00800103");
+    expect(router.state.location.pathname).toBe("/ma/2024/question/1");
   });
 
   it("groups hits by kind, races first, with the aliases and an all-results option", async () => {
