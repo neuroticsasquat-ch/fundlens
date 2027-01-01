@@ -118,7 +118,7 @@ Regulator: the Office of Campaign and Political Finance (OCPF). Measured on 2026
 |---|---|---|
 | `reports` | `https://ocpf2.blob.core.windows.net/downloads/data2/ocpf-<yyyy>-reports.zip`, 2002–, rebuilt nightly | `reports.txt` (one row per report, with its totals) and `report-items.txt` (every item). 2024: 42,835 reports, 535,058 items, 19.0 MB |
 | `filers` | `…/data2/ocpf-filers.zip` | Every filer, as it stands today: 10,227 |
-| `outside_spending` | `…/data2/independent-spending-report-data.zip` | Reports by spenders that are not registered committees: 2,990 reports, 14,062 items, 2006– |
+| `outside_spending` | `…/data2/independent-spending-report-data.zip` | Reports of independent and other outside spending, by spenders with no account of their own and by some bank-reported committees (8 of the 17 names in the 2024 cycle): 2,990 reports, 14,062 items, 2006– |
 | `ballot_measures` | `https://api.ocpf.us/reports/ballotQuestions/byQuestion/<yyyy>` | Each state question with its supporting and opposing committees, 2006– |
 | `ballot_flags` | `https://api.ocpf.us/reports/…?onBallot=true`: `statewide/ytd/<y>`, `county/ytd/<y>`, `mayoral/depository/<y>`, `cc/ytd/<y>` | Filers on the ballot that year |
 | `special_elections` | `https://api.ocpf.us/reports/specialelections/<yyyy>` | Each special election's office, district code and dates. Entries found from 2010; none for 2004 |
@@ -138,7 +138,7 @@ Regulator: the Office of Campaign and Political Finance (OCPF). Measured on 2026
 | `contribution` | Items 201, 401; 206 and 332 as self-funding; less 305, a deposit report's refund of a card gift | A 201 or 401 in the candidate's own name is self-funding (2024: 232 deposit items, $111,391.57). A 332 names the shop the candidate paid, so its giver is the candidate |
 | `committee_transfer` | 202, 402, 209 | `Related_CPF_ID` names the giver on 3,665 of 2024's 4,967 items 202. One without it is a committee by name match, else an organization (2024: 140 and 1,160 of 1,302, and two on bank reports, NEU-3127). A 305 with no first name is read the same way |
 | `organization_receipt` | 203, 211, 403, 405 | ADR-0011 |
-| `operating_expenditure` | 311 from bank reports; 301–304, 307, 308, 310, 314, 316, 317 and 320 from periodic reports | Payee is `Clarified_Name` where filled (15,273 of 61,088 items 311), else `Name` |
+| `operating_expenditure` | 311 from bank reports (70, 71, 72); 301–304, 307, 308, 310, 314, 316, 317, 319 and 320 from periodic reports (10, 15, 36, 37, 40–52) | Payee is `Clarified_Name` where filled (15,273 of 61,088 items 311), else `Name`. Purpose is `Clarified_Purpose` where filled (46,811), else `Description`. Own money moved and independent expenditures are kept and not counted (§9, NEU-3142) |
 | `independent_expenditure` | 315; `outside_spending` type IE | §9 |
 | `electioneering_communication` | `outside_spending` type EC | §9 |
 | `reported_total` | Report totals: 11, 12 and 14, and the bank reports of the months none of them covers; periodic reports summed for everyone else | Periodic reports cover consecutive periods and do not overlap, but an IEPAC's year-end (36, 37) holds its 7-day and 24-hour reports (64), which count only until it is filed. External activity reports (13) are not added: their money is paid into the account later (NEU-3128) |
@@ -149,6 +149,8 @@ Never counted as money:
 - Sub-items (312, 318, 351, 354, 951, 952) and the reports that hold only them (63, 65, 66, 80, 90). As in EFD §5.2, the parent counts.
 - Anything on a bank report typed as a gift: three items in 2023–2026, each a payment the filer made.
 - Bank credits (801), savings activity (207, 7xx) and liabilities (5xx).
+- An initial report's (10) item that the filer's bank reports list too, at the same amount within a week: all of them, in 2023–2026 (NEU-3142).
+- Items 301–320 on an account's own reports (11, 12, 14): its bank reports already hold its whole spending. The same goes for card fees (319) on a deposit report (60), which never reached the bank.
 - Interest and other non-contribution receipts (204, 205) are in the reported total and in no gift total.
 - What a candidate paid out of pocket as a loan (331), a loan forgiven (404, 406) and a segregated fund's receipts (230). A loan forgiven was a receipt when it was lent (2024's largest, DoorDash's, are items 211), except one lent as a 331.
 
@@ -242,9 +244,23 @@ Ballot measure committees reported $47.5M of receipts in 2024, more than the $35
 
 ## 9. Spending and outside spending
 
-- Spending reuses EFD §5: the categories, payee keys and payee pages. A payee's page lists committees of every jurisdiction, with its total split by jurisdiction. Bank-reported descriptions are terse, so the classifier is measured on them first. A name that is a bank's or a withdrawal, not a payee's, joins `payee_no_page`.
+- Spending reuses EFD §5: the categories, payee keys and payee pages. A payee's page lists committees of every jurisdiction, with its total split by jurisdiction. The rules below were measured on 2024 ([ma-spending-2024.md](../measurements/ma-spending-2024.md), NEU-3142), which gives each pattern in full.
+- **Record types counted**: §5's `operating_expenditure` row. In 2024 that is 66,766 payments and $80,396,098.90. A loan repaid is among them ($15.8M, mostly ballot question committees'), and so is a contribution to another committee: the FEC files those apart, so a page that compares the two says so.
+- **Own money moved is not spending.** A bank item 311 whose wording says it went into the committee's savings, a money market account or a certificate of deposit, or to its new bank account, has `counted` false: $4,205,357 in 2024, 11.8% of bank dollars. Wording that also names a loan, gift, refund, fee or federal account stays counted. The reported total includes these moves, so a page can show less spent than reported.
+- **An independent expenditure is counted once, as one.** A bank-reported committee's is in its bank items 311 and again in `outside_spending`. The bank item has `counted` false when its wording says it is one, or when it is `media`, `digital`, `mail`, `field` or `polling_research` and its amount is that of an item or a total on the committee's own IE or EC report, filed from 60 days before the payment to 30 after. A gift to an IE PAC stays counted. That finds $499,632 in the 2024 cycle, against $500,932 those committees reported. Those reports give no filer number, so `independent_expenditure` too takes the committee from a number in the spender's name, or from the name.
+- **Category**, first that applies:
+  1. The record type: 302 (bank fee), 303 (contribution to a committee), 310 (candidate loan repaid) and 319 (merchant fee) are `transfers_fees`.
+  2. `Clarified_Purpose`, then `Description` where that places nothing. Each is read by Massachusetts' corrections (a rally is `events`, a gift to an IE PAC `transfers_fees`, a newspaper subscription `administrative`, `SEE CREDIT CARD REPORT` `credit_card`), then EFD §5.3's rules, then Massachusetts' additions.
+  3. A payee named as a committee: `transfers_fees`.
+  4. `other`.
+
+  `category_source` is `purpose_rule` for the first three and `unclassified` for the last, so it takes no new value.
+
+  The additions are Massachusetts' own, so no federal figure moves. They place 96.3% of 2024's dollars, against 85.4% for the federal rules alone, and 91.1% to 93.6% in 2023, 2025 and 2026. On 194 payments drawn from 2025 and 2026 they agreed with the label on 83% (federal: 65%); a model wrote both the rules and the labels. The rest of 2024, $3.0M, is mostly single wordings, and $0.7M of it says nothing. A separate set of categories for states was rejected: the 15 hold.
+- **Payee names.** The bank's wording around a name (`POS PURCHASE`, `SQ *`, `US CARD PURCHASE`) is taken off before the key is made. **A name made only of the bank's words has no payee key**, so no page: a service, statement, maintenance, monthly, wire, inactivity or overdraft fee; a withdrawal, debit, transfer or returned check; `ONLINE`, `NA`, `ILLEGIBLE`. They vary with dates, so they are a pattern and not entries in `payee_no_page`. A bank named as itself is the payee of its fee or card bill and keeps its page: `payee_no_page` is shared with the federal payees.
+- **A person paid** has no page (EFD §5.4). OCPF writes `FIRST LAST` and gives bank payments no first name apart, so EFD's comma rule reads 2,949 of 2024's 2,980 such payments as firms'. Here `payee_is_person` is true when `First_Name` is filled, or when the name has no firm's word and matches the names of OCPF's individual givers (items 201 of the cycle's two years). It reads 92% of known people as people, and 0.2% of the organizations and committees that give; firms paid were not tested.
 - An IEPAC's item 315 names its candidate (`Related_CPF_ID` on all 351 in 2024) and its side. Items by other spenders name theirs by id on 1,439 of 1,629 in 2014 and on all but 4 since. None of the 6,983 items before 2014 has one. An item with no candidate id counts for its spender and in the cycle's total, and in no race; the page says so. Names are not matched to candidates.
-- **A spender with no filer number**: 2,987 of the 2,990 reports by spenders that are not registered committees give none, under about 200 names. Such a spender is grouped by its organization key, exactly, as payees are (ADR-0012), with the id `MA-x<first 12 hex characters of the key's SHA-256>` and a page like any non-committee spender's.
+- **A spender with no filer number**: 2,987 of the 2,990 `outside_spending` reports give none, under about 200 names. One that is a registered committee is that committee, found as above. Any other is grouped by its organization key, exactly, as payees are (ADR-0012), with the id `MA-x<first 12 hex characters of the key's SHA-256>` and a page like any non-committee spender's.
 - The kinds are EFD §6's. Massachusetts has no communication cost or party coordinated kind, so those are absent, not zero.
 
 ## 10. History
@@ -257,6 +273,7 @@ Ballot measure committees reported $47.5M of receipts in 2024, more than the $35
 |---|---|---|
 | Federal data is untouched | Rebuild federal gold on the new layout from the live builds; every table equals live gold's, the added columns aside | By hand, in the foundation's own tickets. No waiting |
 | A committee's items match its reported total | Silver check: within 1% for at least 85% of the bank-reported committees with a deposit report, and within 1% over all of them. The 2024 cycle gives 89.0% and 0.06%, and 2026's 88.4% and 0.05%, judged as §5 says, which allows 10% overall until the cycle's first year is settled | Asserted by the pipeline in every build |
+| An account's payments match its year-end report | Silver check: bank items 311, own money and independent expenditures among them, within $1 of the year-end report's (11) spending at 95% of accounts or more. It was 1,169 of 1,181 in 2024, 1,255 of 1,270 in 2023 and 1,243 of 1,256 in 2025 (NEU-3142). A year with no year-end report is not judged | Asserted by the pipeline in every build |
 | A dollar is counted once | Silver checks: no item in two tables; none from a type 61 or sub-item report | Asserted by the pipeline in every build |
 | Measure totals | Each committee's receipts against the API's figure, to the cent, where both are as of the same report (§7) | Asserted by the pipeline in every build |
 | Donor joins | §8's sample | One sitting, before the publish that joins them |
