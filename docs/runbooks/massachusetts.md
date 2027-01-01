@@ -1157,3 +1157,12 @@ Load 22m35s, peak 32.58 GiB, free disk 726 → 646 GiB. `compare-gold` took 10m1
 ballot measure tables `only in gold_build`. They hold 14 measures, 37 committees and 1,309 top donors (832 people, 447
 organizations, 30 committees). Question 2 of 2024 has the expected figures. The publish pruned one silver build of
 2026, the one before the live one: the build it replaced was the same one, so none older was kept.
+
+### 2027-01-01 — Ballot measure givers with no donor live (NEU-3458)
+
+*Ballot measure givers with no donor*, steps 1 to 6, on `88a2871`: 2026's live build (`20261231T190348Z`) loaded again
+and published. Load 24m40s, peak 32.36 GiB, free disk 753 → 690 GiB. `compare-gold` took 10m23s: the 35 tables equal,
+the top donors' without the new `contributor_key`, and no other kind's rows changed. The top donors went from 1,309 to
+1,379: 204 people with no donor, $11,846,219.84 in all, came in, and 122 of the 832 donors and 12 of the 447
+organizations fell below their list's 100. First against question 2 of 2024 is now the gift of $2,500,000. The publish
+pruned no silver build.

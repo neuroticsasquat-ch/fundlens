@@ -281,7 +281,7 @@
         "type": "object"
       },
       "BallotMeasureTopDonor": {
-        "description": "`gold.ballot_measure_top_donor`: one of the 100 who gave most to a side's committees, gifts\nin kind included. Which of the three ids it has is by its `kind`.",
+        "description": "`gold.ballot_measure_top_donor`: one of the 100 who gave most to a side's committees, gifts\nin kind included. Which of the three ids it has is by its `kind`. A `contributor` has none, only\na name: a person whose gifts could not be matched to a donor. One person under two spellings or\nZIP codes has a row for each, and may have a `donor` row too, so two rows are not always two\npeople.",
         "properties": {
           "amount": {
             "title": "Amount",
@@ -312,6 +312,7 @@
           "kind": {
             "enum": [
               "donor",
+              "contributor",
               "organization",
               "committee"
             ],

@@ -537,7 +537,10 @@ export interface components {
         /**
          * BallotMeasureTopDonor
          * @description `gold.ballot_measure_top_donor`: one of the 100 who gave most to a side's committees, gifts
-         *     in kind included. Which of the three ids it has is by its `kind`.
+         *     in kind included. Which of the three ids it has is by its `kind`. A `contributor` has none, only
+         *     a name: a person whose gifts could not be matched to a donor. One person under two spellings or
+         *     ZIP codes has a row for each, and may have a `donor` row too, so two rows are not always two
+         *     people.
          */
         BallotMeasureTopDonor: {
             /** Amount */
@@ -550,7 +553,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "donor" | "organization" | "committee";
+            kind: "donor" | "contributor" | "organization" | "committee";
             /** Name */
             name: string | null;
             /** Organization Key */
