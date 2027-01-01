@@ -1570,6 +1570,19 @@ def test_a_measure_nobody_opposes_has_an_empty_side_at_0(ma_client: TestClient) 
     )
 
 
+def test_a_committee_lists_the_measures_it_is_on_with_its_side(ma_client: TestClient) -> None:
+    def measures(committee_id: str) -> Any:
+        [cycle] = answer(ma_client, f"/v1/committees/{committee_id}")["cycles"]
+        return cycle["ballot_measures"]
+
+    def on(measure: dict[str, Any], side: str) -> dict[str, Any]:
+        return {name: measure[name] for name in ("measure_id", "number", "title")} | {"side": side}
+
+    assert measures("MA-90400") == [on(MEASURE_1, "support"), on(MEASURE_2, "support")]
+    assert measures("MA-90401") == [on(MEASURE_1, "oppose")]
+    assert measures("MA-90001") == []
+
+
 def test_a_measures_donors_of_each_kind_have_their_own_id_and_an_unfiled_committee_no_figures(
     live_state: tuple[str, TestClient],
 ) -> None:

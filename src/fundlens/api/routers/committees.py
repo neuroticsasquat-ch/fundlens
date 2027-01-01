@@ -17,6 +17,7 @@ from fundlens.api.loans import LOAN_COLUMNS, read_loans
 from fundlens.api.reported import pop_reported, reported_columns
 from fundlens.api.schemas import (
     Committee,
+    CommitteeBallotMeasure,
     CommitteeCycle,
     CommitteeTopRecipient,
     ContributionPage,
@@ -110,6 +111,16 @@ def get_committee(conn: Conn, committee_id: str) -> Committee:
     debts: defaultdict[int, list[Debt]] = defaultdict(list)
     for row in debt_rows:
         debts[row.pop("cycle")].append(Debt(**row))
+    measures = conn.cursor(row_factory=dict_row).execute(
+        "SELECT listed.cycle, measure_id, measure.number, measure.title, listed.side"
+        " FROM gold.ballot_measure_committee AS listed"
+        " JOIN gold.ballot_measure AS measure USING (measure_id)"
+        " WHERE listed.committee_id = %s ORDER BY listed.cycle, measure.number",
+        (committee_id,),
+    )
+    ballot_measures: defaultdict[int, list[CommitteeBallotMeasure]] = defaultdict(list)
+    for row in measures:
+        ballot_measures[row.pop("cycle")].append(CommitteeBallotMeasure(**row))
     cycles = (
         conn.cursor(row_factory=dict_row)
         .execute(
@@ -146,6 +157,7 @@ def get_committee(conn: Conn, committee_id: str) -> Committee:
                 top_organizations=top_organizations[row["cycle"]],
                 loans=loans[row["cycle"]],
                 debts=debts[row["cycle"]],
+                ballot_measures=ballot_measures[row["cycle"]],
             )
             for row in cycles
             # Popped first, so `row` holds no `reported_*` column when it is spread.

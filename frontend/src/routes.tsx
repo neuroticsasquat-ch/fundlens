@@ -11,6 +11,7 @@ import PayeePage from "./pages/PayeePage";
 import RacePage from "./pages/RacePage";
 import SearchPage from "./pages/SearchPage";
 import StateCyclePage from "./pages/StateCyclePage";
+import StateMeasurePage from "./pages/StateMeasurePage";
 import StatePage from "./pages/StatePage";
 import StateRacePage from "./pages/StateRacePage";
 import Layout from "./shell/Layout";
@@ -69,6 +70,13 @@ export const routes: RouteObject[] = [
       {
         path: "/:state/:cycle",
         element: <StateCyclePage />,
+        handle: { cycle: routeCycle, cycleTarget: stateCycle } satisfies CycleHandle,
+      },
+      {
+        // Ranks above the race below. Another cycle's question of that number is another question,
+        // so switching cycle goes to the cycle's page.
+        path: "/:state/:cycle/question/:number",
+        element: <StateMeasurePage />,
         handle: { cycle: routeCycle, cycleTarget: stateCycle } satisfies CycleHandle,
       },
       {

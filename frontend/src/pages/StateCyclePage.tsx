@@ -1,12 +1,15 @@
 import { Anchor, Stack, Text, Title } from "@mantine/core";
 import { Link, useParams } from "react-router";
 import { $api } from "../api/client";
-import type { State, StateOfficeRaces, StateRaceSummary } from "../api/client";
+import type { BallotMeasureSummary, State, StateOfficeRaces, StateRaceSummary } from "../api/client";
 import { columnsWithFigures } from "../components/columns";
 import { CycleCoverageNote } from "../components/CoverageNote";
+import DataTable from "../components/DataTable";
+import type { Column } from "../components/DataTable";
 import QueryStatus from "../components/QueryStatus";
-import { count, moneyCompact } from "../components/format";
+import { count, money, moneyCompact, reportedMoney } from "../components/format";
 import { usePageTitle } from "../components/usePageTitle";
+import { measureName, measurePath, SIDES } from "../domain/ballotMeasures";
 import { statePath } from "../domain/jurisdictions";
 import { stateOfficeLabel, stateOfficeSegment, stateRaceLabel } from "../domain/states";
 import { parseCycle } from "../shell/cycleTarget";
@@ -18,7 +21,7 @@ import StateRoute from "./StateRoute";
 
 const COLUMNS = raceColumns<StateRaceSummary>((race) => stateRaceLabel(race.slug));
 
-/** `/ma/:cycle`: every race of a state's cycle, by office, the local ones last. */
+/** `/ma/:cycle`: a state's cycle, its ballot measures and then every race, the local ones last. */
 function StateCyclePage() {
   const cycle = parseCycle(useParams().cycle);
   if (cycle === undefined) return <NotFound />;
@@ -35,7 +38,7 @@ function StateCycleIndex({ state, cycle }: { state: State; cycle: number }) {
   const path = { params: { path: { state: state.code, cycle } } };
   const summary = $api.useQuery("get", "/v1/states/{state}/cycles/{cycle}", path);
   const races = $api.useQuery("get", "/v1/states/{state}/cycles/{cycle}/races", path);
-  // Once both have answered: the summary's note goes in above the races.
+  // Once both have answered: the summary's note and measures go in above the races.
   useScrollToHash(races.data !== undefined && !summary.isPending);
 
   return (
@@ -64,11 +67,60 @@ function StateCycleIndex({ state, cycle }: { state: State; cycle: number }) {
         {(offices) => (
           <>
             <CycleCoverageNote jurisdiction={state.code} cycle={cycle} />
+            {!!summary.data?.ballot_measures.length && (
+              <Measures state={state.code} measures={summary.data.ballot_measures} />
+            )}
             <Offices offices={offices} />
           </>
         )}
       </QueryStatus>
     </Stack>
+  );
+}
+
+/** Each measure's money, a pair of columns to a side: neither figure says much without the other. */
+const measureColumns = (state: string): Column<BallotMeasureSummary>[] => [
+  {
+    key: "measure",
+    header: "Measure",
+    render: (measure) => (
+      <Anchor component={Link} to={measurePath(state, measure.cycle, measure.number)}>
+        {measureName(measure)}
+      </Anchor>
+    ),
+  },
+  ...SIDES.flatMap(({ side, word }): Column<BallotMeasureSummary>[] => [
+    {
+      key: `raised-${side}`,
+      header: `Raised ${word}`,
+      align: "right",
+      render: (measure) => reportedMoney(measure[side].raised),
+      sortValue: (measure) => measure[side].raised,
+    },
+    {
+      key: `in-kind-${side}`,
+      header: `In kind ${word}`,
+      align: "right",
+      render: (measure) => money(measure[side].in_kind),
+      sortValue: (measure) => measure[side].in_kind,
+    },
+  ]),
+];
+
+function Measures({ state, measures }: { state: string; measures: BallotMeasureSummary[] }) {
+  const columns = columnsWithFigures(measureColumns(state), measures);
+  return (
+    <section aria-labelledby="ballot-measures">
+      <Title order={2} id="ballot-measures" mb="sm">
+        Ballot measures
+      </Title>
+      <DataTable columns={columns} rows={measures} rowKey={(measure) => measure.measure_id} />
+      <Text c="dimmed" size="sm" mt="sm">
+        Raised: the receipts of the committees on that side. In kind: goods and services given to
+        them, which their receipts leave out. A committee on more than one measure is counted whole
+        on each, so measures do not add up.
+      </Text>
+    </section>
   );
 }
 

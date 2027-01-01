@@ -642,6 +642,16 @@ class Sponsor(BaseModel):
     name: str | None
 
 
+class CommitteeBallotMeasure(BaseModel):
+    """A ballot measure a committee is on a side of, as the committee's page lists it."""
+
+    measure_id: str
+    # Its number on the ballot, and so its page: `/v1/states/{state}/measures/{cycle}/{number}`.
+    number: int
+    title: str
+    side: Literal["support", "oppose"]
+
+
 class CommitteeCycle(BaseModel):
     """`gold.committee_cycle`: a committee's money in one cycle, whom it gave most to, and who
     gave most to it."""
@@ -715,6 +725,9 @@ class CommitteeCycle(BaseModel):
     # What it owes (every-FEC-dollar spec §9), the largest balance owed first, as filed and in no
     # total. Empty with none, before 2008, or on a build that lacks them.
     debts: list[Debt]
+    # The ballot measures it is for or against, by number (state foundation spec §7). Its money is
+    # whole in each one's figures. Empty for every federal committee.
+    ballot_measures: list[CommitteeBallotMeasure]
 
 
 class Committee(BaseModel):

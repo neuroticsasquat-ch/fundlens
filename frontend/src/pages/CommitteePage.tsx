@@ -2,7 +2,12 @@ import { Anchor, Badge, Group, Stack, Tabs, Text, Title } from "@mantine/core";
 import { useMemo } from "react";
 import { Link, useParams } from "react-router";
 import { $api } from "../api/client";
-import type { Committee, CommitteeCycle, TopOrganization } from "../api/client";
+import type {
+  Committee,
+  CommitteeBallotMeasure,
+  CommitteeCycle,
+  TopOrganization,
+} from "../api/client";
 import { CONTRIBUTION_PAGES, INDEPENDENT_EXPENDITURE_PAGES } from "../api/contributions";
 import { columnsWithFigures } from "../components/columns";
 import ContributionsTable from "../components/ContributionsTable";
@@ -13,9 +18,11 @@ import IndependentExpendituresTable from "../components/IndependentExpendituresT
 import LoansTable from "../components/LoansTable";
 import type { Column } from "../components/DataTable";
 import QueryStatus from "../components/QueryStatus";
+import SideBadge from "../components/SideBadge";
 import TopDonors from "../components/TopDonors";
 import { count, money } from "../components/format";
 import { usePageTitle } from "../components/usePageTitle";
+import { measureName, measurePath } from "../domain/ballotMeasures";
 import { committeeDesignation, committeeType } from "../domain/committees";
 import { FEDERAL, regulator, regulatorId } from "../domain/jurisdictions";
 import { stateName } from "../domain/states";
@@ -231,6 +238,45 @@ function CycleRole({ shown }: { shown: CommitteeCycle }) {
   );
 }
 
+/**
+ * The ballot measures a state's committee is on in the cycle, each with its side and linked to its
+ * page (state foundation spec §7); nothing for a committee on none.
+ */
+function BallotMeasures({
+  jurisdiction,
+  cycle,
+  measures,
+}: {
+  jurisdiction: string;
+  cycle: number;
+  measures: CommitteeBallotMeasure[];
+}) {
+  if (measures.length === 0) return null;
+  return (
+    <section aria-labelledby="ballot-measures">
+      <Title order={3} id="ballot-measures" mb="sm">
+        Ballot measures
+      </Title>
+      <Stack gap="xs">
+        {measures.map((measure) => (
+          <Group key={measure.measure_id} gap="xs" wrap="nowrap" align="baseline">
+            <SideBadge side={measure.side} />
+            <Anchor component={Link} to={measurePath(jurisdiction, cycle, measure.number)}>
+              {measureName(measure)}
+            </Anchor>
+          </Group>
+        ))}
+        {measures.length > 1 && (
+          <Text c="dimmed" size="sm">
+            The committee&apos;s money is counted whole on each measure&apos;s page: its receipts do
+            not say which one they are for.
+          </Text>
+        )}
+      </Stack>
+    </section>
+  );
+}
+
 /** Whether a figure is any money: neither 0 nor null, a kind a state has not loaded. */
 const isMoney = (amount: number | null) => (amount ?? 0) !== 0;
 
@@ -379,6 +425,12 @@ function CommitteeDetail({ committee }: { committee: Committee }) {
           <Stack gap="lg">
             <CycleHeading cycles={cycles} cycle={shown.cycle} onChange={showCycle} />
             <CycleRole shown={shown} />
+            <BallotMeasures
+              jurisdiction={jurisdiction}
+              cycle={shown.cycle}
+              // An answer cached from before the API had the field lacks it, for up to a week.
+              measures={shown.ballot_measures ?? []}
+            />
             <ReportedPanel
               jurisdiction={jurisdiction}
               cycle={shown.cycle}

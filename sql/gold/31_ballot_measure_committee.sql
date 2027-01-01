@@ -13,7 +13,8 @@
 -- for a source that is not, and, as raised is, for a committee that has filed nothing.
 --
 -- is_shared says the committee is on another measure of the cycle too. Its money is then whole in
--- each one's figures: no filing splits it, and no figure adds measures together.
+-- each one's figures, since its receipts are not split by measure (OCPF ties some spending and gifts
+-- in kind to one), and no figure adds measures together.
 CREATE TABLE ballot_measure_committee AS
 WITH in_kind AS (
     SELECT cycle, committee_id, sum(amount) AS amount

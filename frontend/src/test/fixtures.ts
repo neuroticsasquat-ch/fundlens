@@ -713,6 +713,7 @@ const committeeCycle = (cycle: Partial<CommitteeCycle>): CommitteeCycle => ({
   top_organizations: [],
   loans: [],
   debts: [],
+  ballot_measures: [],
   ...cycle,
 });
 

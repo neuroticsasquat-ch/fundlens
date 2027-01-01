@@ -1054,9 +1054,49 @@
         "title": "Committee",
         "type": "object"
       },
+      "CommitteeBallotMeasure": {
+        "description": "A ballot measure a committee is on a side of, as the committee's page lists it.",
+        "properties": {
+          "measure_id": {
+            "title": "Measure Id",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "side": {
+            "enum": [
+              "support",
+              "oppose"
+            ],
+            "title": "Side",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "measure_id",
+          "number",
+          "title",
+          "side"
+        ],
+        "title": "CommitteeBallotMeasure",
+        "type": "object"
+      },
       "CommitteeCycle": {
         "description": "`gold.committee_cycle`: a committee's money in one cycle, whom it gave most to, and who\ngave most to it.",
         "properties": {
+          "ballot_measures": {
+            "items": {
+              "$ref": "#/components/schemas/CommitteeBallotMeasure"
+            },
+            "title": "Ballot Measures",
+            "type": "array"
+          },
           "bundled_total": {
             "anyOf": [
               {
@@ -1327,7 +1367,8 @@
           "top_donors",
           "top_organizations",
           "loans",
-          "debts"
+          "debts",
+          "ballot_measures"
         ],
         "title": "CommitteeCycle",
         "type": "object"

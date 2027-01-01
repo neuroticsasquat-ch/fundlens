@@ -13,13 +13,6 @@ export function raceRoute(slug: string): string {
 }
 
 /**
- * The hits whose page the site has: every one but a ballot measure's, whose page is NEU-3141's. Drop
- * this, and its uses, there.
- */
-export const withPages = (results: SearchResult[]): SearchResult[] =>
-  results.filter(({ kind }) => kind !== "ballot_measure");
-
-/**
  * The route a search hit opens. A race's `aliases` is its slug, and a ballot measure's
  * its path (`gold.search_entity`).
  */

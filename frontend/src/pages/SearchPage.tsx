@@ -5,7 +5,7 @@ import QueryStatus from "../components/QueryStatus";
 import { useNoindex } from "../components/useNoindex";
 import { usePageTitle } from "../components/usePageTitle";
 import { MIN_QUERY } from "../search/SearchBox";
-import { groupByKind, searchAliases, searchTarget, withPages } from "../search/target";
+import { groupByKind, searchAliases, searchTarget } from "../search/target";
 import PaidByCommittees from "./PaidByCommittees";
 
 /**
@@ -22,7 +22,7 @@ function SearchPage() {
     "get",
     "/v1/search",
     { params: { query: { q } } },
-    { enabled, select: withPages },
+    { enabled },
   );
   const lookup = $api.useQuery(
     "get",
