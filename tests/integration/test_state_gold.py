@@ -912,6 +912,32 @@ def test_massachusetts_leaves_every_federal_table_as_it_was(ma_gold: str, tmp_pa
     assert result.exit_code == 0, result.output
 
 
+def test_a_states_held_out_table_is_read_as_no_rows(staged_ma: Snapshot, ma_gold: str) -> None:
+    """Massachusetts' build holds `operating_expenditure` (NEU-3143), which nothing shows until
+    NEU-3144: gold has no spending of its committees and its coverage does not list the table."""
+    partition = paths.silver_partition("operating_expenditure", ma.CYCLE, ma.BUILD, "MA")
+    [(held,)] = duckdb.execute(
+        "SELECT count(*) FROM read_parquet(?)",
+        [str(paths.local_path(staged_ma.data_dir, partition) / "*.parquet")],
+    ).fetchall()
+    assert held > 0
+    assert paths.STATE_HELD_OUT == {"operating_expenditure"}
+
+    for table, where in (
+        ("committee_spending_category", "committee_id LIKE 'MA-%'"),
+        ("committee_top_payee", "committee_id LIKE 'MA-%'"),
+        ("payee_cycle", "jurisdiction = 'MA'"),
+        ("payee_top_payer", "committee_id LIKE 'MA-%'"),
+        ("payee_lookup", "committee_id LIKE 'MA-%'"),
+        ("committee_cycle", "committee_id LIKE 'MA-%' AND total_operating_expenditures <> 0"),
+    ):
+        assert rows(ma_gold, f"SELECT * FROM gold_build.{table} WHERE {where}") == [], table
+    [meta] = rows(ma_gold, "SELECT jurisdictions FROM gold_build.meta")
+    tables = meta["jurisdictions"]["MA"][str(ma.CYCLE)]["tables"]
+    assert "contribution" in tables
+    assert not paths.STATE_HELD_OUT & set(tables)
+
+
 # A donor of `XX` alone, and a federal donor's gifts there: more than any spelling of theirs has.
 STATE_ONLY_DONOR = 900_000_001
 JOINED_GIFTS = (Decimal(50_000), Decimal(25))
@@ -1797,6 +1823,7 @@ def test_a_state_committees_and_candidates_gifts_page_from_the_states_silver(
 
 
 def test_a_state_committees_spending_not_loaded_is_an_empty_page(ma_client: TestClient) -> None:
+    """The build holds no independent expenditures, and its payments of MA-90001 are held out."""
     for kind in ("independent-expenditures", "expenditures"):
         page = answer(ma_client, f"/v1/committees/MA-90001/{kind}", cycle=2024)
         assert page == {"expenditures": [], "next_cursor": None}, kind

@@ -34,7 +34,8 @@ Any other table a federal build lacks fails the load, a state-only one aside
 (`paths.STATE_ONLY`), which reads as empty in the same way.
 
 A state's build may lack any table it has no model for, which its `transformed` marker does not
-name; it reads as having no rows, as a backfill-pending one does.
+name; it reads as having no rows, as a backfill-pending one does. So does a held-out table
+(`paths.STATE_HELD_OUT`, CONTEXT.md), which a state's build holds and nothing shows yet.
 """
 
 import csv
@@ -228,7 +229,8 @@ def _require_inputs(
     what the build holds, never the cache. With nothing under its prefix in R2, a backfill-pending
     table (`paths.BACKFILL_PENDING`) is left out, and so are a state-only one (`paths.STATE_ONLY`)
     of a federal build and a table a state's transform did not write, by its marker: the cycle
-    reads as having no rows of it.
+    reads as having no rows of it. A held-out table (`paths.STATE_HELD_OUT`) of a state's build is
+    left out whatever R2 has.
     Raises `FileNotFoundError` naming the table and the command that writes it when R2 lacks any
     other table's partition, when a partition holds no Parquet, or when its donor_id rewrite died
     part way.
@@ -245,6 +247,11 @@ def _require_inputs(
         )
     local_dirs: dict[SilverTable, Path] = {}
     for table, command in INPUTS.items():
+        if not federal and table in paths.STATE_HELD_OUT:
+            log.info(
+                "silver %s of build %s of %s is held out: read as no rows", table, build_id, of
+            )
+            continue
         prefix = paths.silver_partition(table, cycle, build_id, jurisdiction)
         keys = store.list_keys(prefix + "/")
         optional = (

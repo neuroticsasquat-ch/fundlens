@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://data.fundlens.org/v1/schema/operating_expenditure.json",
   "title": "operating_expenditure",
-  "description": "One operating expenditure: a payment a committee itemized on its FEC report (Schedule B), from the FEC's operating expenditures file (`oppexp`, from 2004), counted or not. Sum only rows where `counted` is true: a sub-item (a card bill's charges, a reimbursement's receipts) is kept beside the payment it itemizes and never added to it. Spending, never a contribution: never add it to `contribution` or any other receipt amount. Payees are grouped by `payee_key`, a normalized name, never resolved. Partitioned by cycle.",
+  "description": "One operating expenditure: a payment a committee itemized on its FEC report (Schedule B), from the FEC's operating expenditures file (`oppexp`, from 2004), counted or not. Sum only rows where `counted` is true: a sub-item (a card bill's charges, a reimbursement's receipts) is kept beside the payment it itemizes and never added to it. A state's rows are its regulator's payments, a bank's list of an account's debits among them, and hold no sub-items. Spending, never a contribution: never add it to `contribution` or any other receipt amount. Payees are grouped by `payee_key`, a normalized name, never resolved. Partitioned by cycle.",
   "x-key": [
     "cycle",
     "source",
@@ -67,7 +67,7 @@
       "x-duckdb-type": "VARCHAR"
     },
     "payee_key": {
-      "description": "The payee's name normalized as an organization's is, its legal form stripped and its alias applied: rows sharing it are one payee's. A normalized name, not an id. Null for a row with no name.",
+      "description": "The payee's name normalized as an organization's is, its legal form stripped and its alias applied: rows sharing it are one payee's. A normalized name, not an id. Null for a row with no name. On a state's row a bank's wording around the name (`POS PURCHASE`) is taken off first, and a name of nothing else (`SERVICE CHARGE`) gives null.",
       "type": [
         "string",
         "null"
@@ -99,7 +99,7 @@
       "x-duckdb-type": "VARCHAR"
     },
     "payee_is_person": {
-      "description": "True when the payee is a person: the entity type is `IND` or `CAN`, or it is blank and fundlens does not judge the name an organization's.",
+      "description": "True when the payee is a person: the entity type is `IND` or `CAN`, or it is blank and fundlens does not judge the name an organization's. A state's row has no entity type: the regulator gives a first name apart, or the name matches those of its individual givers.",
       "type": [
         "boolean",
         "null"
@@ -148,7 +148,7 @@
       "x-duckdb-type": "VARCHAR"
     },
     "category_source": {
-      "description": "Where `spending_category` came from: `purpose_rule` (fundlens's rule over the purpose), `fec` (the FEC's category code, one of the six fundlens trusts) or `unclassified` (neither, so `other`). Null in a build made before fundlens classified spending.",
+      "description": "Where `spending_category` came from: `purpose_rule` (fundlens's rule over the purpose), `fec` (the FEC's category code, one of the six fundlens trusts) or `unclassified` (neither, so `other`). On a state's row `purpose_rule` also covers a record type that is itself a category (a bank fee) and a payee named as a committee. Null in a build made before fundlens classified spending.",
       "type": [
         "string",
         "null"
@@ -164,7 +164,7 @@
       "x-duckdb-type": "VARCHAR"
     },
     "report_type": {
-      "description": "The FEC report the row was filed on (`Q1`, `M4`, `YE` …).",
+      "description": "The FEC report the row was filed on (`Q1`, `M4`, `YE` …), or a state regulator's report type.",
       "type": [
         "string",
         "null"
@@ -188,7 +188,7 @@
       "x-duckdb-type": "VARCHAR"
     },
     "memo_text": {
-      "description": "The filer's memo text, as reported.",
+      "description": "The filer's memo text, as reported. On a state's row, the bank's description where `purpose` is the filer's clarification of it; null otherwise.",
       "type": [
         "string",
         "null"
@@ -220,7 +220,7 @@
       "x-duckdb-type": "VARCHAR"
     },
     "parent_source_record_id": {
-      "description": "For a sub-item, the `source_record_id` of the payment it itemizes: the row on the same committee and filing whose `tran_id` is this row's `back_ref_tran_id`. Null for any other row, one referring back to itself among them.",
+      "description": "For a sub-item, the `source_record_id` of the payment it itemizes: the row on the same committee and filing whose `tran_id` is this row's `back_ref_tran_id`. Null for any other row, one referring back to itself among them, and for every state's row.",
       "type": [
         "integer",
         "null"
@@ -236,7 +236,7 @@
       "x-duckdb-type": "VARCHAR"
     },
     "file_num": {
-      "description": "The FEC filing number of the report the row is on.",
+      "description": "The regulator's number of the report the row is on (the FEC's filing number).",
       "type": [
         "integer",
         "null"
@@ -252,7 +252,7 @@
       "x-duckdb-type": "BOOLEAN"
     },
     "counted": {
-      "description": "True for a row every total counts: not a sub-item, and either a payment some sub-item itemizes, whatever its memo code, or not a memo entry. Sum only these.",
+      "description": "True for a row every total counts: not a sub-item, and either a payment some sub-item itemizes, whatever its memo code, or not a memo entry. On a state's row, false for the committee's own money moved (into its savings, or to its new bank account), which was not spent, and for an independent expenditure, which the committee also reports as one. Sum only these.",
       "type": [
         "boolean",
         "null"

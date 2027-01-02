@@ -10,15 +10,18 @@ cycle's newest bronze, and the vendored maps from OCPF's words to the canonical 
   `sql/silver/ma/04_contribution.sql` says which items are receipts.
 - `ocpf_filer`: `all_filers.txt`, every filer as it stands today.
 - `account_type`, `office`, `party`: the vendored maps below.
-- `ocpf_spending_report`, `ocpf_spending_item`: the reports of spenders that are not registered
-  committees and their items, of every year OCPF has. Views, as `ocpf_item` is.
+- `ocpf_spending_report`, `ocpf_spending_item`: the reports of independent and other outside
+  spending and their items, of every year OCPF has. Most spenders have no account of their own, and
+  some are bank-reported committees. Views, as `ocpf_item` is.
 - `ocpf_measure`, `ocpf_measure_committee`, `ocpf_committee_year`: the cycle's ballot measures, the
   committees on each side and OCPF's totals for them (`measures.register`).
 - `race`, `ballot_flag`, `special_candidate`: the cycle's races, and the filers the state's lists
   put on a ballot or in a special (`seats.register`).
 
 And `ocpf_name(last, first)`, a name in OCPF's two columns as the FEC writes one, a suffix after the
-given name (`_NAME`).
+given name (`_NAME`). And the functions that read a payment, `ma_spending_category`,
+`ma_own_money`, `ma_independent`, `ma_spender_key`, `ma_strip_bank_wording`, `ma_payee_key` and
+`ma_person_name` (`spending.register`).
 
 The maps, beside this module. A value the first two lack fails the build
 (`sql/checks/ma/silver_committee_account_type.sql`, `silver_candidate_office.sql`):
@@ -47,7 +50,7 @@ from pathlib import Path
 import duckdb
 
 from fundlens.states.base import Inputs
-from fundlens.states.ma import measures, seats
+from fundlens.states.ma import measures, seats, spending
 from fundlens.states.ma.catalogue import BulkZip, files, read_tsv
 from fundlens.states.ma.extract import newest_bronze
 from fundlens.states.ma.maps import VENDORED
@@ -127,10 +130,11 @@ def register(con: duckdb.DuckDBPyConnection, inputs: Inputs) -> None:
     con.execute("CREATE VIEW ocpf_latest_report AS SELECT * FROM ocpf_report WHERE recency = 1")
     con.execute(f"CREATE VIEW ocpf_item AS {_text([path for _, path in unzipped])}")
     con.execute(_NAME)
+    spending.register(con)
     filers = _text(_unzip(inputs, "filers", "all_filers.txt"))
     con.execute(f"CREATE TABLE ocpf_filer AS {filers}")
-    spending = _unzip(inputs, "outside_spending", "misc-reports.txt", "misc-report-items.txt")
-    for view, path in zip(("ocpf_spending_report", "ocpf_spending_item"), spending, strict=True):
+    outside = _unzip(inputs, "outside_spending", "misc-reports.txt", "misc-report-items.txt")
+    for view, path in zip(("ocpf_spending_report", "ocpf_spending_item"), outside, strict=True):
         con.execute(f"CREATE VIEW {view} AS {_text([path])}")
     measures.register(con, inputs)
     seats.register(con, inputs)

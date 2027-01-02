@@ -1,7 +1,7 @@
 """`fundlens transform --jurisdiction MA` over the invented OCPF files of `tests/fixtures/ocpf/`, in
 MinIO (state foundation spec §3.2, §6; NEU-3125), and `fundlens seats --jurisdiction MA` over the
 same (NEU-3126). The receipts of each kind, counted once, are NEU-3127's, and the reported totals
-NEU-3128's, and the ballot measures NEU-3139's."""
+NEU-3128's, the ballot measures NEU-3139's, and the payments NEU-3143's."""
 
 import hashlib
 from collections.abc import Iterator
@@ -115,6 +115,7 @@ def silver(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[SilverTabl
         "ballot_measure": "measure_id",
         "ballot_measure_committee": "measure_id, committee_id",
         "ballot_measure_spending": "source_record_id",
+        "operating_expenditure": "source_record_id",
     }
     assert marker.row_counts.keys() == keys.keys()
     with duckdb.connect() as con:
@@ -228,7 +229,7 @@ def test_each_item_is_counted_once_in_the_table_of_its_kind(
 ) -> None:
     """In no table: 700010, a late contribution report's repeat of 700001; 700011, a lump of many
     members' gifts; 700018, a reimbursement's sub-item; 700020, a payment on a
-    bank report; 700024, interest; and the two other payments."""
+    bank report; 700024, interest; and the payments."""
     assert {
         table: {key: row["amount"] for key, row in silver[table].items()}
         for table in ("contribution", "committee_transfer", "organization_receipt")
@@ -357,9 +358,9 @@ def test_a_committees_reported_total_is_its_own_reports(silver: dict[SilverTable
         "period_start": date(2024, 1, 1),
         "period_end": date(2024, 1, 31),
         "receipts": Decimal(2015),
-        "disbursements": Decimal(75),
+        "disbursements": Decimal(880),
         "cash_on_hand_start": Decimal(50),
-        "cash_on_hand_end": Decimal(1990),
+        "cash_on_hand_end": Decimal(1185),
         "debts_owed_by": Decimal(1000),
         "individual_unitemized": Decimal(0),
         "candidate_loans": Decimal(1000),
@@ -388,6 +389,97 @@ def test_a_committees_reported_total_is_its_own_reports(silver: dict[SilverTable
         "individual_unitemized": Decimal(300),
         "candidate_loans": Decimal(0),
     }
+
+
+def test_each_payment_is_read_once_with_its_payee_and_category(
+    silver: dict[SilverTable, Rows],
+) -> None:
+    """Of the bank's payments 700029, moved into savings, is not counted, nor are 700030, worded as
+    an independent expenditure, and 700031, whose amount the committee reported as one. 700027 has
+    no name and 700028 only the bank's words. 700032's payee is a giver's name. 700036 to 700038 are
+    a ballot question committee's.
+
+    Left out: 700034 and 700035, the charges of the card bill 700033; 700006, an independent
+    expenditure PAC's 315; 700040, an initial report's repeat of 700039, where 700041 is the
+    initial report's alone; and 700042, a loan repaid on an account's own year-end report."""
+    print_shop, mail_house, bank = (
+        "EXAMPLE PRINT SHOP",
+        "EXAMPLE MAIL HOUSE",
+        "EXAMPLETON SAVINGS BANK",
+    )
+    assert {
+        key: tuple(
+            row[name]
+            for name in (
+                "committee_id",
+                "amount",
+                "counted",
+                "payee_key",
+                "payee_is_person",
+                "spending_category",
+                "category_source",
+            )
+        )
+        for key, row in silver["operating_expenditure"].items()
+    } == {
+        "700005": ("MA-90001", 75, True, print_shop, False, "mail", "purpose_rule"),
+        "700027": ("MA-90001", 20, True, None, False, "other", "unclassified"),
+        "700028": ("MA-90001", 40, True, None, False, "other", "unclassified"),
+        "700029": ("MA-90001", 500, False, bank, False, "transfers_fees", "purpose_rule"),
+        "700030": ("MA-90001", 60, False, mail_house, False, "media", "purpose_rule"),
+        "700031": ("MA-90001", 150, False, mail_house, False, "mail", "purpose_rule"),
+        "700032": ("MA-90001", 35, True, "SAM SAMPLE", True, "payroll", "purpose_rule"),
+        "700033": ("MA-90003", 30, True, bank, False, "credit_card", "purpose_rule"),
+        "700036": ("MA-90400", 230, True, print_shop, False, "field", "purpose_rule"),
+        "700037": (
+            "MA-90400",
+            60,
+            True,
+            "FRIENDS OF PAT EXAMPLE",
+            False,
+            "transfers_fees",
+            "purpose_rule",
+        ),
+        "700038": (
+            "MA-90400",
+            10,
+            True,
+            "EXAMPLE CARD PROCESSOR",
+            False,
+            "transfers_fees",
+            "purpose_rule",
+        ),
+        "700039": ("MA-90002", 45, True, print_shop, False, "mail", "purpose_rule"),
+        "700041": ("MA-90002", 12, True, "SAM SAMPLE", True, "transfers_fees", "purpose_rule"),
+    }
+
+
+def test_a_payments_clarified_name_and_purpose_stand_for_the_banks(
+    silver: dict[SilverTable, Rows],
+) -> None:
+    rows = silver["operating_expenditure"]
+    clarified = rows["700029"]
+
+    assert (clarified["payee_name"], clarified["purpose"], clarified["memo_text"]) == (
+        "Exampleton Savings Bank",
+        "Transfer to savings",
+        "Transfer",
+    )
+    # With nothing clarified, the description is the purpose and no memo.
+    as_listed = rows["700032"]
+    assert (as_listed["payee_name"], as_listed["purpose"], as_listed["memo_text"]) == (
+        "POS PURCHASE SAM SAMPLE",
+        "Campaign work",
+        None,
+    )
+    assert (as_listed["date"], as_listed["report_type"], as_listed["file_num"]) == (
+        date(2024, 1, 15),
+        "72",
+        800002,
+    )
+    # A candidate's own committee credits its candidate, and a ballot question's none.
+    assert (as_listed["candidate_id"], rows["700036"]["candidate_id"]) == ("MA-90001", None)
+    assert {row["parent_source_record_id"] for row in rows.values()} == {None}
 
 
 def test_a_measure_is_a_state_question_of_the_cycle(silver: dict[SilverTable, Rows]) -> None:
@@ -497,6 +589,21 @@ def test_a_deposit_report_missing_from_the_files_fails_the_build(store: R2, tmp_
     put_bronze(store, edits={"reports.txt": (deposit, b"")})
 
     with pytest.raises(ChecksFailed, match="silver_reported_total_receipts.sql"):
+        transform(store, tmp_path)
+
+    assert store.list_keys("silver/") == []
+
+
+def test_a_bank_payment_missing_from_the_files_fails_the_build(store: R2, tmp_path: Path) -> None:
+    """Their year-end report still counts it."""
+    [payment] = [
+        line
+        for line in fixture("report-items.txt").splitlines(keepends=True)
+        if line.startswith(b"700005\t")
+    ]
+    put_bronze(store, edits={"report-items.txt": (payment, b"")})
+
+    with pytest.raises(ChecksFailed, match="silver_spending_year_end.sql"):
         transform(store, tmp_path)
 
     assert store.list_keys("silver/") == []
