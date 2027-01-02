@@ -1245,7 +1245,8 @@ export interface components {
          *
          *     Only `counted` rows add up to the committee's total_operating_expenditures: a sub-item (a card
          *     bill's charge) is listed under its parent and never counted, nor is a memo row nothing names.
-         *     Spending, never a contribution.
+         *     A state's has no sub-items, and does not count a committee's own money moved between accounts
+         *     or an independent expenditure (state foundation spec §9). Spending, never a contribution.
          */
         OperatingExpenditure: {
             /** Amount */
@@ -1326,9 +1327,9 @@ export interface components {
         /**
          * Payee
          * @description A payee page: `gold.payee`, the payments committees reported to one payee key, grouped by
-         *     normalized name and never resolved (ADR-0012), a row per cycle, newest first, and who paid it
-         *     most in `cycle`. A sub-item and an in-kind outlay reach no payee (every-FEC-dollar spec
-         *     §5.4).
+         *     normalized name and never resolved (ADR-0012), its total split by jurisdiction, a row per
+         *     jurisdiction and cycle, newest cycle first, and who paid it most in `cycle`. A sub-item and an
+         *     in-kind outlay reach no payee (every-FEC-dollar spec §5.4).
          */
         Payee: {
             /** City */
@@ -1341,6 +1342,8 @@ export interface components {
             display_name: string;
             /** First Cycle */
             first_cycle: number;
+            /** Jurisdictions */
+            jurisdictions: components["schemas"]["PayeeJurisdiction"][];
             /** Last Cycle */
             last_cycle: number;
             /** Payee Id */
@@ -1356,14 +1359,27 @@ export interface components {
         };
         /**
          * PayeeCycle
-         * @description `gold.payee_cycle`: what committees paid a payee in one cycle, net as filed
-         *     (every-FEC-dollar spec §5.4, §5.5).
+         * @description `gold.payee_cycle`: what one jurisdiction's committees paid a payee in one cycle, net as
+         *     filed (every-FEC-dollar spec §5.4, §5.5).
          */
         PayeeCycle: {
             /** Committee Count */
             committee_count: number;
             /** Cycle */
             cycle: number;
+            /** Jurisdiction */
+            jurisdiction: string;
+            /** Total */
+            total: number;
+        };
+        /**
+         * PayeeJurisdiction
+         * @description What one jurisdiction's committees paid a payee over every cycle, net as filed (state
+         *     foundation spec §9).
+         */
+        PayeeJurisdiction: {
+            /** Jurisdiction */
+            jurisdiction: string;
             /** Total */
             total: number;
         };
@@ -1414,7 +1430,8 @@ export interface components {
         };
         /**
          * PayeeTopPayer
-         * @description `gold.payee_top_payer`: one of the 100 committees that paid a payee most in a cycle.
+         * @description `gold.payee_top_payer`: one of the 100 committees of its jurisdiction that paid a payee most
+         *     in a cycle.
          */
         PayeeTopPayer: {
             /** Amount */
@@ -1427,6 +1444,8 @@ export interface components {
             committee_id: string;
             /** Committee Name */
             committee_name: string | null;
+            /** Jurisdiction */
+            jurisdiction: string;
             /** Rank */
             rank: number;
         };
@@ -2094,6 +2113,7 @@ export type OutsideSpending = components['schemas']['OutsideSpending'];
 export type OutsideSpendingKind = components['schemas']['OutsideSpendingKind'];
 export type Payee = components['schemas']['Payee'];
 export type PayeeCycle = components['schemas']['PayeeCycle'];
+export type PayeeJurisdiction = components['schemas']['PayeeJurisdiction'];
 export type PayeeLookupGroup = components['schemas']['PayeeLookupGroup'];
 export type PayeeLookupResult = components['schemas']['PayeeLookupResult'];
 export type PayeeTopPayer = components['schemas']['PayeeTopPayer'];

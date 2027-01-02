@@ -6,6 +6,7 @@ import shutil
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import duckdb
 import pytest
@@ -145,10 +146,8 @@ def test_a_live_build_that_lacks_a_backfill_pending_table_has_no_rows_of_it(
 
 
 def test_a_states_reader_reads_its_own_partitions_and_no_rows_of_a_table_it_lacks(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
 ) -> None:
-    # Lacking, not held out.
-    monkeypatch.setattr(paths, "STATE_HELD_OUT", frozenset[paths.SilverTable]())
     federal = ItemizedReader(tmp_path, lambda: {2024: BUILD})
     state = federal.of_state("XX", lambda: {2024: BUILD})
     write_partition(tmp_path, donor_id=False, jurisdiction="XX")
@@ -164,6 +163,29 @@ def test_a_states_reader_reads_its_own_partitions_and_no_rows_of_a_table_it_lack
     with pytest.raises(FileNotFoundError):
         federal.contributions(2024, "recipient_committee_id", "C00800103", cursor=None)
     federal.close()
+
+
+def test_a_states_reader_reads_no_file_of_a_held_out_table(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = ItemizedReader(tmp_path, lambda: {2024: BUILD}).of_state("XX", lambda: {2024: BUILD})
+    partition = paths.local_path(
+        tmp_path, paths.silver_partition("operating_expenditure", 2024, BUILD, "XX")
+    )
+    partition.mkdir(parents=True)
+    # No Parquet, so reading it fails.
+    (partition / paths.part(0)).write_text("held out")
+
+    def spending() -> list[dict[str, Any]]:
+        return state.operating_expenditures(
+            2024, "C00800103", category=None, sort="date", cursor=None
+        ).rows
+
+    with pytest.raises(duckdb.Error):
+        spending()
+    monkeypatch.setattr(paths, "STATE_HELD_OUT", frozenset({"operating_expenditure"}))
+    assert spending() == []
+    state.close()
 
 
 def test_a_live_build_missing_from_the_volume_is_no_empty_page(tmp_path: Path) -> None:

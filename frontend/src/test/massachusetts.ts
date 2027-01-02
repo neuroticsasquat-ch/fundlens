@@ -10,6 +10,7 @@ import type {
   Contribution,
   Donor,
   OutsideSpending,
+  Payee,
   ReportedTotals,
   State,
   StateCycle,
@@ -20,7 +21,13 @@ import type {
   TopDonor,
 } from "../api/client";
 import { http } from "./api";
-import { DONOR_IDS, DONOR_MARLOWE, MARLOWE_CONTRIBUTIONS, problem } from "./fixtures";
+import {
+  DONOR_IDS,
+  DONOR_MARLOWE,
+  MARLOWE_CONTRIBUTIONS,
+  PAYEE_BLUE_HARBOR,
+  problem,
+} from "./fixtures";
 
 // Massachusetts as the API serves it with the invented OCPF files (tests/fixtures/ocpf/) loaded:
 // its receipts are, and its spending and outside spending are not, so null. A few races of each
@@ -471,6 +478,45 @@ export const donorsLoadedApi = (): HttpHandler[] => [
     response(200).json(donorsLoaded(MA_CYCLE)),
   ),
 ];
+
+/** Handlers that say its operating expenditures are loaded and its independent ones are not. */
+export const spendingLoadedApi = (): HttpHandler[] => [
+  http.get("/v1/states/{state}/cycles/{cycle}", ({ response }) =>
+    response(200).json({
+      ...MA_CYCLE,
+      loaded: [...MA_CYCLE.loaded, "operating_expenditure"],
+      not_loaded: MA_CYCLE.not_loaded.filter((kind) => kind !== "operating_expenditure"),
+    }),
+  ),
+];
+
+/** A payee that federal committees and MA-90001 paid, as the API's own tests have it. */
+export const PAYEE_OF_BOTH: Payee = {
+  ...PAYEE_BLUE_HARBOR,
+  total_all_cycles: 12545,
+  first_cycle: 2022,
+  jurisdictions: [
+    { jurisdiction: "US", total: 12500 },
+    { jurisdiction: "MA", total: 45 },
+  ],
+  cycles: [
+    ...PAYEE_BLUE_HARBOR.cycles,
+    { jurisdiction: "MA", cycle: 2024, total: 45, committee_count: 1 },
+    { jurisdiction: "US", cycle: 2022, total: 2000, committee_count: 1 },
+  ],
+  top_payers: [
+    ...PAYEE_BLUE_HARBOR.top_payers,
+    {
+      rank: 1,
+      jurisdiction: "MA",
+      committee_id: "MA-90001",
+      committee_name: "Friends of Pat Example",
+      candidate_id: "MA-90001",
+      candidate_name: "Example, Pat",
+      amount: 45,
+    },
+  ],
+};
 
 /** The API with Massachusetts live, for `renderApp`'s `handlers`: its own answers go first. */
 export const massachusettsApi = (): HttpHandler[] => [

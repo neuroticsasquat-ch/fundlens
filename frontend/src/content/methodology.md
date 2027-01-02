@@ -127,6 +127,10 @@ page that lists the committees that paid it. A person gets no page: one name can
 people, and a page would present them as one. Neither does a name that names nobody, such as PETTY
 CASH.
 
+A payee paid by federal committees and by a state's is one payee, on one page. Its total is split by
+jurisdiction, and each jurisdiction's committees are ranked in a list of their own. Where federal
+committees paid it, their payments alone decide whether it has a page and the name it goes by.
+
 People are found through search instead, not on a page of their own. Searching a name lists, under
 "Paid by committees", the names with no page that match it, and under each the committees that
 paid it in each cycle, with the amount, the number of payments, and the city and state the
@@ -164,6 +168,32 @@ already counted, so neither is counted again.
   no itemized figure.
 - **Reported totals** are the committee's own reports added up, leaving out the ones that repeat
   another. A few overlaps that only a report's free text reveals are left as filed.
+
+### Spending
+
+A committee that reports through its bank has every debit of its account listed by the bank, and its
+spending here is those debits. Any other committee's is the payments on its periodic reports. A card
+bill counts once, as the bill: the charges that itemize it are not here. The spending includes loans
+repaid and gifts to other committees, which the FEC reports apart from operating expenditures.
+
+Two kinds of payment are listed on the committee's page and not counted:
+
+- **Its own money moved** into savings, a money market account or a certificate of deposit, or to a
+  new bank account. The committee's reported spending includes it, so the total here can be less.
+- **An independent expenditure**, which is spending for or against a candidate or a ballot measure,
+  made apart from any campaign. Among a bank's debits it is found by its wording, or by an amount and
+  date that match the committee's own report of one. A committee formed to make them reports them as
+  such, and those are not listed here yet: its spending here is only what it cost to run.
+
+What a payment was for is sorted into the same categories as federal spending, with rules added for
+the wording Massachusetts filers use. A payee's name is often the bank's line for the payment. The
+bank's own words around it (`POS PURCHASE`, `SQ *`) do not set two payments to one firm apart, but a
+city, a payment's number or a cut-off word left in the name does, so one firm can be several payees. A line that names
+nobody, such as a withdrawal or a service fee, is in the committee's total and in no payee's.
+
+A bank line seldom says whether it paid a person. A payee counts as one when the report gives a first
+name, or when the name has no business's word in it and reads like the contributors' names. Some
+people are missed, and so have a page.
 
 ### Races and ballot flags
 

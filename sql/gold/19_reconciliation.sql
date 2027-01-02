@@ -13,8 +13,9 @@
 --   - `operating_expenditures`: total_operating_expenditures against
 --     reported_operating_expenditures, conduits included: the exclusion is the receipt measure's.
 --     A committee with no counted spending (total NULL) is not listed.
--- A state's committee is held to the same two. Massachusetts' has neither yet: OCPF gives no
--- itemized figure, and no state's spending is loaded (state foundation spec §6).
+-- A state's committee is held to the same two. Massachusetts' has neither: OCPF gives no itemized
+-- figure, and its reports' spending is every payment, not operating expenditures alone (state
+-- foundation spec §3.4).
 CREATE TABLE reconciliation AS
 WITH measured AS (
     SELECT

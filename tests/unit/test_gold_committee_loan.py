@@ -180,8 +180,8 @@ def test_the_rank_check_fails_on_a_gap_in_a_committees_loans(
     ):
         con.execute(
             f"CREATE TABLE {table} (race_id VARCHAR, committee_id VARCHAR, candidate_id VARCHAR,"
-            " payee_id VARCHAR, donor_id BIGINT, measure_id VARCHAR, side VARCHAR, cycle INTEGER,"
-            " rank INTEGER)"
+            " payee_id VARCHAR, jurisdiction VARCHAR, donor_id BIGINT, measure_id VARCHAR,"
+            " side VARCHAR, cycle INTEGER, rank INTEGER)"
         )
     con.execute(
         "CREATE TABLE committee_loan AS SELECT * FROM (VALUES"

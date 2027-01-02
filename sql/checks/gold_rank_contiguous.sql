@@ -54,9 +54,9 @@ FROM committee_bundler
 GROUP BY committee_id, cycle
 HAVING min(rank) <> 1 OR max(rank) <> count(*) OR count(DISTINCT rank) <> count(*)
 UNION ALL
-SELECT 'payee_top_payer', payee_id || '/' || cycle, count(*), min(rank), max(rank)
+SELECT 'payee_top_payer', payee_id || '/' || jurisdiction || '/' || cycle, count(*), min(rank), max(rank)
 FROM payee_top_payer
-GROUP BY payee_id, cycle
+GROUP BY payee_id, jurisdiction, cycle
 HAVING min(rank) <> 1 OR max(rank) <> count(*) OR count(DISTINCT rank) <> count(*)
 UNION ALL
 SELECT 'donor_top_recipient', CAST(donor_id AS VARCHAR), count(*), min(rank), max(rank)

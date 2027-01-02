@@ -830,7 +830,8 @@ class OperatingExpenditure(BaseModel):
 
     Only `counted` rows add up to the committee's total_operating_expenditures: a sub-item (a card
     bill's charge) is listed under its parent and never counted, nor is a memo row nothing names.
-    Spending, never a contribution."""
+    A state's has no sub-items, and does not count a committee's own money moved between accounts
+    or an independent expenditure (state foundation spec §9). Spending, never a contribution."""
 
     cycle: int
     # FEC's SUB_ID, as a string: its 19 digits are past what a JSON number holds exactly.
@@ -934,20 +935,35 @@ class Donor(BaseModel):
     top_recipients: list[DonorTopRecipient]
 
 
-class PayeeCycle(BaseModel):
-    """`gold.payee_cycle`: what committees paid a payee in one cycle, net as filed
-    (every-FEC-dollar spec §5.4, §5.5)."""
+class PayeeJurisdiction(BaseModel):
+    """What one jurisdiction's committees paid a payee over every cycle, net as filed (state
+    foundation spec §9)."""
 
+    # `US`, or a state's two letters.
+    jurisdiction: str
+    total: float
+
+
+class PayeeCycle(BaseModel):
+    """`gold.payee_cycle`: what one jurisdiction's committees paid a payee in one cycle, net as
+    filed (every-FEC-dollar spec §5.4, §5.5)."""
+
+    # `US`, or a state's two letters.
+    jurisdiction: str
     cycle: int
     total: float
-    # How many committees paid it in the cycle.
+    # How many of its committees paid it in the cycle.
     committee_count: int
 
 
 class PayeeTopPayer(BaseModel):
-    """`gold.payee_top_payer`: one of the 100 committees that paid a payee most in a cycle."""
+    """`gold.payee_top_payer`: one of the 100 committees of its jurisdiction that paid a payee most
+    in a cycle."""
 
+    # Among its own jurisdiction's: each has its own 1.
     rank: int
+    # The committee's: `US`, or a state's two letters.
+    jurisdiction: str
     committee_id: str
     committee_name: str | None
     # The candidate the committee's payments to it are credited to: the one with more of the
@@ -959,24 +975,29 @@ class PayeeTopPayer(BaseModel):
 
 class Payee(BaseModel):
     """A payee page: `gold.payee`, the payments committees reported to one payee key, grouped by
-    normalized name and never resolved (ADR-0012), a row per cycle, newest first, and who paid it
-    most in `cycle`. A sub-item and an in-kind outlay reach no payee (every-FEC-dollar spec
-    §5.4)."""
+    normalized name and never resolved (ADR-0012), its total split by jurisdiction, a row per
+    jurisdiction and cycle, newest cycle first, and who paid it most in `cycle`. A sub-item and an
+    in-kind outlay reach no payee (every-FEC-dollar spec §5.4)."""
 
     payee_id: str
     # The normalized name the payments are grouped by.
     payee_key: str
-    # Each the value with the most payee dollars over every cycle.
+    # Each the value with the most payee dollars over every cycle, a federal row's where one
+    # reports it.
     display_name: str
     city: str | None
     state: str | None
+    # What `jurisdictions` adds up to.
     total_all_cycles: float
     first_cycle: int
     last_cycle: int
+    # Federal first, then each state whose committees paid it, by code.
+    jurisdictions: list[PayeeJurisdiction]
     cycles: list[PayeeCycle]
     # The cycle top_payers is for: the one asked for, else last_cycle.
     cycle: int
-    # Most first; empty in a cycle it was not paid in.
+    # Federal first, then by state, each jurisdiction's most first; empty in a cycle it was not
+    # paid in.
     top_payers: list[PayeeTopPayer]
 
 

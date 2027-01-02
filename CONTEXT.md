@@ -154,7 +154,7 @@ A giver that is neither an individual nor a committee: a corporation, union, tra
 _Avoid_: corporate donor, entity (that is FEC's word for every giver type), business, non-individual
 
 **Payee**:
-Whoever an operating expenditure names as paid: a firm, a person, a card issuer or another committee, identified only by the name it is reported under. It carries no regulator ID and is never resolved; its operating expenditures are grouped by payee key. A payee whose key is mostly a person's payments, or a name that names nobody (petty cash), is listed under the committee that paid it and has no page of its own; the payee lookup finds it by name across committees.
+Whoever an operating expenditure names as paid: a firm, a person, a card issuer or another committee, identified only by the name it is reported under. It carries no regulator ID and is never resolved; its operating expenditures are grouped by payee key. A payee whose key is mostly a person's payments, or a name that names nobody (petty cash), is listed under the committee that paid it and has no page of its own; the payee lookup finds it by name across committees. One payee can be paid in several jurisdictions: its total is split by jurisdiction, and its federal payments, where it has any, decide its name and whether it has a page.
 _Avoid_: vendor (staff and card issuers are payees too), recipient (that is the committee a contribution goes to), contractor
 
 **Spender**:
@@ -410,7 +410,7 @@ A committee's payment from its account to itself: into its savings, a money mark
 _Avoid_: internal transfer, savings transfer, self-payment
 
 **Held-out table**:
-A silver table a state's build holds that the load does not read yet, because gold and the site are not ready for it. Built, checked and uploaded every week; in no gold table, page, coverage list or snapshot. Listed in `paths.STATE_HELD_OUT`: the ticket that shows the money empties the list.
+A silver table a state's build holds that the load does not read yet, because gold and the site are not ready for it. Built, checked and uploaded every week; in no gold table, page, coverage list or snapshot. Listed in `paths.STATE_HELD_OUT`, empty when nothing is waiting: the ticket that shows the money empties the list.
 _Avoid_: pending table (that is a backfill-pending table, one a build lacks), hidden table
 
 **State-only table**:

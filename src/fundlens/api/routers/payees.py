@@ -1,5 +1,6 @@
-"""`GET /v1/payees/{payee_id}`: a payee page, its totals by cycle and the committees that paid it
-most in one (every-FEC-dollar spec §5.4, §5.5; ADR-0012).
+"""`GET /v1/payees/{payee_id}`: a payee page, its total split by jurisdiction, its totals by cycle
+and the committees of each jurisdiction that paid it most in one (every-FEC-dollar spec §5.4, §5.5;
+state foundation spec §9; ADR-0012).
 
 Only a key with a page has a `payee_id`: a person's key and a name that names nobody have none,
 so their ids are unknown, as any other is. An itemized list of a payee's payments is not served:
@@ -12,7 +13,13 @@ from fastapi import APIRouter, HTTPException, Path, Query
 from psycopg.rows import class_row, dict_row
 
 from fundlens.api.deps import Conn
-from fundlens.api.schemas import Payee, PayeeCycle, PayeeTopPayer, problem_responses
+from fundlens.api.schemas import (
+    Payee,
+    PayeeCycle,
+    PayeeJurisdiction,
+    PayeeTopPayer,
+    problem_responses,
+)
 
 router = APIRouter(prefix="/v1")
 
@@ -40,9 +47,19 @@ def get_payee(conn: Conn, payee_id: PayeeId, cycle: PayeeCycleParam = None) -> P
     cycles = (
         conn.cursor(row_factory=class_row(PayeeCycle))
         .execute(
-            # A payee is shared by every jurisdiction: one row a cycle, over all of them.
-            "SELECT cycle, sum(total) AS total, sum(committee_count) AS committee_count"
-            " FROM gold.payee_cycle WHERE payee_id = %s GROUP BY cycle ORDER BY cycle DESC",
+            "SELECT jurisdiction, cycle, total, committee_count"
+            " FROM gold.payee_cycle WHERE payee_id = %s"
+            " ORDER BY cycle DESC, jurisdiction <> 'US', jurisdiction",
+            (payee_id,),
+        )
+        .fetchall()
+    )
+    jurisdictions = (
+        conn.cursor(row_factory=class_row(PayeeJurisdiction))
+        .execute(
+            "SELECT jurisdiction, sum(total) AS total"
+            " FROM gold.payee_cycle WHERE payee_id = %s"
+            " GROUP BY jurisdiction ORDER BY jurisdiction <> 'US', jurisdiction",
             (payee_id,),
         )
         .fetchall()
@@ -51,14 +68,24 @@ def get_payee(conn: Conn, payee_id: PayeeId, cycle: PayeeCycleParam = None) -> P
     top_payers = (
         conn.cursor(row_factory=class_row(PayeeTopPayer))
         .execute(
+            # The jurisdiction is the committee id's, as a donor's recipient's is, so a gold loaded
+            # before the table had the column is read too (state foundation spec §3.2).
             "SELECT payer.rank, payer.committee_id, committee.name AS committee_name,"
+            " coalesce(substring(payer.committee_id FROM '^([A-Z]{2})-'), 'US') AS jurisdiction,"
             " payer.candidate_id, candidate.name AS candidate_name, payer.amount"
             " FROM gold.payee_top_payer AS payer"
             " LEFT JOIN gold.committee USING (committee_id)"
             " LEFT JOIN gold.candidate USING (candidate_id)"
-            " WHERE payer.payee_id = %s AND payer.cycle = %s ORDER BY payer.rank",
+            " WHERE payer.payee_id = %s AND payer.cycle = %s"
+            " ORDER BY payer.committee_id ~ '^[A-Z]{2}-', jurisdiction, payer.rank",
             (payee_id, payers_cycle),
         )
         .fetchall()
     )
-    return Payee(**payee, cycles=cycles, cycle=payers_cycle, top_payers=top_payers)
+    return Payee(
+        **payee,
+        jurisdictions=jurisdictions,
+        cycles=cycles,
+        cycle=payers_cycle,
+        top_payers=top_payers,
+    )
