@@ -488,6 +488,8 @@ beside every federal cycle. Its memory and disk were both sampled at about 10 s.
 | 2026-12-31 | `5c4bc95` | 120 GB | 23m03s | 572.29 | 718.16 | 33.25 GiB | 733 → 650 GiB | Massachusetts 2026 (`20261231T190348Z`), the same, published (NEU-3139). |
 | 2026-12-31 | `139dc66` | 120 GB | 22m35s | 588.11 | 679.58 | 32.58 GiB | 726 → 646 GiB | The same builds with gold's three ballot measure tables, published (NEU-3140). They add no peak. |
 | 2027-01-01 | `88a2871` | 120 GB | 24m40s | 681.46 | 709.19 | 32.36 GiB | 753 → 690 GiB | The same builds again, with the givers who have no donor in `ballot_measure_top_donor`, published (NEU-3458). |
+| 2027-01-02 | `286ac10` | 120 GB | 23m33s | 544.50 | 783.52 | 35.46 GiB | 703 → 626 GiB | Massachusetts 2024 (`20270102T042940Z`), rebuilt with its spending, published (NEU-3144). The peak came at about the start of `search_entity`. |
+| 2027-01-02 | `286ac10` | 120 GB | 22m40s | 551.19 | 721.22 | 38.94 GiB | 703 → 623 GiB | Massachusetts 2026 (`20270102T051513Z`), the same. **Not published: over 38 GiB**, in one sample during `gold check gold_top_donor_not_self_funding.sql` (NEU-3493). |
 
 Whether the jurisdiction columns grew the spill is not established: no earlier load's spill was recorded.
 
@@ -507,6 +509,8 @@ Whether the jurisdiction columns grew the spill is not established: no earlier l
 | 2026-12-31 | `5c4bc95` | `gold_build` (`20261231T190348Z`) | `gold` (`20261231T181851Z`) | 11m19s | 3 of 32 | On `vm-01`. NEU-3139's load of Massachusetts 2026. The same three tables. |
 | 2026-12-31 | `139dc66` | `gold_build` (`20261231T190348Z`) | `gold` (`20261231T190348Z`) | 10m19s | 0 of 32 | On `vm-01`. NEU-3140's load of the same builds. Its three ballot measure tables are `only in gold_build`. |
 | 2027-01-01 | `88a2871` | `gold_build` (`20261231T190348Z`) | `gold` (`20261231T190348Z`) | 10m23s | 0 of 35 | On `vm-01`. NEU-3458's load of the same builds. `ballot_measure_top_donor.contributor_key` was not compared: live gold did not have it yet. |
+| 2027-01-02 | `286ac10` | `gold_build` (`20270102T042940Z`) | `gold` (`20261231T190348Z`) | 10m33s | 4 of 35 | On `vm-01`. NEU-3144's load of Massachusetts 2024 with its spending. `payee`, `search_entity`, `donor` and `donor_top_recipient`. `payee_top_payer.jurisdiction` was not compared: live gold did not have it yet. |
+| 2027-01-02 | `286ac10` | `gold_build` (`20270102T051513Z`) | `gold` (`20270102T042940Z`) | — | 4 of 35 | On `vm-01`. NEU-3144's load of Massachusetts 2026, not timed. The same four tables. |
 
 ## Triggers
 
