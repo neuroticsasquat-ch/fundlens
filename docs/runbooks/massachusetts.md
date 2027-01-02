@@ -1375,3 +1375,49 @@ All four are equal to the cent.
 
 Both cycles' builds already held the measures, and both already listed them as loaded, so the pages needed no rebuild
 and no publish.
+
+### 2027-01-02 — Spending live for 2024, and 2026 held (NEU-3144)
+
+*Spending* on `vm-01`, 04:29 to 05:59 UTC, on `286ac10` (PR #411), as one script for each cycle that stops before the
+publish if a check fails. **2024 is live with its spending. 2026's load peaked at 38.94 GiB, over 38, so it was not
+published,** and its pages still say that spending is not loaded. NEU-3493 brings the peak down and publishes it.
+
+| | 2024 | 2026 |
+| --- | --- | --- |
+| Build | `20270102T042940Z` | `20270102T051513Z`, loaded, not published |
+| Payments in `operating_expenditure` | 130,861 | 141,473 |
+| New keys, of all | 22,418 of 214,842 | 34,926 of 246,159 |
+| Refused a donor | 22,418 | 34,830 |
+| New donors | 0 | 69 |
+| Keys re-pointed, redirects | 0, 0 | 0, 0 |
+| Load, and its peak | 23m33s, 35.46 GiB | 22m40s, **38.94 GiB** |
+
+`compare-gold` found 31 of 35 tables equal each time, and no federal payee lost its page or its name. In 2024 none
+changed place either. The other four:
+
+| Table | 2024, only in `gold_build` | only in `gold` | 2026, only in `gold_build` | only in `gold` |
+| --- | --- | --- | --- | --- |
+| `donor` | 1 | 1 | 237 | 168 |
+| `donor_top_recipient` | 1 | 1 | 647 | 515 |
+| `payee` | 42,163 | 3,490 | 44,529 | 10,938 |
+| `search_entity` | 42,163 | 3,490 | 44,764 | 11,104 |
+
+The spending check, 2024 from the public API and 2026 from `gold_build`. All six match OCPF's site to the cent, and so
+did the six receipts:
+
+| Cycle | Committee | Counted | Not counted | OCPF |
+| --- | --- | --- | --- | --- |
+| 2024 | `MA-15710` Healey Committee | 1,561,996.48 | 1,200,000.00 | 2,761,996.48 |
+| 2024 | `MA-15563` Wu Committee | 864,948.52 | 1,000,000.00 | 1,864,948.52 |
+| 2024 | `MA-11035` Republican State Committee | 1,149,906.12 | 7,232.87 | 1,157,138.99 |
+| 2026 | `MA-15710` Healey Committee | 9,753,300.75 | 1,383,445.59 | 11,136,746.34 |
+| 2026 | `MA-15563` Wu Committee | 2,322,962.34 | 0.00 | 2,322,962.34 |
+| 2026 | `MA-11035` Republican State Committee | 2,054,333.25 | 0.00 | 2,054,333.25 |
+
+- **The peak is one sample,** about 11 s into the last check, `gold_top_donor_not_self_funding.sql`, which reads no
+  spending. The same stage of the six other loads with samples kept peaked between 31.9 and 34.5 GiB. The cause is not
+  established.
+- **One payee's total is below zero:** $775 in federal payments, and −$6,000 in Massachusetts, a payment reversed.
+- **Payment numbers split payees** (NEU-3492). The Wu Committee's top payees of 2024 list one payroll firm many times,
+  as `GUSTO NET <number>`. 480 of the 2,020 committees with such a list have a name that ends in a number in it.
+- **No snapshot was taken.** The weekly run of 2027-01-03 takes the first with 2024's spending.
