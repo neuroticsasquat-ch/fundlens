@@ -145,8 +145,10 @@ def test_a_live_build_that_lacks_a_backfill_pending_table_has_no_rows_of_it(
 
 
 def test_a_states_reader_reads_its_own_partitions_and_no_rows_of_a_table_it_lacks(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # Lacking, not held out.
+    monkeypatch.setattr(paths, "STATE_HELD_OUT", frozenset[paths.SilverTable]())
     federal = ItemizedReader(tmp_path, lambda: {2024: BUILD})
     state = federal.of_state("XX", lambda: {2024: BUILD})
     write_partition(tmp_path, donor_id=False, jurisdiction="XX")

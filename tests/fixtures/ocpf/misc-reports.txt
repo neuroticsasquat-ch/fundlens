@@ -5,3 +5,4 @@ Misc_Report_ID	Report_Type	Date	Start_Date	Filing_Date	Filing_Entity	Filer_CPF_I
 600004	"BQS"	10/15/2024		10/15/2024	"Alex Specimen"	0	"Individual"	""	""	""	""	""	""	""	""	""	""	"Opposed"	20.0000			"STATE"		"Regional Ballot Question: An example pipeline"	""		""	""	""	
 600005	"BQS"	10/15/2024		10/15/2024	"Alex Specimen"	0	"Individual"	""	""	""	""	""	""	""	""	""	""	"Supported"	30.0000			"LOCAL"		""	"Exampleton"		""	""	""	
 600006	"BQS"	10/15/2022		10/15/2022	"Examplians for Progress"	0	"Organization"	""	""	""	""	""	""	""	""	""	""	"Opposed"	90.0000			"STATE"	1	"Question 1: An Older Measure"	""		""	""	""	
+600007	"IE"	1/18/2024		1/20/2024	"Friends of Pat Example Committee"		"Organization"	""	""	""	""	""	""	""	""	""	""	""	150.0000			""		""	""			""	"Robin Sample"	

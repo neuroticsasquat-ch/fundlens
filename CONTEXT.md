@@ -405,6 +405,14 @@ _Avoid_: current build, latest build (the newest build in R2 need not be live)
 A silver table a live build may lack because the build was transformed before the table existed. A cycle whose build lacks one reads as having no rows of it, in gold and in a snapshot, whose manifest lists the table with only the cycles that have it. The tables are listed in `paths.BACKFILL_PENDING`: a silver ticket adds its table in the PR that creates it, and the backfill that rebuilds every cycle empties the list. Any other table missing from a live build fails the load and the snapshot.
 _Avoid_: optional table, absent table (the state is temporary, and ends with the backfill)
 
+**Own money moved**:
+A committee's payment from its account to itself: into its savings, a money market account or a certificate of deposit, or to its new bank account. A bank reports it as a debit like any other. Kept as an operating expenditure and never counted, since nothing was spent; the committee's reported total does include it.
+_Avoid_: internal transfer, savings transfer, self-payment
+
+**Held-out table**:
+A silver table a state's build holds that the load does not read yet, because gold and the site are not ready for it. Built, checked and uploaded every week; in no gold table, page, coverage list or snapshot. Listed in `paths.STATE_HELD_OUT`: the ticket that shows the money empties the list.
+_Avoid_: pending table (that is a backfill-pending table, one a build lacks), hidden table
+
 **State-only table**:
 A silver table that no federal build has, because it holds something only states have: the ballot measure tables. Listed in `paths.STATE_ONLY`. A snapshot's manifest lists it under a state and never among the federal tables.
 

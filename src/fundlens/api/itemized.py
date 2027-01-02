@@ -28,7 +28,8 @@ build each of them was read from in its cycle.
 
 A live build transformed before a backfill-pending table existed (`paths.BACKFILL_PENDING`,
 every-FEC-dollar spec §2) has no partition of it: a page of that table there is empty, as gold
-reads the cycle as having no rows of it. So is one of a table a state's live build does not hold.
+reads the cycle as having no rows of it. So is one of a table a state's live build does not hold,
+and of a held-out one it does (`paths.STATE_HELD_OUT`), which gold does not read either.
 
 A row's `donor_id` is NULL on a build loaded before donors were resolved, whose files have no such
 column at all. Only a yes is kept: `resolve` adds the column to a build in place, even a live one,
@@ -578,7 +579,8 @@ class ItemizedReader:
             after = replace(after, cycle=cycle)
         builds = self._builds([cycle], after)
         files: list[str] = []
-        if not self._lacks_pending_table(cycle, builds[cycle], after, table):
+        held_out = self._jurisdiction != paths.FEDERAL and table in paths.STATE_HELD_OUT
+        if not held_out and not self._lacks_pending_table(cycle, builds[cycle], after, table):
             partition = self._partition(cycle, builds[cycle], after, table)
             files = [str(partition / "**" / "*.parquet")]
         return Scan(

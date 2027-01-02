@@ -500,7 +500,8 @@ operating_expenditure:
     One operating expenditure: a payment a committee itemized on its FEC report (Schedule B), from
     the FEC's operating expenditures file (`oppexp`, from 2004), counted or not. Sum only rows
     where `counted` is true: a sub-item (a card bill's charges, a reimbursement's receipts) is
-    kept beside the payment it itemizes and never added to it. Spending, never a contribution:
+    kept beside the payment it itemizes and never added to it. A state's rows are its regulator's
+    payments, a bank's list of an account's debits among them, and hold no sub-items. Spending, never a contribution:
     never add it to `contribution` or any other receipt amount. Payees are grouped by
     `payee_key`, a normalized name, never resolved. Partitioned by cycle.
   key: [cycle, source, source_record_id]
@@ -520,13 +521,15 @@ operating_expenditure:
     payee_key: >-
       The payee's name normalized as an organization's is, its legal form stripped and its alias
       applied: rows sharing it are one payee's. A normalized name, not an id. Null for a row with
-      no name.
+      no name. On a state's row a bank's wording around the name (`POS PURCHASE`) is taken off
+      first, and a name of nothing else (`SERVICE CHARGE`) gives null.
     payee_city: The payee's city as reported.
     payee_state: Its state as reported.
     payee_zip: Its ZIP code as reported.
     payee_is_person: >-
       True when the payee is a person: the entity type is `IND` or `CAN`, or it is blank and
-      fundlens does not judge the name an organization's.
+      fundlens does not judge the name an organization's. A state's row has no entity type: the
+      regulator gives a first name apart, or the name matches those of its individual givers.
     amount: >-
       The amount in dollars, as filed. A refund or correction may be negative and nets out
       in any sum.
@@ -547,21 +550,24 @@ operating_expenditure:
     category_source: >-
       Where `spending_category` came from: `purpose_rule` (fundlens's rule over the purpose),
       `fec` (the FEC's category code, one of the six fundlens trusts) or `unclassified` (neither,
-      so `other`). Null in a build made before fundlens classified spending.
+      so `other`). On a state's row `purpose_rule` also covers a record type that is itself a
+      category (a bank fee) and a payee named as a committee. Null in a build made before fundlens classified spending.
     election_code: The FEC election code of the payment (`P2024`, `G2024` …).
-    report_type: The FEC report the row was filed on (`Q1`, `M4`, `YE` …).
+    report_type: The FEC report the row was filed on (`Q1`, `M4`, `YE` …), or a state regulator's report type.
     amendment_indicator: The FEC amendment indicator of the filing (`N` new, `A` amendment, `T` termination).
     memo_code: '`X` for a memo entry, as filed; null otherwise.'
-    memo_text: The filer's memo text, as reported.
+    memo_text: >-
+      The filer's memo text, as reported. On a state's row, the bank's description where `purpose`
+      is the filer's clarification of it; null otherwise.
     entity_type: The FEC entity type of the payee (`ORG`, `IND`, `CAN` …), or null when the filing left it blank.
     tran_id: The filer's transaction id for the row.
     back_ref_tran_id: The filer's transaction id of the row this one refers back to, as filed.
     parent_source_record_id: >-
       For a sub-item, the `source_record_id` of the payment it itemizes: the row on the same
       committee and filing whose `tran_id` is this row's `back_ref_tran_id`. Null for any other
-      row, one referring back to itself among them.
+      row, one referring back to itself among them, and for every state's row.
     image_num: The FEC image number of the page the row is on.
-    file_num: The FEC filing number of the report the row is on.
+    file_num: The regulator's number of the report the row is on (the FEC's filing number).
     is_in_kind: >-
       True for an in-kind outlay: the spending side of a gift of goods or services, which the
       committee reports both as a receipt and as spending naming the giver. It refers back to a
@@ -571,7 +577,10 @@ operating_expenditure:
       committee's spending, but the payee was paid nothing.
     counted: >-
       True for a row every total counts: not a sub-item, and either a payment some sub-item
-      itemizes, whatever its memo code, or not a memo entry. Sum only these.
+      itemizes, whatever its memo code, or not a memo entry. On a state's row, false for the
+      committee's own money moved (into its savings, or to its new bank account), which was not
+      spent, and for an independent expenditure, which the committee also reports as one. Sum only
+      these.
 electioneering_communication:
   description: >-
     One electioneering communication for one candidate: a broadcast ad naming a candidate shortly

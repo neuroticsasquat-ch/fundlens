@@ -26,3 +26,19 @@ second night"		""	""	""		""	""	False	False
 700024	800018	204	10/15/2024	3.0000	"Exampleton Savings Bank"	""	""	"Exampleton"	"MA"	"02199"	"Interest"		""	""	""		""	""	False	False	
 700025	800018	405	10/15/2024	50.0000	"Example Widgets LLC"	""	""	"Exampleton"	"MA"	"02199"	"Hall rental"		""	""	""		""	""	False	False	
 700026	800019	203	10/15/2024	150.0000	"Example Workers Union, Inc."	""	""	"Exampleton"	"MA"	"02199"	""		""	""	""		""	""	False	False	
+700027	800002	311	1/15/2024	20.0000	""	""	""	"Exampleton"	"MA"	"02199"	"Copies"		""	""	""		""	""	False	False	
+700028	800002	311	1/15/2024	40.0000	"WITHDRAWAL 01/15"	""	""	"Exampleton"	"MA"	"02199"	"WITHDRAWAL"		""	""	""		""	""	False	False	
+700029	800002	311	1/15/2024	500.0000	"ONLINE TRANSFER"	""	""	"Exampleton"	"MA"	"02199"	"Transfer"		""	""	""		"Exampleton Savings Bank"	"Transfer to savings"	False	False	
+700030	800002	311	1/15/2024	60.0000	"Example Mail House"	""	""	"Exampleton"	"MA"	"02199"	"Mailing - IE report filed 1/20/24"		""	""	""		""	""	False	False	
+700031	800002	311	1/15/2024	150.0000	"Example Mail House"	""	""	"Exampleton"	"MA"	"02199"	"Postcards"		""	""	""		""	""	False	False	
+700032	800002	311	1/15/2024	35.0000	"POS PURCHASE SAM SAMPLE"	""	""	"Exampleton"	"MA"	"02199"	"Campaign work"		""	""	""		""	""	False	False	
+700033	800006	311	12/15/2024	30.0000	"Exampleton Savings Bank"	""	""	"Exampleton"	"MA"	"02199"	"See credit card report"		""	""	""		""	""	False	False	
+700034	800020	354	12/10/2024	18.0000	"Example Print Shop"	""	""	"Exampleton"	"MA"	"02199"	"Palm cards"		""	""	""		""	""	False	False	
+700035	800020	354	12/11/2024	12.0000	"Example Mail House"	""	""	"Exampleton"	"MA"	"02199"	"Stamps"		""	""	""		""	""	False	False	
+700036	800018	301	10/15/2024	230.0000	"Example Print Shop"	""	""	"Exampleton"	"MA"	"02199"	"Signature drive"		""	""	""		""	""	False	False	
+700037	800018	303	10/15/2024	60.0000	"Friends of Pat Example"	""	""	"Exampleton"	"MA"	"02199"	"For the good work"		""	""	""		""	""	False	False	
+700038	800018	319	10/15/2024	10.0000	"Example Card Processor"	""	""	"Exampleton"	"MA"	"02199"	""		""	""	""		""	""	False	False	
+700039	800021	311	12/6/2024	45.0000	"CHECK 102"	""	""	"Exampleton"	"MA"	"02199"	""		""	""	""		"Example Print Shop"	"Yard signs"	False	False	
+700040	800022	301	12/4/2024	45.0000	"Example Print Shop"	""	""	"Exampleton"	"MA"	"02199"	"Yard signs"		""	""	""		""	""	False	False	
+700041	800022	301	12/2/2024	12.0000	"Sample"	"Sam"	""	"Exampleton"	"MA"	"02199"	"Loan repayment"		""	""	""		""	""	False	False	
+700042	800003	304	1/20/2024	25.0000	"Example"	"Pat"	""	"Exampleton"	"MA"	"02199"	"Loan repayment"		""	""	""		""	""	False	False	

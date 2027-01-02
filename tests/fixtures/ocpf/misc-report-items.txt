@@ -7,3 +7,4 @@ Item_ID	Report_ID	Record_Type_ID	Date	Amount	Name	First_Name	Street_Address	City
 500005	600004	301	10/12/2024	20.0000	"Example Mail House"	""	""	""	""	""	"Mailing"		""	0	
 500006	600005	301	10/12/2024	30.0000	"Example Mail House"	""	""	""	""	""	"Mailing"		""	0	
 500007	600006	301	10/12/2022	90.0000	"Example Mail House"	""	""	""	""	""	"Mailing"		""	0	
+500008	600007	301	1/15/2024	150.0000	"Example Mail House"	""	""	""	""	""	""	90003	"Robin Sample"	True	
