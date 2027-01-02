@@ -1428,3 +1428,25 @@ did the six receipts:
 - **Payment numbers split payees** (NEU-3492). The Wu Committee's top payees of 2024 list one payroll firm many times,
   as `GUSTO NET <number>`. 480 of the 2,020 committees with such a list have a name that ends in a number in it.
 - **No snapshot was taken.** The weekly run of 2027-01-03 takes the first with 2024's spending.
+
+### 2027-01-02 — Spending live for 2026 (NEU-3493)
+
+*Spending* for 2026 on `vm-01`, 07:07 to 07:50 UTC, on `04de57e` (PR #413), with the same script as the night before.
+**2026 is live with its spending, and its load peaked at 32.83 GiB.** `/v1/states` no longer lists
+`operating_expenditure` as not loaded.
+
+| | 2026 |
+| --- | --- |
+| Build | `20270102T070716Z` |
+| New keys, of all | 34,830 of 246,159, all refused a donor |
+| New donors, keys re-pointed, redirects | 0, 0, 0 |
+| Load, and its peak | 22m24s, 32.83 GiB, in `gold race_top_donor` |
+
+- **The peak moved off the check.** `gold_top_donor_not_self_funding.sql` runs a cycle at a time since PR #413, and the
+  worker stayed under 23 GiB through it. What the 38.94 GiB sample was is still not established.
+- **`compare-gold`** found the same four tables differing as in the entry above, by the same row counts, and no federal
+  payee lost its page or its name.
+- **The checks:** 2026's three committees match OCPF's site to the cent, in spending, read from the public API, and in
+  receipts, read from `gold_build`. The spending figures are those of the table above.
+- The Wu Committee's page shows $2,322,962 of spending for 2026.
+- **No snapshot was taken.** The weekly run of 2027-01-03 takes the first with both cycles' spending.
