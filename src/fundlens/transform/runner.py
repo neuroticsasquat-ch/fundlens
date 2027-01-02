@@ -85,7 +85,7 @@ import io
 import logging
 import shutil
 import zipfile
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -125,6 +125,10 @@ _CHECK_KINDS: dict[str, CheckKind] = {
     "-- check: federal": "federal",
     "-- check: state": "state",
 }
+# The first line of a gold check run once for each cycle gold holds, `{cycle}` that cycle and not
+# the one being loaded: one whose rows are each one cycle's, and whose silver is too much to hold
+# for every cycle at once (NEU-3493).
+EACH_CYCLE = "-- check: each cycle"
 # A transaction's place in FEC's itemized files (`indiv`, `oth`, `pas2`): its filer, filing and
 # TRAN_ID there, and FEC's id for the row (NEU-2401).
 TRANSACTION_KEY = ("CMTE_ID", "FILE_NUM", "TRAN_ID", "SUB_ID")
@@ -558,12 +562,15 @@ def render(path: Path, params: Mapping[str, object]) -> str:
     return path.read_text().format_map(params)
 
 
+def _first_line(path: Path) -> str:
+    with path.open() as sql:
+        return sql.readline().strip()
+
+
 def check_kind(path: Path) -> CheckKind:
     """What the shared silver check at `path` states, from its first line; `ValueError` when it
     is not marked."""
-    with path.open() as sql:
-        first = sql.readline().strip()
-    kind = _CHECK_KINDS.get(first)
+    kind = _CHECK_KINDS.get(_first_line(path))
     if kind is None:
         raise ValueError(f"{path.name} starts with no {' or '.join(map(repr, _CHECK_KINDS))} line")
     return kind
@@ -593,13 +600,17 @@ def check(
     consequence: str,
     after: Callable[[str], None] | None = None,
     jurisdiction: str = paths.FEDERAL,
+    cycles: Sequence[int] = (),
 ) -> None:
     """Run every `sql/checks/<tier>_*.sql`, or for a state's silver those `silver_checks` gives;
     raise `ChecksFailed` naming each that returned rows.
 
+    A gold check whose first line is `EACH_CYCLE` runs once for each of `cycles`, every cycle gold
+    holds; `ValueError` when there are none, since it would then check nothing.
+
     `consequence` says what the failure spared ("nothing uploaded"); the gold loader reuses this
     with its own. `after`, when given, is called with each check's step name (`<tier> check
-    <file>`) once its rows are fetched.
+    <file>`, then the cycle for one run by cycle) once its rows are fetched.
     """
     failures: list[str] = []
     checks = (
@@ -608,10 +619,18 @@ def check(
         else sorted((sql_dir / "checks").glob(f"{tier}_*.sql"))
     )
     for path in checks:
-        log.info("%s check %s", tier, path.name)
-        rows = con.execute(render(path, params)).fetchmany(SHOWN_ROWS + 1)
-        if after is not None:
-            after(f"{tier} check {path.name}")
+        step = f"{tier} check {path.name}"
+        runs: list[tuple[str, Mapping[str, object]]] = [(step, params)]
+        if tier == "gold" and _first_line(path) == EACH_CYCLE:
+            if not cycles:
+                raise ValueError(f"{path.name} runs for each cycle, and was given none")
+            runs = [(f"{step} {cycle}", {**params, "cycle": cycle}) for cycle in cycles]
+        rows: list[tuple[object, ...]] = []
+        for name, values in runs:
+            log.info("%s", name)
+            rows += con.execute(render(path, values)).fetchmany(SHOWN_ROWS + 1)
+            if after is not None:
+                after(name)
         if rows:
             shown = "; ".join(str(row) for row in rows[:SHOWN_ROWS])
             more = ", …" if len(rows) > SHOWN_ROWS else ""

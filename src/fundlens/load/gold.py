@@ -11,8 +11,10 @@ spec §3.5). DuckDB
 computes every gold table from those silver partitions (`sql/gold/NN_<table>.sql`, in filename
 order, reading the views `silver.<table>`, each over every cycle's partition, `handoff`, the
 vendored handoffs, and `payee_no_page`, the payee keys with no page), runs
-`sql/checks/gold_*.sql` (each a query that must return no rows), and writes each table as a CSV
-file under `scratch/`. Then, in one Postgres transaction, `gold_build` is dropped and
+`sql/checks/gold_*.sql` (each a query that must return no rows; one marked
+`transform.runner.EACH_CYCLE` runs a cycle at a time), and writes each table as a CSV
+file under `scratch/`, with a `memory after <step>` line after each model, check and write, as the
+transform has (NEU-3493). Then, in one Postgres transaction, `gold_build` is dropped and
 recreated, each table gets its hand-written DDL (`sql/gold/ddl/`), its CSV streamed in with
 `COPY … FROM STDIN`, its indexes
 (`sql/gold/index/`) and an `ANALYZE`, `donor_redirect` a copy of `app.donor_redirect`, and `meta`
@@ -64,7 +66,15 @@ from fundlens.publish.dataset_schema import committed_columns
 from fundlens.r2 import R2
 from fundlens.resolve import model
 from fundlens.resolve.runner import run_record
-from fundlens.transform.runner import CHUNK_BYTES, Limits, check, handoffs, literal, render
+from fundlens.transform.runner import (
+    CHUNK_BYTES,
+    Limits,
+    check,
+    handoffs,
+    literal,
+    log_memory,
+    render,
+)
 
 log = logging.getLogger(__name__)
 
@@ -675,13 +685,23 @@ def load(
             for table, path in models:
                 log.info("gold %s (%s): %s", table, named, path.name)
                 con.execute(render(path, params))
-            check(con, sql_dir, params, tier="gold", consequence="nothing loaded")
+                log_memory(f"gold {table}", con)
+            check(
+                con,
+                sql_dir,
+                params,
+                tier="gold",
+                consequence="nothing loaded",
+                after=lambda step: log_memory(step, con),
+                cycles=sorted({each for cycles in builds.values() for each in cycles}),
+            )
             for table, _ in models:
                 con.execute(
                     f"COPY {table} TO {literal(work / f'{table}.csv')} (FORMAT csv, HEADER true)"
                 )
                 [(rows,)] = con.execute(f"SELECT count(*) FROM {table}").fetchall()
                 row_counts[table] = rows
+                log_memory(f"write {table}", con)
         aggregate_s = time.monotonic() - aggregate_started
         entries = _meta_cycles(
             store, builds, live, held=held, loaded=[(whose, cycle) for whose in loading]
