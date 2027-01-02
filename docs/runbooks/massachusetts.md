@@ -66,17 +66,24 @@ states() { echo 'import json, urllib.request as u; r = u.Request("https://api.fu
 # Empty Cloudflare's cache, as a publish does last.
 purge() { echo 'from fundlens.publish.cloudflare import purge_for; from fundlens.settings import get_settings; purge_for(get_settings())(); print("purged")' | py; }
 free_gib() { df -BG --output=avail / | tail -1 | tr -dc '0-9'; }
-# A load, with the worker's memory and the free disk sampled about every 10 s: `load_ma <cycle> <build>`.
+# The worker's memory, the free disk and the time.
+sample() { echo "$(docker stats --no-stream --format '{{.MemUsage}}' "$W" | cut -d' ' -f1) $(free_gib) $(date -u +%FT%T.%3N)"; }
+# A load, sampled about every 10 s, and the step its memory peaked in: `load_ma <cycle> <build>`.
 load_ma() {
-  local samples="load-$1-$2.samples" sampler
-  echo "$(docker stats --no-stream --format '{{.MemUsage}}' "$W" | cut -d' ' -f1) $(free_gib)" > "$samples"
-  ( while sleep 8; do echo "$(docker stats --no-stream --format '{{.MemUsage}}' "$W" | cut -d' ' -f1) $(free_gib)"; done >> "$samples" ) &
+  local samples="load-$1-$2.samples" sampler at
+  sample > "$samples"
+  ( while sleep 8; do sample; done >> "$samples" ) &
   sampler=$!
   time f load --jurisdiction MA --cycle "$1" --build-id "$2"
   kill "$sampler"
   awk 'NR == 1 { before = low = $2 }
        { gib = $1 + 0; if ($1 ~ /MiB/) gib /= 1024; if (gib > peak) peak = gib; if ($2 < low) low = $2 }
        END { printf "peak %.2f GiB: %s\nfree disk %d -> %d GiB\n", peak, (peak > 38 ? "OVER 38, STOP" : "ok"), before, low }' "$samples"
+  at=$(awk '{ gib = $1 + 0; if ($1 ~ /MiB/) gib /= 1024; if (gib > peak) { peak = gib; at = $3 } } END { print at }' "$samples")
+  # A step logs its memory as it ends, so the first line from then on is the step's.
+  sed -nE 's/^\{"ts": "([^"+]+).*"(memory after [^"]*)".*/\1 \2/p' stderr.log |
+    awk -v at="$at" '$1 >= at { $1 = ""; print "peaked at " at ":" $0; found = 1; exit }
+                     END { if (!found) print "peaked at " at ": after the last step logged, so in the copy into Postgres, or in the step a failed load died in" }'
 }
 ```
 
@@ -215,10 +222,10 @@ load_ma 2024 "$B24"
 ```
 
 **Expected:** about 39 minutes. `cycle: 25 rows`, `loaded build … into gold_build`, `exit=0`, then `peak … GiB: ok`
-(35.8 on 2026-12-26) and the free disk.
+(35.8 on 2026-12-26), the free disk, and `peaked at …: memory after <step>`, the step it peaked in (NEU-3493).
 
 **`OVER 38, STOP`:** do not publish. Nothing is live and the next load replaces `gold_build`. Open a ticket to
-reduce the load's memory, record the peak in the Log, and stop.
+reduce that step's memory, record the peak and the step in the Log, and stop.
 
 ### 2.3 Compare, before publishing
 

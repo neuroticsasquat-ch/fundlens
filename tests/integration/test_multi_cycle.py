@@ -6,6 +6,7 @@ Here too a backfill-pending table (NEU-2352): `independent_expenditure` stands i
 `paths.BACKFILL_PENDING` and its partition deleted from one build or both, and the load and the
 dataset snapshot read a cycle whose build lacks it as having no rows of it."""
 
+import logging
 from collections.abc import Generator, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -642,6 +643,37 @@ def load_env(copied: Copy, monkeypatch: pytest.MonkeyPatch) -> Iterator[Copy]:
 
 def _load_1998() -> Result:
     return CliRunner().invoke(cli.app, ["load", "--cycle", str(EARLY), "--build-id", BUILD])
+
+
+def test_a_load_logs_its_memory_after_each_model_check_and_write(
+    load_env: Copy, caplog: pytest.LogCaptureFixture
+) -> None:
+    """So that a peak has a step's name, and, for a check run by cycle, its cycle: every one gold
+    holds, not the one loaded alone (NEU-3493)."""
+    caplog.set_level(logging.INFO, logger="fundlens")
+
+    result = _load_1998()
+
+    assert result.exit_code == 0, result.output
+    sql_dir = get_settings().sql_dir
+    tables = [path.stem.partition("_")[2] for path in sorted((sql_dir / "gold").glob("*.sql"))]
+    checks = [path.name for path in sorted((sql_dir / "checks").glob("gold_*.sql"))]
+    by_cycle = "gold_top_donor_not_self_funding.sql"
+    assert by_cycle in checks
+    logged = [record.getMessage() for record in caplog.records]
+    assert [
+        message.removeprefix("memory after ").partition(":")[0]
+        for message in logged
+        if message.startswith("memory after ")
+    ] == [
+        *(f"gold {table}" for table in tables),
+        *(
+            f"gold check {name}{cycle}"
+            for name in checks
+            for cycle in ((f" {EARLY}", f" {FIXTURE_CYCLE}") if name == by_cycle else ("",))
+        ),
+        *(f"write {table}" for table in tables),
+    ]
 
 
 # Each cycle's independent-expenditure figures in gold: per candidate, per committee, and the
