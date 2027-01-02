@@ -1178,10 +1178,10 @@ def test_a_payee_page_holds_its_payee_rows_over_every_cycle_and_its_top_payers()
     )
     assert sorted(payers) == sorted(
         [
-            (acme, 2022, 1, "C1", "H1", Decimal("600.00")),
-            (acme, 2024, 1, "C2", None, Decimal("900.00")),
-            (acme, 2024, 2, "C1", "H1", Decimal("500.00")),
-            (bolt, 2024, 1, "C9", "P2", Decimal("1050.00")),
+            (acme, "US", 2022, 1, "C1", "H1", Decimal("600.00")),
+            (acme, "US", 2024, 1, "C2", None, Decimal("900.00")),
+            (acme, "US", 2024, 2, "C1", "H1", Decimal("500.00")),
+            (bolt, "US", 2024, 1, "C9", "P2", Decimal("1050.00")),
         ]
     )
     assert checks == [[], []]
@@ -1235,7 +1235,7 @@ def test_the_top_payer_check_fails_on_an_amount_or_candidate_silver_does_not_giv
         acme = page("ACME")
         con.execute(f"CREATE TABLE payee AS SELECT '{acme}' AS payee_id, 'ACME' AS payee_key")
         con.execute(
-            "CREATE TABLE payee_top_payer AS SELECT * FROM (VALUES"
+            "CREATE TABLE payee_top_payer AS SELECT 'US' AS jurisdiction, * FROM (VALUES"
             f" ('{acme}', 2024, 1, 'C1', 'H1', 540.00),"
             f" ('{acme}', 2024, 2, 'C2', 'H9', 300.00),"
             f" ('{acme}', 2024, 3, 'C3', NULL, 200.00),"

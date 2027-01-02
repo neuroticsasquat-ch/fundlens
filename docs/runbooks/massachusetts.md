@@ -7,9 +7,9 @@ block at a time. Append to the [Log](#log) at the bottom; never rewrite it.
 **Why one cycle at a time.** A load rebuilds all of gold from every *live* build plus the one it is given. 2026's
 load holds 2024 only once 2024 is published.
 
-**What readers see until later milestones:** receipts, without spending, and without donors until [Donors](#donors) is
-done. Every page says so. Ballot measures are missing, and the pages say so, until
-[Ballot measures](#ballot-measures) is done.
+**What readers see until later milestones:** receipts, without donors until [Donors](#donors) is done, without ballot
+measures until [Ballot measures](#ballot-measures) is, and without spending until [Spending](#spending) is. Every page
+says what is missing.
 
 **Not in this runbook:** the weekly run, which since NEU-3133 builds the current cycle of a state that is live
 ([weekly.md](weekly.md#massachusetts)). Any other cycle it carries forward unchanged. Cycles before 2024 are not
@@ -754,6 +754,186 @@ curl -s https://api.fundlens.org/v1/committees/MA-95507 | jq -c '[.cycles[] | {c
 ```
 
 **Expected:** `purged`; then 2026 with none, and 2024 with question 2, `support`.
+
+## Spending
+
+Puts Massachusetts' operating expenditures (NEU-3143, NEU-3144; state foundation spec §9) in both live cycles and in the
+dataset. A build has them only if it was transformed after NEU-3143 was deployed, and the weekly run builds neither
+cycle, so both are rebuilt by hand, after NEU-3144's PR is deployed to the API and the worker. **One sitting of about
+2 h 30 min**, not on a Sunday.
+
+**If the worker still has the code from before NEU-3144,** the load leaves the spending out and everything else looks
+right. Step 2 checks.
+
+1. Do step 0.
+2. Check that the worker has the new models:
+
+   ```bash
+   docker exec "$W" grep -c jurisdiction sql/gold/ddl/payee_top_payer.sql && docker exec "$W" python -c 'from fundlens import paths; print("held out:", sorted(paths.STATE_HELD_OUT))'
+   ```
+
+   **Expected:** `2`, and `held out: []`.
+3. Do D1 without its trial.
+4. Paste the spending check, [below](#the-spending-check).
+5. Do 2.1 and 2.2. `transform` also prints `operating_expenditure`, about 131,000 rows.
+6. Compare 2024 with what is live:
+
+   ```bash
+   time f compare-gold | tee compare-spending-2024.txt
+   grep -v ': equal' compare-spending-2024.txt
+   pg -Atc "select count(*) from gold.payee old left join gold_build.payee new using (payee_id) where exists (select from gold.payee_cycle c where c.payee_id = old.payee_id and c.jurisdiction = 'US') and (new.payee_id is null or new.display_name <> old.display_name or (old.city is not null and new.city is distinct from old.city) or (old.state is not null and new.state is distinct from old.state))"
+   py staged 2024 < check_spending.py; echo "exit=$?"
+   ```
+
+   **Expected:** about 11 minutes; `exit=1`, since four tables differ:
+
+   - `payee`, by about 42,000 rows more in `gold_build`: the payees Massachusetts alone paid. The rows only in `gold` are
+     federal payees it paid too, each with a greater total, and some with a city or state they lacked.
+   - `search_entity`, by those payees, and by donors.
+   - `donor` and `donor_top_recipient`, as every rebuild since [Donors](#donors).
+
+   Every other table is `equal`, `payee_top_payer` with its new `jurisdiction` not compared. Then `0`: no federal payee
+   lost its page, its name or its place. Then the three `MATCH` lines below. **If anything else differs,** do what 2.3 says.
+7. Do 2.4's first block.
+8. Do 3.1 and 3.2. `transform` prints about 141,000 rows of `operating_expenditure`.
+9. Compare 2026 the same way:
+
+   ```bash
+   time f compare-gold | tee compare-spending-2026.txt
+   grep -v ': equal' compare-spending-2026.txt
+   pg -Atc "select count(*) from gold.payee old left join gold_build.payee new using (payee_id) where exists (select from gold.payee_cycle c where c.payee_id = old.payee_id and c.jurisdiction = 'US') and (new.payee_id is null or new.display_name <> old.display_name)"
+   py staged 2026 < check_spending.py; echo "exit=$?"
+   ```
+
+   **Expected:** the same four tables, then `0`, then three `MATCH` lines. This query leaves out the place: one that
+   2024's payments filled in can change with 2026's.
+10. Do 3.4's first block. **Expected:** as there, and `states` no longer has `operating_expenditure` in what is not loaded.
+11. Read the check again, from the public API:
+
+    ```bash
+    for c in 2024 2026; do py live $c < check_spending.py; echo "exit=$?"; done
+    ```
+
+    **Expected:** six `MATCH` lines. A committee's counted spending and its payments not counted add up to the spending
+    OCPF's site gives. These were the figures in the dev stack on 2027-01-02:
+
+    | Cycle | Committee | Counted, as its page shows | Not counted | OCPF |
+    | --- | --- | --- | --- | --- |
+    | 2024 | `MA-15710` Healey Committee | 1,561,996.48 | 1,200,000.00 | 2,761,996.48 |
+    | 2024 | `MA-15563` Wu Committee | 864,948.52 | 1,000,000.00 | 1,864,948.52 |
+    | 2024 | `MA-11035` Republican State Committee | 1,149,906.12 | 7,232.87 | 1,157,138.99 |
+    | 2026 | `MA-15710` Healey Committee | 9,753,300.75 | 1,383,445.59 | 11,136,746.34 |
+    | 2026 | `MA-15563` Wu Committee | 2,322,962.34 | 0.00 | 2,322,962.34 |
+    | 2026 | `MA-11035` Republican State Committee | 2,054,333.25 | 0.00 | 2,054,333.25 |
+
+    `DIFFERS` by one report: see 2.3. 2026 grows with December's bank reports.
+12. In a browser, open `https://fundlens.org/committee/MA-15563` and check that *Spending* has a total of `$2,322,962` or
+    a little more, a chart of categories, top payees, and the sentence that independent expenditures are not counted.
+13. Do step 4. If today's snapshot was taken already, do it on the next day that is not a Sunday. Then read its tables:
+
+    ```bash
+    echo 'import json, urllib.request as u; r = u.Request("https://data.fundlens.org/v1/latest/manifest.json", headers={"User-Agent": "data-extract/1.0"}); m = json.load(u.urlopen(r)); print(m["snapshot_date"], [f["path"] for f in m["jurisdictions"]["MA"]["tables"]["operating_expenditure"]["files"]])' | py
+    ```
+
+    **Expected:** today's date, and a path under `operating_expenditure/jurisdiction=MA/cycle=2024/` and one under
+    `…/cycle=2026/`.
+
+Then record the run in the [Log](#log), with step 11's figures, and both loads in [capacity.md](../capacity.md).
+
+**A rollback after this** takes off 2026's spending alone: `gold_prev` is step 7's gold, which has 2024's. 2026's pages
+say again that it is not loaded, and so does `states`, since not every cycle has it.
+
+### The spending check
+
+It compares three committees' spending with OCPF's own site. Paste it in step 4:
+
+```bash
+cat > check_spending.py <<'PY'
+"""Three committees' spending, fundlens against OCPF's own site: `check_spending.py staged|live <cycle>`."""
+import json
+import os
+import sys
+import urllib.request
+
+import duckdb
+import psycopg
+
+from fundlens import paths
+from fundlens.settings import get_settings
+
+where, cycle = sys.argv[1], int(sys.argv[2])
+COMMITTEES = {15710: "Healey Committee", 15563: "Wu Committee", 11035: "Republican State Committee"}
+schema = {"staged": "gold_build", "live": "gold"}[where]
+
+
+def get(url):
+    request = urllib.request.Request(url, headers={"User-Agent": "data-extract/1.0"})
+    with urllib.request.urlopen(request, timeout=60) as response:
+        return json.load(response)
+
+
+def dollars(text):
+    return round(float(text.replace("$", "").replace(",", "")), 2)
+
+
+def reports(cpf_id, kind):
+    """What the filer's page lists: kind 3 is its year-end summaries, 1 its bank reports."""
+    page = get(f"https://api.ocpf.us/reports/reportList/{cpf_id}?baseReportTypeId={kind}&pageSize=200")
+    return [r for r in page["items"] if not r["isAmended"]]
+
+
+def ocpf(cpf_id):
+    """The year-end report of each year of the cycle, or its bank reports while it has none."""
+    year_ends, banks = reports(cpf_id, 3), reports(cpf_id, 1)
+    total = 0.0
+    for year in (cycle - 1, cycle):
+        closed = [r for r in year_ends if r["reportYear"] == year]
+        months = [r for r in banks if r["reportYear"] == year and r["expenditureTotal"]]
+        total += sum(dollars(r["expenditureTotal"]) for r in closed or months)
+    return round(total, 2)
+
+
+with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
+    [(build,)] = conn.execute(
+        f"SELECT jurisdictions->'MA'->%s->>'build_id' FROM {schema}.meta", (str(cycle),)
+    ).fetchall()
+    totals = dict(
+        conn.execute(
+            f"SELECT committee_id, total_operating_expenditures FROM {schema}.committee_cycle"
+            " WHERE cycle = %s AND committee_id = ANY(%s)",
+            (cycle, [f"MA-{cpf_id}" for cpf_id in COMMITTEES]),
+        ).fetchall()
+    )
+if where == "live":
+    for committee_id in totals:
+        page = get(f"https://api.fundlens.org/v1/committees/{committee_id}")
+        totals[committee_id] = next(
+            c["total_operating_expenditures"] for c in page["cycles"] if c["cycle"] == cycle
+        )
+silver = paths.local_path(
+    get_settings().data_dir, paths.silver_partition("operating_expenditure", cycle, build, "MA")
+)
+uncounted = dict(
+    duckdb.sql(
+        f"SELECT committee_id, sum(amount) FROM read_parquet('{silver}/*.parquet')"
+        " WHERE NOT counted GROUP BY committee_id"
+    ).fetchall()
+)
+same = True
+for cpf_id, name in COMMITTEES.items():
+    counted = float(totals[f"MA-{cpf_id}"])
+    apart = float(uncounted.get(f"MA-{cpf_id}", 0))
+    theirs, ours = ocpf(cpf_id), round(counted + apart, 2)
+    same &= theirs == ours
+    print(
+        f"{'MATCH' if theirs == ours else 'DIFFERS'} MA-{cpf_id} {name}: fundlens {counted:,.2f}"
+        f" + {apart:,.2f} not counted = {ours:,.2f}, OCPF {theirs:,.2f}"
+    )
+sys.exit(not same)
+PY
+```
+
+**Expected:** no output.
 
 ## The trial of donors
 

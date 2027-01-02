@@ -2819,7 +2819,7 @@
         "type": "string"
       },
       "OperatingExpenditure": {
-        "description": "One operating expenditure from silver `operating_expenditure` (every-FEC-dollar spec \u00a75.1): a\npayment a committee itemized, the payee as reported, with the sub-items that itemize it.\n\nOnly `counted` rows add up to the committee's total_operating_expenditures: a sub-item (a card\nbill's charge) is listed under its parent and never counted, nor is a memo row nothing names.\nSpending, never a contribution.",
+        "description": "One operating expenditure from silver `operating_expenditure` (every-FEC-dollar spec \u00a75.1): a\npayment a committee itemized, the payee as reported, with the sub-items that itemize it.\n\nOnly `counted` rows add up to the committee's total_operating_expenditures: a sub-item (a card\nbill's charge) is listed under its parent and never counted, nor is a memo row nothing names.\nA state's has no sub-items, and does not count a committee's own money moved between accounts\nor an independent expenditure (state foundation spec \u00a79). Spending, never a contribution.",
         "properties": {
           "amount": {
             "anyOf": [
@@ -3131,7 +3131,7 @@
         "type": "string"
       },
       "Payee": {
-        "description": "A payee page: `gold.payee`, the payments committees reported to one payee key, grouped by\nnormalized name and never resolved (ADR-0012), a row per cycle, newest first, and who paid it\nmost in `cycle`. A sub-item and an in-kind outlay reach no payee (every-FEC-dollar spec\n\u00a75.4).",
+        "description": "A payee page: `gold.payee`, the payments committees reported to one payee key, grouped by\nnormalized name and never resolved (ADR-0012), its total split by jurisdiction, a row per\njurisdiction and cycle, newest cycle first, and who paid it most in `cycle`. A sub-item and an\nin-kind outlay reach no payee (every-FEC-dollar spec \u00a75.4).",
         "properties": {
           "city": {
             "anyOf": [
@@ -3162,6 +3162,13 @@
           "first_cycle": {
             "title": "First Cycle",
             "type": "integer"
+          },
+          "jurisdictions": {
+            "items": {
+              "$ref": "#/components/schemas/PayeeJurisdiction"
+            },
+            "title": "Jurisdictions",
+            "type": "array"
           },
           "last_cycle": {
             "title": "Last Cycle",
@@ -3207,6 +3214,7 @@
           "total_all_cycles",
           "first_cycle",
           "last_cycle",
+          "jurisdictions",
           "cycles",
           "cycle",
           "top_payers"
@@ -3215,7 +3223,7 @@
         "type": "object"
       },
       "PayeeCycle": {
-        "description": "`gold.payee_cycle`: what committees paid a payee in one cycle, net as filed\n(every-FEC-dollar spec \u00a75.4, \u00a75.5).",
+        "description": "`gold.payee_cycle`: what one jurisdiction's committees paid a payee in one cycle, net as\nfiled (every-FEC-dollar spec \u00a75.4, \u00a75.5).",
         "properties": {
           "committee_count": {
             "title": "Committee Count",
@@ -3225,17 +3233,41 @@
             "title": "Cycle",
             "type": "integer"
           },
+          "jurisdiction": {
+            "title": "Jurisdiction",
+            "type": "string"
+          },
           "total": {
             "title": "Total",
             "type": "number"
           }
         },
         "required": [
+          "jurisdiction",
           "cycle",
           "total",
           "committee_count"
         ],
         "title": "PayeeCycle",
+        "type": "object"
+      },
+      "PayeeJurisdiction": {
+        "description": "What one jurisdiction's committees paid a payee over every cycle, net as filed (state\nfoundation spec \u00a79).",
+        "properties": {
+          "jurisdiction": {
+            "title": "Jurisdiction",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "number"
+          }
+        },
+        "required": [
+          "jurisdiction",
+          "total"
+        ],
+        "title": "PayeeJurisdiction",
         "type": "object"
       },
       "PayeeLookupGroup": {
@@ -3358,7 +3390,7 @@
         "type": "object"
       },
       "PayeeTopPayer": {
-        "description": "`gold.payee_top_payer`: one of the 100 committees that paid a payee most in a cycle.",
+        "description": "`gold.payee_top_payer`: one of the 100 committees of its jurisdiction that paid a payee most\nin a cycle.",
         "properties": {
           "amount": {
             "title": "Amount",
@@ -3401,6 +3433,10 @@
             ],
             "title": "Committee Name"
           },
+          "jurisdiction": {
+            "title": "Jurisdiction",
+            "type": "string"
+          },
           "rank": {
             "title": "Rank",
             "type": "integer"
@@ -3408,6 +3444,7 @@
         },
         "required": [
           "rank",
+          "jurisdiction",
           "committee_id",
           "committee_name",
           "candidate_id",

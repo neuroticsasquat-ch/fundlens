@@ -30,4 +30,5 @@ Rejected: Splink over payees (a second model and a second crosswalk for a proble
 - The person rule reads `ENTITY_TP`, which is blank on 9.6% to 29.5% of dollars in 2006–2018 (Q2d). There the name classifier decides, on names it was not measured on; NEU-2180's backfill checks it before those cycles are published.
 - The public dataset's `operating_expenditure` is grouped, not resolved: `payee_key` is a normalized name, not an id, and its README entry says so.
 - A payee with no page is found through the payee lookup (ADR-0013): by name, grouped by committee and cycle, not indexed.
+- A state's payments join the same keys and pages (state foundation spec §3.4, §9; NEU-3144). Where a key has federal payments, they alone are weighed for the person rule and the display columns: a state's person flag is a guess from the name on most rows, and pooled it could take a federal payee's page away.
 - Spec: project spec ("every FEC dollar") §5; glossary `CONTEXT.md` (Operating expenditure, Sub-item, In-kind outlay, Spending category, Payee, Payee key); per-ticket spec `docs/specs/NEU-2150-spending-spec-section.md`.

@@ -825,11 +825,14 @@ def test_a_payee_page_has_its_cycles_and_the_committees_that_paid_it(
     )
     assert body["cycles"] == [
         {
+            "jurisdiction": "US",
             "cycle": CYCLE,
             "total": dollars(expected["total"]),
             "committee_count": expected["committees"],
         }
     ]
+    assert body["jurisdictions"] == [{"jurisdiction": "US", "total": dollars(expected["total"])}]
+    assert {p["jurisdiction"] for p in body["top_payers"]} <= {"US"}
     assert body["cycle"] == CYCLE
     assert [[p["committee_id"], p["candidate_id"], p["amount"]] for p in body["top_payers"]] == [
         [committee, candidate, dollars(amount)]

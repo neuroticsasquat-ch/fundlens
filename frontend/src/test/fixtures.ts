@@ -589,11 +589,13 @@ export const PAYEE_BLUE_HARBOR: Payee = {
   total_all_cycles: 10500,
   first_cycle: 2024,
   last_cycle: 2024,
-  cycles: [{ cycle: 2024, total: 10500, committee_count: 2 }],
+  jurisdictions: [{ jurisdiction: "US", total: 10500 }],
+  cycles: [{ jurisdiction: "US", cycle: 2024, total: 10500, committee_count: 2 }],
   cycle: 2024,
   top_payers: [
     {
       rank: 1,
+      jurisdiction: "US",
       committee_id: "C00800103",
       committee_name: "OKAFOR FOR MARYLAND",
       candidate_id: "S4MD00103",
@@ -602,6 +604,7 @@ export const PAYEE_BLUE_HARBOR: Payee = {
     },
     {
       rank: 2,
+      jurisdiction: "US",
       committee_id: "C00800104",
       committee_name: "WHITLOCK FOR SENATE",
       candidate_id: "S4MD00104",

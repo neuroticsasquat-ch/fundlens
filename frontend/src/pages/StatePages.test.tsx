@@ -9,10 +9,12 @@ import {
   MA_CANDIDATE_CYCLE,
   MA_COMMITTEE,
   MA_COMMITTEE_CYCLE,
+  MA_CYCLE,
   MASSACHUSETTS,
   MA_RACE_PAGES,
   MA_TOP_DONORS,
   massachusettsApi,
+  spendingLoadedApi,
 } from "../test/massachusetts";
 import { problem } from "../test/fixtures";
 import { figures } from "../test/reported";
@@ -366,24 +368,99 @@ describe("a state's committee", () => {
     expect(screen.getByText(/^Refunds:/)).not.toHaveTextContent("FEC");
   });
 
-  it("has its gifts to candidates and its spending once the state's are loaded", async () => {
-    const cycle = {
-      ...MA_COMMITTEE_CYCLE,
-      total_operating_expenditures: 75,
-      total_to_candidates: null,
-    };
+  it("has no gifts to candidates where the state's are not loaded", async () => {
     open("/committee/MA-90001", {
       handlers: [
         http.get("/v1/committees/{committee_id}", ({ response }) =>
-          response(200).json({ ...MA_COMMITTEE, cycles: [cycle] }),
+          response(200).json({
+            ...MA_COMMITTEE,
+            cycles: [{ ...MA_COMMITTEE_CYCLE, total_to_candidates: null }],
+          }),
         ),
       ],
     });
 
     await heading("Friends of Pat Example");
-    expect(sections()).toContain("Spending");
     expect(sections()).not.toContain("Top recipients");
     expect(screen.queryByRole("columnheader", { name: /To candidates/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("a state committee's spending", () => {
+  const PRINTER = "0123456789abcdef";
+  const spent = http.get("/v1/committees/{committee_id}", ({ response }) =>
+    response(200).json({
+      ...MA_COMMITTEE,
+      cycles: [
+        {
+          ...MA_COMMITTEE_CYCLE,
+          total_operating_expenditures: 110,
+          spending_by_category: [
+            { category: "mail", amount: 75 },
+            { category: "payroll", amount: 35 },
+          ],
+          top_payees: [
+            {
+              rank: 1,
+              payee_key: "EXAMPLE PRINT SHOP",
+              payee_id: PRINTER,
+              name: "Example Print Shop",
+              amount: 75,
+            },
+            { rank: 2, payee_key: "SAM SAMPLE", payee_id: null, name: "SAM SAMPLE", amount: 35 },
+          ],
+        },
+      ],
+    }),
+  );
+  const INDEPENDENT = /^Independent expenditures, .* are not shown as independent expenditures yet\.$/;
+  const spending = () => screen.findByRole("region", { name: "Spending" });
+
+  it("has its total, categories and top payees once the state's is loaded", async () => {
+    open("/committee/MA-90001", { handlers: [spent, ...spendingLoadedApi()] });
+
+    const shown = within(await spending());
+    expect(shown.getByText("$110")).toBeInTheDocument();
+    expect(shown.getByRole("region", { name: "By category" })).toBeInTheDocument();
+    const payees = within(shown.getByRole("region", { name: "Top payees" }));
+    expect(payees.getByRole("link", { name: "Example Print Shop" })).toHaveAttribute(
+      "href",
+      `/payee/${PRINTER}`,
+    );
+    expect(payees.queryByRole("link", { name: "SAM SAMPLE" })).not.toBeInTheDocument();
+    expect(shown.getByText(/less than the spending it reported to OCPF\.$/)).toBeInTheDocument();
+    expect(await shown.findByText(INDEPENDENT)).toBeInTheDocument();
+    expect(screen.queryByText(/FEC/, { selector: "section *" })).not.toBeInTheDocument();
+  });
+
+  it("stops saying independent expenditures are missing once they are loaded", async () => {
+    open("/committee/MA-90001", {
+      handlers: [
+        spent,
+        http.get("/v1/states/{state}/cycles/{cycle}", ({ response }) =>
+          response(200).json({
+            ...MA_CYCLE,
+            loaded: [...MA_CYCLE.loaded, ...MA_CYCLE.not_loaded],
+            not_loaded: [],
+          }),
+        ),
+      ],
+    });
+
+    await spending();
+    await screen.findByRole("region", { name: "What is loaded" });
+    expect(screen.queryByText(INDEPENDENT)).not.toBeInTheDocument();
+  });
+
+  it("says so where the committee has no counted payment", async () => {
+    open("/committee/MA-90001", { handlers: spendingLoadedApi() });
+
+    expect(
+      within(await spending()).getByText(
+        "OCPF's files have no counted payment by this committee in 2024.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Top payees" })).not.toBeInTheDocument();
   });
 });
 

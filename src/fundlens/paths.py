@@ -62,9 +62,9 @@ BACKFILL_PENDING: frozenset[SilverTable] = frozenset({"raw_filing", "loan", "deb
 # nothing reads them yet, because gold and the site are not ready for a state's rows. The load
 # leaves them out (`load.gold`), and so a dataset snapshot and `/v1/states` do; the API's itemized
 # lists read a cycle as having no rows of one (`api.itemized`). Federal builds are unaffected. The
-# ticket that shows the money empties the list: NEU-3144 for `operating_expenditure`. Read it as
-# `paths.STATE_HELD_OUT`, never imported by name, so a test can replace it.
-STATE_HELD_OUT: frozenset[SilverTable] = frozenset({"operating_expenditure"})
+# ticket that shows the money empties the list, as NEU-3144 did for `operating_expenditure`. Read
+# it as `paths.STATE_HELD_OUT`, never imported by name, so a test can replace it.
+STATE_HELD_OUT: frozenset[SilverTable] = frozenset()
 
 # One completion marker per pipeline step (spec §5.1), named for the state it records.
 Step = Literal["extracted", "transformed", "resolved", "loaded", "published"]

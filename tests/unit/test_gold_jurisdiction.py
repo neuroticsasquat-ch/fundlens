@@ -1,8 +1,10 @@
 """The gold models and checks that keep one jurisdiction's money out of another's rows (state
 foundation spec §3.4, NEU-3121), over hand-made silver."""
 
+import hashlib
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import duckdb
 
@@ -122,23 +124,115 @@ def test_the_donor_split_check_fails_on_a_total_its_parts_do_not_add_up_to() -> 
         assert sorted(failing) == [(2, 100, 60), (3, 0, None), (4, None, 5)]
 
 
-def test_a_payees_cycle_is_split_by_jurisdiction() -> None:
+PAYEE_MODELS = (
+    "22_payee",
+    "23_committee_top_payee",
+    "24_payee_cycle",
+    "25_payee_top_payer",
+    "27_payee_lookup",
+)
+# ACME is a firm the FEC's filers pay, and a person by far more money in Massachusetts. DOE JANE is
+# a person federally and a firm, by more money, in Massachusetts. The other keys are its alone.
+FEDERAL_PAYMENTS = (
+    "('US', 2022, 'C1', 'ACME', 'ACME INC', NULL, false, 200),"
+    " ('US', 2024, 'C1', 'ACME', 'ACME INC', NULL, false, 500),"
+    " ('US', 2024, 'C2', 'ACME', 'ACME, INC.', NULL, false, 40),"
+    " ('US', 2024, 'C1', 'DOE JANE', 'DOE, JANE', 'ELK', true, 100)"
+)
+STATE_PAYMENTS = (
+    "('MA', 2024, 'MA-1', 'ACME', 'Acme of Boston', 'Boston', true, 9000),"
+    " ('MA', 2024, 'MA-2', 'ACME', 'Acme of Boston', 'Boston', true, 30),"
+    " ('MA', 2024, 'MA-1', 'DOE JANE', 'Jane Doe', 'Salem', false, 8000),"
+    " ('MA', 2024, 'MA-1', 'PRINTER', 'Printer LLC', 'Lynn', false, 70),"
+    " ('MA', 2024, 'MA-1', 'SAM SAMPLE', 'Sam Sample', 'Lynn', true, 20)"
+)
+
+
+def payee_models(con: duckdb.DuckDBPyConnection, payments: str) -> None:
+    """The payee tables over silver of these counted payments."""
+    con.execute("CREATE SCHEMA silver")
+    con.execute(
+        "CREATE TABLE silver.operating_expenditure AS SELECT *, CAST(NULL AS VARCHAR) AS"
+        " candidate_id, CAST(NULL AS VARCHAR) AS payee_state, false AS is_in_kind, true AS counted"
+        f" FROM (VALUES {payments}) AS t(jurisdiction, cycle, committee_id, payee_key, payee_name,"
+        " payee_city, payee_is_person, amount)"
+    )
+    con.execute("CREATE TABLE payee_no_page (payee_key VARCHAR PRIMARY KEY)")
+    for model in PAYEE_MODELS:
+        run_model(con, model)
+
+
+def payee_page(key: str) -> str:
+    return hashlib.sha256(key.encode()).hexdigest()[:16]
+
+
+def test_a_payee_paid_in_two_jurisdictions_is_one_with_its_money_split() -> None:
     with duckdb.connect() as con:
-        con.execute("CREATE SCHEMA silver")
-        con.execute(
-            "CREATE TABLE silver.operating_expenditure AS SELECT *, CAST(NULL AS VARCHAR) AS"
-            " candidate_id, NULL AS payee_city, NULL AS payee_state, false AS payee_is_person,"
-            " false AS is_in_kind, true AS counted FROM (VALUES"
-            " ('US', 2024, 'C1', 'ACME', 'ACME INC', 500), ('MA', 2024, 'MA-1', 'ACME', 'ACME', 30)"
-            ") AS t(jurisdiction, cycle, committee_id, payee_key, payee_name, amount)"
-        )
-        con.execute("CREATE TABLE payee_no_page (payee_key VARCHAR PRIMARY KEY)")
-        for model in ("22_payee", "24_payee_cycle"):
-            run_model(con, model)
+        payee_models(con, f"{FEDERAL_PAYMENTS}, {STATE_PAYMENTS}")
+        acme = f"payee_id = '{payee_page('ACME')}'"
+
+        assert con.execute(f"SELECT total_all_cycles FROM payee WHERE {acme}").fetchall() == [
+            (Decimal("9770.00"),)
+        ]
+        assert con.execute(
+            "SELECT jurisdiction, cycle, total, committee_count FROM payee_cycle"
+            f" WHERE {acme} ORDER BY cycle, jurisdiction"
+        ).fetchall() == [
+            ("US", 2022, Decimal("200.00"), 1),
+            ("MA", 2024, Decimal("9030.00"), 2),
+            ("US", 2024, Decimal("540.00"), 2),
+        ]
+        # Each jurisdiction's payers are a list of their own.
+        assert con.execute(
+            "SELECT jurisdiction, rank, committee_id, amount FROM payee_top_payer"
+            f" WHERE {acme} AND cycle = 2024 ORDER BY jurisdiction, rank"
+        ).fetchall() == [
+            ("MA", 1, "MA-1", Decimal("9000.00")),
+            ("MA", 2, "MA-2", Decimal("30.00")),
+            ("US", 1, "C1", Decimal("500.00")),
+            ("US", 2, "C2", Decimal("40.00")),
+        ]
+        for check in ("gold_payee_page", "gold_payee_top_payer_amount", "gold_payee_lookup_key"):
+            assert not con.execute(render(SQL / "checks" / f"{check}.sql", {})).fetchall(), check
+
+
+def test_a_states_payments_decide_no_federal_payees_page_or_name() -> None:
+    """A key with federal rows has a page, or none, by those alone, and the name they give it; the
+    state fills in the city no federal row reports. A key only the state has goes by its rows."""
+    with duckdb.connect() as con:
+        payee_models(con, f"{FEDERAL_PAYMENTS}, {STATE_PAYMENTS}")
 
         assert con.execute(
-            "SELECT jurisdiction, total, committee_count FROM payee_cycle ORDER BY jurisdiction"
-        ).fetchall() == [("MA", Decimal("30.00"), 1), ("US", Decimal("500.00"), 1)]
+            "SELECT payee_key, display_name, city FROM payee ORDER BY payee_key"
+        ).fetchall() == [("ACME", "ACME INC", "Boston"), ("PRINTER", "Printer LLC", "Lynn")]
+        assert con.execute(
+            "SELECT payee_key, committee_id, name FROM payee_lookup"
+            " ORDER BY payee_key, committee_id"
+        ).fetchall() == [
+            ("DOE JANE", "C1", "DOE, JANE"),
+            ("DOE JANE", "MA-1", "Jane Doe"),
+            ("SAM SAMPLE", "MA-1", "Sam Sample"),
+        ]
+
+
+def test_a_states_payments_move_no_federal_row_of_a_payee_table() -> None:
+    def federal(payments: str) -> dict[str, list[tuple[Any, ...]]]:
+        with duckdb.connect() as con:
+            payee_models(con, payments)
+            return {
+                table: con.execute(f"SELECT * FROM {table} WHERE {where} ORDER BY ALL").fetchall()
+                for table, where in (
+                    ("committee_top_payee", "committee_id NOT LIKE 'MA-%'"),
+                    ("payee_cycle", "jurisdiction = 'US'"),
+                    ("payee_top_payer", "jurisdiction = 'US'"),
+                    ("payee_lookup", "committee_id NOT LIKE 'MA-%'"),
+                )
+            }
+
+    alone = federal(FEDERAL_PAYMENTS)
+
+    assert all(alone.values())
+    assert federal(f"{FEDERAL_PAYMENTS}, {STATE_PAYMENTS}") == alone
 
 
 def test_a_state_giver_with_no_committee_row_is_in_no_races_list() -> None:

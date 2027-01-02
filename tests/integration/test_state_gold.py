@@ -48,7 +48,7 @@ from tests.integration.conftest import (
     restore,
     scratch_database,
 )
-from tests.integration.test_load import load
+from tests.integration.test_load import load, page
 from tests.integration.test_resolve import MEMORY_LIMIT
 from tests.integration.test_transform import BUILD
 
@@ -357,6 +357,30 @@ def test_a_table_the_marker_names_but_r2_lacks_fails_the_load(staged: str, store
     ) in result.output
 
 
+def test_a_held_out_table_of_a_states_build_is_left_out_of_the_load(
+    staged: str, store: R2, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A table a state's build holds before gold is ready for it (`paths.STATE_HELD_OUT`)."""
+    monkeypatch.setattr(paths, "STATE_HELD_OUT", frozenset({"organization_receipt"}))
+
+    result = load_state()
+
+    assert result.exit_code == 0, result.output
+    assert store.list_keys(
+        paths.silver_partition("organization_receipt", 2024, STATE_BUILD, "XX") + "/"
+    )
+    assert (
+        rows(
+            staged,
+            "SELECT * FROM gold_build.committee_top_organization WHERE committee_id LIKE 'XX-%'",
+        )
+        == []
+    )
+    [meta] = rows(staged, "SELECT jurisdictions FROM gold_build.meta")
+    tables = meta["jurisdictions"]["XX"]["2024"]["tables"]
+    assert "contribution" in tables and "organization_receipt" not in tables
+
+
 def test_a_state_build_with_no_races_written_says_to_run_seats(staged: str, store: R2) -> None:
     """`seats` writes them, so the `transformed` marker does not say they are missing."""
     store.delete_prefix(paths.silver_partition("race", 2024, STATE_BUILD, "XX") + "/")
@@ -577,7 +601,7 @@ def test_a_states_rows_stay_out_of_federal_lists(live_state: tuple[str, TestClie
     assert client.get("/v1/reconciliation", params={"cycle": 2022}).status_code == 404
 
 
-def test_a_donors_cycles_say_whose_each_is_and_a_payees_are_one_row_each(
+def test_a_donors_cycles_say_whose_each_is(
     live_state: tuple[str, TestClient],
 ) -> None:
     conninfo, client = live_state
@@ -587,27 +611,10 @@ def test_a_donors_cycles_say_whose_each_is_and_a_payees_are_one_row_each(
         "INSERT INTO gold.donor_cycle VALUES (%s, 'XX', 2024, 5, 1)",
         (donor["donor_id"],),
     )
-    [payee] = rows(
-        conninfo,
-        "SELECT payee_id, cycle, total, committee_count FROM gold.payee_cycle"
-        " ORDER BY payee_id, cycle LIMIT 1",
-    )
-    execute(
-        conninfo,
-        "INSERT INTO gold.payee_cycle VALUES (%s, 'XX', %s, 5, 1)",
-        (payee["payee_id"], payee["cycle"]),
-    )
 
     cycles = client.get(f"/v1/donors/{donor['donor_id']}").json()["cycles"]
-    paid = client.get(f"/v1/payees/{payee['payee_id']}").json()["cycles"]
 
     assert [row["jurisdiction"] for row in cycles if row["cycle"] == 2024] == ["US", "XX"]
-    [merged] = [row for row in paid if row["cycle"] == payee["cycle"]]
-    assert merged == {
-        "cycle": payee["cycle"],
-        "total": float(payee["total"] + 5),
-        "committee_count": payee["committee_count"] + 1,
-    }
 
 
 def test_states_lists_what_each_live_state_holds(state_client: TestClient) -> None:
@@ -868,6 +875,16 @@ def test_a_state_table_the_load_held_but_r2_lacks_is_not_snapshotted(
     assert not state_snapshots.public.list_keys(paths.dataset_snapshot(day))
 
 
+# A payment of MA-90002's, made to a payee the federal fixture's committees pay too.
+[_PAYMENT] = [
+    line
+    for line in ma.fixture("report-items.txt").splitlines(keepends=True)
+    if line.startswith(b"700039\t")
+]
+PAID_IN_BOTH = (_PAYMENT, _PAYMENT.replace(b"Example Print Shop", b"Blue Harbor Strategies LLC"))
+BOTH = "BLUE HARBOR STRATEGIES"
+
+
 @pytest.fixture(scope="module")
 def staged_ma(
     federal_live: Snapshot,
@@ -882,7 +899,7 @@ def staged_ma(
         get_settings.cache_clear()
         settings = get_settings()
         store = R2.from_settings(settings)
-        ma.put_bronze(store)
+        ma.put_bronze(store, edits={"report-items.txt": PAID_IN_BOTH})
         ma.transform(store, settings.data_dir)
         cycle = ("--jurisdiction", "MA", "--cycle", "2024", "--build-id", ma.BUILD)
         for command in (("seats", "--report", *cycle), ("load", *cycle)):
@@ -905,37 +922,81 @@ def ma_gold(staged_ma: Snapshot) -> Iterator[str]:
         yield conninfo
 
 
-def test_massachusetts_leaves_every_federal_table_as_it_was(ma_gold: str, tmp_path: Path) -> None:
+def test_massachusetts_moves_no_federal_table_but_the_payees_it_paid(
+    ma_gold: str, tmp_path: Path
+) -> None:
+    """Payees are shared (state foundation spec §9), so `payee` and its search rows gain the ones
+    Massachusetts alone paid, and the total of the one both did."""
     with cli_pointed_at(conninfo=ma_gold, data_dir=tmp_path):
         result = cli_run("compare-gold")
 
-    assert result.exit_code == 0, result.output
+    report = dict(line.split(": ", 1) for line in result.stdout.splitlines())
+    assert {table for table, line in report.items() if line != "equal"} == {
+        "payee",
+        "search_entity",
+    }
+    facts = "payee_id, payee_key, display_name, city, state, first_cycle, last_cycle"
+    assert (
+        rows(ma_gold, f"SELECT {facts} FROM gold.payee EXCEPT SELECT {facts} FROM gold_build.payee")
+        == []
+    )
+    assert rows(
+        ma_gold,
+        "SELECT payee_key, new.total_all_cycles - old.total_all_cycles AS added"
+        " FROM gold_build.payee AS new JOIN gold.payee AS old USING (payee_key)"
+        " WHERE new.total_all_cycles <> old.total_all_cycles",
+    ) == [{"payee_key": BOTH, "added": Decimal(45)}]
+    assert rows(
+        ma_gold,
+        "SELECT payee_key FROM gold_build.payee WHERE payee_key NOT IN"
+        " (SELECT payee_key FROM gold.payee) ORDER BY payee_key",
+    ) == [
+        {"payee_key": key}
+        for key in (
+            "EXAMPLE CARD PROCESSOR",
+            "EXAMPLE PRINT SHOP",
+            "EXAMPLETON SAVINGS BANK",
+            "FRIENDS OF PAT EXAMPLE",
+        )
+    ]
 
 
-def test_a_states_held_out_table_is_read_as_no_rows(staged_ma: Snapshot, ma_gold: str) -> None:
-    """Massachusetts' build holds `operating_expenditure` (NEU-3143), which nothing shows until
-    NEU-3144: gold has no spending of its committees and its coverage does not list the table."""
-    partition = paths.silver_partition("operating_expenditure", ma.CYCLE, ma.BUILD, "MA")
-    [(held,)] = duckdb.execute(
-        "SELECT count(*) FROM read_parquet(?)",
-        [str(paths.local_path(staged_ma.data_dir, partition) / "*.parquet")],
-    ).fetchall()
-    assert held > 0
-    assert paths.STATE_HELD_OUT == {"operating_expenditure"}
+def test_a_state_committees_spending_has_its_categories_and_top_payees(ma_gold: str) -> None:
+    """MA-90001's money moved to savings and its two independent expenditures are not counted; two
+    of its payments name nobody, so are in a category and no payee's."""
+    spent = rows(
+        ma_gold,
+        "SELECT committee_id, total_operating_expenditures AS total FROM gold_build.committee_cycle"
+        " WHERE committee_id LIKE 'MA-%' AND total_operating_expenditures IS NOT NULL"
+        " ORDER BY committee_id",
+    )
+    categories = rows(
+        ma_gold,
+        "SELECT category, amount FROM gold_build.committee_spending_category"
+        " WHERE committee_id = 'MA-90001' ORDER BY category",
+    )
+    payees = rows(
+        ma_gold,
+        "SELECT rank, payee_key, payee_id, amount FROM gold_build.committee_top_payee"
+        " WHERE committee_id = 'MA-90001' ORDER BY rank",
+    )
 
-    for table, where in (
-        ("committee_spending_category", "committee_id LIKE 'MA-%'"),
-        ("committee_top_payee", "committee_id LIKE 'MA-%'"),
-        ("payee_cycle", "jurisdiction = 'MA'"),
-        ("payee_top_payer", "committee_id LIKE 'MA-%'"),
-        ("payee_lookup", "committee_id LIKE 'MA-%'"),
-        ("committee_cycle", "committee_id LIKE 'MA-%' AND total_operating_expenditures <> 0"),
-    ):
-        assert rows(ma_gold, f"SELECT * FROM gold_build.{table} WHERE {where}") == [], table
-    [meta] = rows(ma_gold, "SELECT jurisdictions FROM gold_build.meta")
-    tables = meta["jurisdictions"]["MA"][str(ma.CYCLE)]["tables"]
-    assert "contribution" in tables
-    assert not paths.STATE_HELD_OUT & set(tables)
+    assert [tuple(row.values()) for row in spent] == [
+        ("MA-90001", 170),
+        ("MA-90002", 57),
+        ("MA-90003", 30),
+        ("MA-90400", 300),
+    ]
+    assert [tuple(row.values()) for row in categories] == [
+        ("mail", 75),
+        ("other", 60),
+        ("payroll", 35),
+    ]
+    assert [tuple(row.values()) for row in payees] == [
+        (1, "EXAMPLE PRINT SHOP", page("EXAMPLE PRINT SHOP"), 75),
+        # A person: named here, with no page.
+        (2, "SAM SAMPLE", None, 35),
+    ]
 
 
 # A donor of `XX` alone, and a federal donor's gifts there: more than any spelling of theirs has.
@@ -1185,7 +1246,8 @@ def test_a_donors_gifts_page_across_both_jurisdictions(
     assert [g["jurisdiction"] for g in gifts[at : at + 2]] == ["US", "XX"]
 
 
-# What no state has, and what Massachusetts' build does not hold until its spending is loaded.
+# What no state has, and what Massachusetts' build does not hold until its outside spending is
+# loaded.
 NOT_LOADED = (
     "total_jfc_transfers",
     "ie_support",
@@ -1194,7 +1256,6 @@ NOT_LOADED = (
     "communication_cost_oppose",
     "party_coordinated",
     "electioneering",
-    "total_operating_expenditures",
 )
 
 
@@ -1206,13 +1267,15 @@ def test_a_state_race_totals_its_candidates_and_a_kind_not_loaded_is_null(ma_gol
 
     races = rows(
         ma_gold,
-        f"SELECT slug, candidate_count, {money}, outside_spending_total FROM gold_build.race"
+        f"SELECT slug, candidate_count, {money}, outside_spending_total,"
+        " total_operating_expenditures FROM gold_build.race"
         " WHERE slug IN ('ma/2024/house/6th-worcester-special', 'ma/2024/house/1st-suffolk')"
         " ORDER BY slug",
     )
     candidates = rows(
         ma_gold,
-        f"SELECT candidate_id, self_funding, {money} FROM gold_build.race_candidate"
+        f"SELECT candidate_id, self_funding, {money}, total_operating_expenditures"
+        " FROM gold_build.race_candidate"
         " WHERE race_id = 'MA-2024-H-349-special'",
     )
 
@@ -1223,6 +1286,7 @@ def test_a_state_race_totals_its_candidates_and_a_kind_not_loaded_is_null(ma_gol
             "total_individual": Decimal(0),
             "total_committee": Decimal(0),
             "outside_spending_total": None,
+            "total_operating_expenditures": None,
         }
         | nulls,
         {
@@ -1231,6 +1295,7 @@ def test_a_state_race_totals_its_candidates_and_a_kind_not_loaded_is_null(ma_gol
             "total_individual": Decimal(125),
             "total_committee": Decimal(280),
             "outside_spending_total": None,
+            "total_operating_expenditures": Decimal(170),
         }
         | nulls,
     ]
@@ -1240,6 +1305,7 @@ def test_a_state_race_totals_its_candidates_and_a_kind_not_loaded_is_null(ma_gol
             "self_funding": Decimal(1500),
             "total_individual": Decimal(125),
             "total_committee": Decimal(280),
+            "total_operating_expenditures": Decimal(170),
         }
         | nulls
     ]
@@ -1320,7 +1386,7 @@ def test_a_state_candidates_reported_figures_name_their_own_reports(ma_gold: str
     )
 
     assert tuple(reported.values()) == ("year_end+bank", 100, 75, None)
-    # OCPF gives no itemized figure to compare with, and no spending is loaded.
+    # OCPF gives no itemized figure to compare with, nor one of operating expenditures alone.
     assert rows(ma_gold, "SELECT * FROM gold_build.reconciliation WHERE jurisdiction <> 'US'") == []
 
 
@@ -1482,10 +1548,10 @@ def test_a_states_cycle_has_its_totals_and_its_own_coverage(
             "committee_transfer",
             "organization_receipt",
             "ballot_measure",
+            "operating_expenditure",
         ],
         "not_loaded": [
             "donor",
-            "operating_expenditure",
             "independent_expenditure",
             "electioneering_communication",
         ],
@@ -1822,11 +1888,70 @@ def test_a_state_committees_and_candidates_gifts_page_from_the_states_silver(
     assert len(expected) > 4
 
 
-def test_a_state_committees_spending_not_loaded_is_an_empty_page(ma_client: TestClient) -> None:
-    """The build holds no independent expenditures, and its payments of MA-90001 are held out."""
-    for kind in ("independent-expenditures", "expenditures"):
-        page = answer(ma_client, f"/v1/committees/MA-90001/{kind}", cycle=2024)
-        assert page == {"expenditures": [], "next_cursor": None}, kind
+def test_a_payee_paid_in_both_jurisdictions_has_its_total_split_and_each_ones_payers(
+    ma_client: TestClient,
+) -> None:
+    payee = answer(ma_client, f"/v1/payees/{page(BOTH)}")
+
+    # The federal spelling and city, not Massachusetts'.
+    assert (payee["display_name"], payee["city"]) == ("BLUE HARBOR STRATEGIES LLC", "BALTIMORE")
+    assert payee["total_all_cycles"] == 10_545
+    assert payee["jurisdictions"] == [
+        {"jurisdiction": "US", "total": 10_500},
+        {"jurisdiction": "MA", "total": 45},
+    ]
+    assert payee["cycles"] == [
+        {"jurisdiction": "US", "cycle": 2024, "total": 10_500, "committee_count": 2},
+        {"jurisdiction": "MA", "cycle": 2024, "total": 45, "committee_count": 1},
+    ]
+    assert [
+        (p["jurisdiction"], p["rank"], p["committee_id"], p["candidate_id"], p["amount"])
+        for p in payee["top_payers"]
+    ] == [
+        ("US", 1, "C00800103", "S4MD00103", 7500),
+        ("US", 2, "C00800104", "S4MD00104", 3000),
+        ("MA", 1, "MA-90002", "MA-90002", 45),
+    ]
+
+
+def test_a_person_a_state_committee_paid_is_looked_up_with_no_page(ma_client: TestClient) -> None:
+    [found] = answer(ma_client, "/v1/payee-lookup", q="sam sample")
+
+    assert (found["payee_key"], found["total"]) == ("SAM SAMPLE", 47)
+    assert [(g["committee_id"], g["city"], g["amount"]) for g in found["groups"]] == [
+        ("MA-90001", "Exampleton", 35),
+        ("MA-90002", "Exampleton", 12),
+    ]
+    assert ma_client.get(f"/v1/payees/{page('SAM SAMPLE')}").status_code == 404
+
+
+def test_a_state_committees_payments_are_listed_the_uncounted_ones_marked(
+    ma_client: TestClient,
+) -> None:
+    listed = answer(ma_client, "/v1/committees/MA-90001/expenditures", cycle=2024, sort="amount")[
+        "expenditures"
+    ]
+
+    assert [(row["amount"], row["counted"]) for row in listed] == [
+        (500, False),
+        (150, False),
+        (75, True),
+        (60, False),
+        (40, True),
+        (35, True),
+        (20, True),
+    ]
+    assert [row["payee_id"] for row in listed if row["payee_key"] == "EXAMPLE PRINT SHOP"] == [
+        page("EXAMPLE PRINT SHOP")
+    ]
+
+
+def test_a_state_committees_independent_expenditures_not_loaded_are_an_empty_page(
+    ma_client: TestClient,
+) -> None:
+    """The build holds no independent expenditures."""
+    empty = answer(ma_client, "/v1/committees/MA-90001/independent-expenditures", cycle=2024)
+    assert empty == {"expenditures": [], "next_cursor": None}
     # The state's live cycles, not the federal ones.
     missing = ma_client.get("/v1/committees/MA-90001/contributions", params={"cycle": 2022})
     assert missing.status_code == 404

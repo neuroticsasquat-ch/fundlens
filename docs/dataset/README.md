@@ -290,6 +290,16 @@ givers were joined to donors ([CHANGELOG](CHANGELOG.md)).
   gift in the candidate's own name. A `332`'s `memo_text` names whom the candidate paid. A loan is
   counted as filed: some ballot measure committees report a corporation's loan as a `211`, and its
   repayment is spending, so does not net out here.
+- **Spending:** `operating_expenditure` has each payment once. A committee that reports through its bank
+  has the bank's list of debits (`311`), its loans repaid and gifts to committees among them. Any other
+  has its periodic reports' payments (`301`–`304`, `307`, `308`, `310`, `314`, `316`, `317`, `319`,
+  `320`). Items that itemize another, such as a card bill's charges, are left out, so
+  `parent_source_record_id` is always null. `counted` is false for a committee's own money moved into savings
+  or to a new account, and for a committee's independent expenditure, which no table holds yet. The
+  rows of a committee that reports through its bank, counted or not, add up to the spending its
+  reports give; the counted ones alone can be less. An independent expenditure PAC's own expenditures
+  (`315`) are in no table yet, so its rows are its other payments alone. `payee_key` is null where the bank's line names nobody. Payees are grouped with
+  the federal ones, by the same key. `payee_is_person` is a guess from the name on most rows.
 - **Reported totals:** `reported_total` adds up a committee's own reports over the cycle, chosen
   so that no two cover the same money. `source_file` says which: `year_end`, a year-end or closing report; `bank`, the
   bank's monthly reports, for the months no year-end report covers; `periodic`, the reports of

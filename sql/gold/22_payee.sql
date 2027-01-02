@@ -35,29 +35,46 @@ WHERE counted AND payee_key IS NOT NULL AND NOT is_in_kind;
 -- cycle has no half to weigh: it has a page unless its person rows net above $0, so a firm's key
 -- whose refunds outweigh its payments is not taken for a person's. A key with no page is listed
 -- under the committees that paid it all the same (committee_top_payee).
+--
+-- Only a key's federal rows are weighed where it has any, and a state's where it has none (state
+-- foundation spec §9): what a state's committees pay a name neither takes a federal payee's page
+-- away nor gives one to a name that is a person's on federal rows.
 CREATE TEMP TABLE payee_page AS
+WITH weighed AS (
+    SELECT
+        payee_key,
+        sum(amount) AS amount,
+        coalesce(sum(amount) FILTER (WHERE payee_is_person), 0) AS person_amount
+    FROM payee_row
+    GROUP BY payee_key, jurisdiction = 'US'
+    QUALIFY row_number() OVER (PARTITION BY payee_key ORDER BY jurisdiction = 'US' DESC) = 1
+)
 SELECT payee_key, left(sha256(payee_key), 16) AS payee_id
-FROM payee_row
+FROM weighed
 WHERE payee_key NOT IN (SELECT payee_key FROM payee_no_page)
-GROUP BY payee_key
-HAVING NOT (
-    coalesce(sum(amount) FILTER (WHERE payee_is_person), 0) > 0.5 * sum(amount)
-    AND coalesce(sum(amount) FILTER (WHERE payee_is_person), 0) > 0
-);
+    AND NOT (person_amount > 0.5 * amount AND person_amount > 0);
 
 -- Each display column is the key's reported value of it with the most payee dollars over every
 -- cycle, then the one the most rows report, then the first in order, as donor's are (v1 spec
 -- §6.7): a column chosen alone, so the city may come from one spelling's rows and the name from
--- another's. UNPIVOT leaves out NULLs, so a column is NULL only when no row reports it.
--- total_all_cycles is the key's payee dollars, net as filed; first_cycle and last_cycle the first
+-- another's. UNPIVOT leaves out NULLs, so a column is NULL only when no row reports it. A federal
+-- row's value comes before any state row's, as a donor's does (state foundation spec §3.4): a
+-- state's spelling never renames a federal payee, and only fills in what no federal row reports.
+-- total_all_cycles is the key's payee dollars in every jurisdiction, net as filed; first_cycle and last_cycle the first
 -- and last cycle it was paid in.
 CREATE TABLE payee AS
 WITH variant AS (
-    SELECT payee_key, field, value, sum(amount) AS amount, count(*) AS rows
+    SELECT
+        payee_key,
+        field,
+        value,
+        jurisdiction = 'US' AS is_federal,
+        sum(amount) AS amount,
+        count(*) AS rows
     FROM payee_row
     SEMI JOIN payee_page USING (payee_key)
     UNPIVOT (value FOR field IN (payee_name, payee_city, payee_state))
-    GROUP BY payee_key, field, value
+    GROUP BY payee_key, field, value, is_federal
 ),
 display AS (
     SELECT
@@ -69,7 +86,8 @@ display AS (
         SELECT payee_key, field, value
         FROM variant
         QUALIFY row_number() OVER (
-            PARTITION BY payee_key, field ORDER BY amount DESC, rows DESC, value
+            PARTITION BY payee_key, field
+            ORDER BY is_federal DESC, amount DESC, rows DESC, value
         ) = 1
     )
     GROUP BY payee_key

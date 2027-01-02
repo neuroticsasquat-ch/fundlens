@@ -539,9 +539,12 @@ function CommitteeDetail({ committee }: { committee: Committee }) {
               </section>
             )}
             {/* Keyed, so its order and category filter start over in another cycle. */}
-            {(federal || shown.total_operating_expenditures !== null) && (
-              <CommitteeSpending key={shown.cycle} id={committee.committee_id} shown={shown} />
-            )}
+            <CommitteeSpending
+              key={shown.cycle}
+              id={committee.committee_id}
+              jurisdiction={jurisdiction}
+              shown={shown}
+            />
           </Stack>
         </section>
       )}
